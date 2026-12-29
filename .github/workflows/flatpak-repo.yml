@@ -1,0 +1,206 @@
+name: Build and Publish Self-Hosted Flatpak Repo
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Flatpak release branch (beta or stable)"
+        required: true
+        default: "beta"
+        type: choice
+        options:
+          - beta
+          - stable
+
+# Serialize publishes so concurrent runs never corrupt the OSTree repo.
+concurrency:
+  group: flatpak-repo-publish
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Flatpak, flatpak-builder, GPG, and rsync
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder gnupg rsync openssh-client
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            org.gnome.Platform//48 \
+            org.gnome.Sdk//48 \
+            org.freedesktop.Sdk.Extension.openjdk21//24.08
+
+      - name: Determine release branch and version label
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            BRANCH="${{ inputs.branch }}"
+            LABEL="manual-${GITHUB_SHA::7}"
+          elif [[ "${{ github.ref_name }}" == *-* ]]; then
+            BRANCH="beta"
+            LABEL="${{ github.ref_name }}"
+          else
+            BRANCH="stable"
+            LABEL="${{ github.ref_name }}"
+          fi
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "label=${LABEL}" >> "$GITHUB_OUTPUT"
+
+      - name: Import GPG signing key
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$HOME/.gnupg"
+          chmod 700 "$HOME/.gnupg"
+          echo "$FLATPAK_GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          gpg --list-secret-keys --keyid-format=long
+
+      - name: Configure SSH deploy credentials
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+        run: |
+          SSH_PORT="${DEPLOY_SSH_PORT:-22}"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_deploy"
+          chmod 600 "$HOME/.ssh/id_deploy"
+          ssh-keyscan -p "$SSH_PORT" -H "$DEPLOY_SSH_HOST" >> "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Pull existing OSTree repo from self-hosted server (if present)
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_TARGET_DIR: ${{ secrets.DEPLOY_TARGET_DIR }}
+        run: |
+          SSH_PORT="${DEPLOY_SSH_PORT:-22}"
+          mkdir -p repo
+          ssh -i "$HOME/.ssh/id_deploy" -p "$SSH_PORT" "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" \
+            "mkdir -p '${DEPLOY_TARGET_DIR}/repo'"
+          rsync -az \
+            -e "ssh -i $HOME/.ssh/id_deploy -p ${SSH_PORT}" \
+            "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}:${DEPLOY_TARGET_DIR}/repo/" \
+            ./repo/ || true
+
+      - name: Cache Cargo and rustup inside CI workspace
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci-rustup
+            .ci-cargo/registry
+            .ci-cargo/git
+            platforms/linux-runner/target
+          key: linux-flatpak-sdk48-${{ hashFiles('platforms/linux-runner/Cargo.toml', 'Cargo.lock') }}
+          restore-keys: |
+            linux-flatpak-sdk48-
+
+      - name: Build standalone Linux binary inside org.gnome.Sdk//48
+        env:
+          ORE_MSA_CLIENT_ID: ${{ secrets.ORE_MSA_CLIENT_ID }}
+          ORE_CURSEFORGE_API_KEY: ${{ secrets.ORE_CURSEFORGE_API_KEY }}
+        run: |
+          mkdir -p dist/linux-x86_64 .ci-rustup .ci-cargo
+          flatpak run --user --share=network --filesystem=host \
+            --env=RUSTUP_HOME="$GITHUB_WORKSPACE/.ci-rustup" \
+            --env=CARGO_HOME="$GITHUB_WORKSPACE/.ci-cargo" \
+            --env=ORE_MSA_CLIENT_ID="$ORE_MSA_CLIENT_ID" \
+            --env=ORE_CURSEFORGE_API_KEY="$ORE_CURSEFORGE_API_KEY" \
+            --command=bash org.gnome.Sdk//48 -c '
+              set -euo pipefail
+              export PATH="$CARGO_HOME/bin:$PATH"
+              if ! command -v rustc >/dev/null 2>&1; then
+                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --default-toolchain 1.97.0
+              fi
+              rustup toolchain install 1.97.0 --profile minimal
+              rustup default 1.97.0
+
+              # 1. Bundle ui/App.tsx purely in Rust (zero Node.js / nsh-cli required)
+              cargo run --release \
+                --manifest-path platforms/linux-runner/Cargo.toml \
+                --no-default-features --features bundle-gen \
+                --bin bundle-ui
+
+              # 2. Build standalone GTK 4 binary with embedded DEFLATE bundle and assets
+              cargo build --release \
+                --manifest-path platforms/linux-runner/Cargo.toml \
+                --no-default-features --features standalone \
+                --bin pilauncher
+
+              cp platforms/linux-runner/target/release/pilauncher dist/linux-x86_64/pilauncher
+              chmod +x dist/linux-x86_64/pilauncher
+            '
+
+      - name: Build Flatpak and commit signed OSTree update
+        env:
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          flatpak-builder --user --force-clean \
+            --repo=repo \
+            --default-branch="${{ steps.meta.outputs.branch }}" \
+            --gpg-sign="$FLATPAK_GPG_KEY_ID" \
+            build-dir \
+            packaging/flatpak/com.pilauncher.PiLauncher.yml
+
+          flatpak build-update-repo \
+            --gpg-sign="$FLATPAK_GPG_KEY_ID" \
+            --generate-static-deltas \
+            --prune \
+            --prune-depth=5 \
+            repo
+
+      - name: Export offline single-file .flatpak bundle
+        run: |
+          flatpak build-bundle \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo \
+            "PiLauncher-${{ steps.meta.outputs.label }}-x86_64.flatpak" \
+            com.pilauncher.PiLauncher \
+            "${{ steps.meta.outputs.branch }}"
+
+      - name: Sync OSTree repo and metadata to 1Panel server via SSH rsync
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_TARGET_DIR: ${{ secrets.DEPLOY_TARGET_DIR }}
+        run: |
+          SSH_PORT="${DEPLOY_SSH_PORT:-22}"
+          SSH_CMD="ssh -i $HOME/.ssh/id_deploy -p ${SSH_PORT}"
+          REMOTE="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}:${DEPLOY_TARGET_DIR}"
+
+          # Ensure remote subdirectories exist
+          $SSH_CMD "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}" \
+            "mkdir -p '${DEPLOY_TARGET_DIR}/repo/objects' '${DEPLOY_TARGET_DIR}/repo/deltas'"
+
+          # Phase 1: Upload immutable OSTree objects and static deltas first (no --delete yet)
+          rsync -az -e "$SSH_CMD" ./repo/objects/ "${REMOTE}/repo/objects/"
+          if [ -d ./repo/deltas ]; then
+            rsync -az -e "$SSH_CMD" ./repo/deltas/ "${REMOTE}/repo/deltas/"
+          fi
+
+          # Phase 2: Sync summary, refs, appstream, and prune removed objects atomically
+          rsync -az --delete -e "$SSH_CMD" ./repo/ "${REMOTE}/repo/"
+
+          # Phase 3: Sync .flatpakrepo subscription file and repository icon
+          rsync -az -e "$SSH_CMD" \
+            packaging/flatpak/pilauncher.flatpakrepo \
+            "${REMOTE}/pilauncher.flatpakrepo"
+          rsync -az -e "$SSH_CMD" \
+            packaging/flatpak/icons/com.pilauncher.PiLauncher-512.png \
+            "${REMOTE}/icon.png"
+
+      - name: Upload offline .flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiLauncher-flatpak-${{ steps.meta.outputs.branch }}
+          path: "PiLauncher-*.flatpak"

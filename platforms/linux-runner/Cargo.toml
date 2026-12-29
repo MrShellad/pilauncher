@@ -1,0 +1,68 @@
+[package]
+name = "pilauncher-linux"
+description = "Native GTK 4 Linux / SteamOS desktop runner for PiLauncher via nsh-platform-linux."
+version = "0.1.0-alpha.1"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-only"
+publish = false
+
+# Standalone workspace so Linux GTK 4 dependencies stay out of the cross-platform core workspace.
+[workspace]
+
+[[bin]]
+name = "pilauncher"
+path = "src/main.rs"
+
+[[bin]]
+name = "bundle-ui"
+path = "src/bin/bundle_ui.rs"
+required-features = ["bundle-gen"]
+
+[features]
+default = ["dev-live-compile"]
+dev-live-compile = ["dep:nsh-testing"]
+standalone = ["dep:flate2"]
+bundle-gen = ["dep:nsh-bundler"]
+
+[dependencies]
+flate2 = { version = "1.1", optional = true }
+log = "0.4"
+nsh-base = { version = "0.11", default-features = false }
+nsh-bundler = { version = "0.11", optional = true }
+nsh-core = { version = "0.11" }
+nsh-oreui = { git = "https://github.com/MrShellad/OreUI-NSH", rev = "634f2f6491ee8229f721d08c5eb31639451f4614" }
+nsh-testing = { version = "0.11", default-features = false, features = ["bundle"], optional = true }
+ore-diagnostics = { path = "../../crates/ore-diagnostics" }
+ore-nsh-bridge = { path = "../../crates/ore-nsh-bridge" }
+
+[build-dependencies]
+flate2 = "1.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8", default-features = false, features = ["js", "svg", "shader", "net", "webp"] }
+
+[patch.crates-io]
+nsh-base = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-bundler = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-dev = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-i18n = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-js = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-macros = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-package = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-updater = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+
+[profile.dev.package.quickjs-jit-sys]
+opt-level = 3
+[profile.dev.package.taffy]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

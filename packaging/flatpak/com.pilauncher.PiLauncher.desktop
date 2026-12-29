@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=PiLauncher
+GenericName=Minecraft Launcher
+GenericName[zh_CN]=Minecraft 启动器
+Comment=Cross-platform Minecraft launcher with native gamepad support
+Comment[zh_CN]=基于 Rust 与 Native Shell 构建的跨平台 Minecraft 启动器
+Exec=pilauncher %u
+Icon=com.pilauncher.PiLauncher
+Terminal=false
+Categories=Game;
+Keywords=Minecraft;Launcher;Modrinth;CurseForge;Java;SteamDeck;
+MimeType=x-scheme-handler/pilauncher;
+StartupNotify=true
+StartupWMClass=com.pilauncher.PiLauncher

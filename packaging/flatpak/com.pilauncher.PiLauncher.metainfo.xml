@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.pilauncher.PiLauncher</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <name>PiLauncher</name>
+  <summary>Cross-platform Minecraft launcher with native gamepad support</summary>
+  <summary xml:lang="zh-CN">原生支持手柄与掌机的跨平台 Minecraft 启动器</summary>
+
+  <description>
+    <p>
+      PiLauncher is an open-source Minecraft launcher built with Rust, Native Shell (NSH),
+      OreUI components, and SQLite. It is designed for Desktop Linux, Steam Deck, handheld
+      devices, and big-screen controller navigation without requiring a mouse.
+    </p>
+    <p xml:lang="zh-CN">
+      PiLauncher 是一款基于 Rust、Native Shell (NSH)、OreUI 组件库与 SQLite 构建的开源 Minecraft
+      启动器，面向桌面 Linux、Steam Deck 掌机与大屏手柄交互场景，支持全程无鼠标操作。
+    </p>
+    <ul>
+      <li>Full Java Edition lifecycle for Vanilla, Fabric, Quilt, Forge, and NeoForge instances</li>
+      <li xml:lang="zh-CN">完整支持原版及 Fabric、Quilt、Forge、NeoForge 实例隔离管理与启动</li>
+      <li>Integrated Modrinth and CurseForge marketplace search, dependency resolution, and updates</li>
+      <li xml:lang="zh-CN">内置 Modrinth 与 CurseForge 资源市场检索、依赖解析及批量更新检查</li>
+      <li>Microsoft OAuth Device Code sign-in with QR code support and 3D skin wardrobe</li>
+      <li xml:lang="zh-CN">支持微软正版 Device Code 二维码登录与 3D 皮肤衣柜预览</li>
+      <li>First-class gamepad spatial focus navigation, dynamic input legend, and UI scaling</li>
+      <li xml:lang="zh-CN">一等公民级手柄空间焦点导航、动态按键提示栏与界面等比缩放</li>
+      <li>Bundled OpenJDK 21 runtime detection, integrity verification, and redacted diagnostics</li>
+      <li xml:lang="zh-CN">自动探测运行时、文件完整性校验与敏感凭据自动脱敏日志诊断</li>
+    </ul>
+  </description>
+
+  <developer id="com.pilauncher">
+    <name>PiLauncher Contributors</name>
+  </developer>
+
+  <launchable type="desktop-id">com.pilauncher.PiLauncher.desktop</launchable>
+
+  <url type="homepage">https://github.com/MrShellad/pilauncher</url>
+  <url type="bugtracker">https://github.com/MrShellad/pilauncher/issues</url>
+  <url type="vcs-browser">https://github.com/MrShellad/pilauncher</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#3c8527</color>
+    <color type="primary" scheme_preference="dark">#2a641c</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/MrShellad/pilauncher/main/readme/001.png</image>
+      <caption>Home screen with live panorama backdrop and 3D skin preview</caption>
+      <caption xml:lang="zh-CN">首页快速启动与 3D 角色皮肤预览</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/MrShellad/pilauncher/main/readme/002.png</image>
+      <caption>Create custom instances with Vanilla, NeoForge, Fabric, Forge, or Quilt</caption>
+      <caption xml:lang="zh-CN">新建自定义实例与模组加载器选择</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/MrShellad/pilauncher/main/readme/003.png</image>
+      <caption>Integrated Modrinth and CurseForge marketplace browser</caption>
+      <caption xml:lang="zh-CN">内置 Modrinth 与 CurseForge 资源下载市场</caption>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Game</category>
+  </categories>
+
+  <keywords>
+    <keyword>Minecraft</keyword>
+    <keyword>Launcher</keyword>
+    <keyword>Modrinth</keyword>
+    <keyword>CurseForge</keyword>
+    <keyword>Steam Deck</keyword>
+  </keywords>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+    <control>touch</control>
+  </supports>
+
+  <recommends>
+    <display_length compare="ge">720</display_length>
+  </recommends>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0-alpha.1" date="2026-12-30" type="development">
+      <description>
+        <p>Initial NSH + Rust architecture rewrite with full Java Edition workflow, marketplace browser, wardrobe, and gamepad navigation.</p>
+        <p xml:lang="zh-CN">全新 NSH + Rust 架构重构首个 Alpha 版本，支持 Java 版全链路实例管理、资源市场、3D 衣柜与手柄导航。</p>
+      </description>
+    </release>
+  </releases>
+</component>

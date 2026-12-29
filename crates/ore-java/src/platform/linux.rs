@@ -1,20 +1,23 @@
-//! Linux / SteamOS Java installation discovery (`/usr/lib/jvm`, SDKMAN, `.jdks`).
+//! Linux / SteamOS / Flatpak Java installation discovery (`/app/jdk`, `/usr/lib/jvm`, SDKMAN, `.jdks`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn collect_candidates(out: &mut HashSet<PathBuf>) {
     for root in [
+        "/app/jdk",
+        "/app/jre",
+        "/usr/lib/sdk",
         "/usr/lib/jvm",
         "/usr/lib64/jvm",
         "/usr/java",
         "/opt/jdk",
         "/opt/jdks",
-        "/app/jre",
     ] {
         let path = Path::new(root);
         out.insert(path.join("bin"));
         out.insert(path.join("jre").join("bin"));
+        out.insert(path.join("jvm").join("bin"));
         let Ok(entries) = std::fs::read_dir(path) else {
             continue;
         };
@@ -23,6 +26,7 @@ pub(crate) fn collect_candidates(out: &mut HashSet<PathBuf>) {
             if child.is_dir() {
                 out.insert(child.join("bin"));
                 out.insert(child.join("jre").join("bin"));
+                out.insert(child.join("jvm").join("bin"));
             }
         }
     }

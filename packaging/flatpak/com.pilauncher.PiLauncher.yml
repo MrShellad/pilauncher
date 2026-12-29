@@ -1,0 +1,53 @@
+id: com.pilauncher.PiLauncher
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.openjdk21
+command: pilauncher
+
+finish-args:
+  # Graphics & hardware acceleration (Wayland, X11 fallback, Steam Deck Gamescope)
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=all
+  # Network & audio (Minecraft OpenAL + launcher rodio audio)
+  - --share=network
+  - --socket=pulseaudio
+  # Desktop integration & SteamOS GameMode
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=com.feralinteractive.GameMode
+  # Expose bundled OpenJDK 21 so Minecraft 1.21+ works out of the box
+  - --env=JAVA_HOME=/app/jdk
+  - --env=PATH=/app/bin:/app/jdk/bin:/usr/bin
+
+modules:
+  - name: openjdk21
+    buildsystem: simple
+    build-commands:
+      - /usr/lib/sdk/openjdk21/install.sh
+
+  - name: pilauncher
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 pilauncher /app/bin/pilauncher
+      - install -Dm644 com.pilauncher.PiLauncher.desktop /app/share/applications/com.pilauncher.PiLauncher.desktop
+      - install -Dm644 com.pilauncher.PiLauncher.metainfo.xml /app/share/metainfo/com.pilauncher.PiLauncher.metainfo.xml
+      - install -Dm644 com.pilauncher.PiLauncher-128.png /app/share/icons/hicolor/128x128/apps/com.pilauncher.PiLauncher.png
+      - install -Dm644 com.pilauncher.PiLauncher-256.png /app/share/icons/hicolor/256x256/apps/com.pilauncher.PiLauncher.png
+      - install -Dm644 com.pilauncher.PiLauncher-512.png /app/share/icons/hicolor/512x512/apps/com.pilauncher.PiLauncher.png
+    sources:
+      # Produced by CI inside org.gnome.Sdk//48 (platforms/linux-runner standalone build)
+      - type: file
+        path: ../../dist/linux-x86_64/pilauncher
+      - type: file
+        path: com.pilauncher.PiLauncher.desktop
+      - type: file
+        path: com.pilauncher.PiLauncher.metainfo.xml
+      - type: file
+        path: icons/com.pilauncher.PiLauncher-128.png
+      - type: file
+        path: icons/com.pilauncher.PiLauncher-256.png
+      - type: file
+        path: icons/com.pilauncher.PiLauncher-512.png
