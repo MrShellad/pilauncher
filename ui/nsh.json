@@ -1,0 +1,32 @@
+{
+  "name": "OreLauncher",
+  "id": "org.orelauncher.app",
+  "version": "0.1.0",
+  "appearance": "dark",
+  "statusBar": {
+    "hidden": true,
+    "foreground": "light"
+  },
+  "schemes": ["orelauncher"],
+  "rust": ["../crates/ore-nsh-bridge"],
+  "dependencies": {
+    "nsh-oreui": {
+      "git": "https://github.com/MrShellad/OreUI-NSH",
+      "rev": "634f2f6491ee8229f721d08c5eb31639451f4614"
+    }
+  },
+  "window": {
+    "title": "OreLauncher",
+    "defaultSize": {
+      "width": 1280,
+      "height": 800
+    },
+    "minSize": {
+      "width": 720,
+      "height": 360
+    }
+  },
+  "android": {
+    "screenOrientation": "sensorLandscape"
+  }
+}

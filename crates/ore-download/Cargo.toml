@@ -1,0 +1,35 @@
+[package]
+name = "ore-download"
+description = "Universal concurrent, verified, resumable, mirror-aware download backend for OreLauncher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+futures.workspace = true
+hex.workspace = true
+httpdate.workspace = true
+ore-domain.workspace = true
+ore-event.workspace = true
+ore-ports.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+zip.workspace = true

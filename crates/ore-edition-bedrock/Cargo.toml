@@ -1,0 +1,17 @@
+[package]
+name = "ore-edition-bedrock"
+description = "Post-MVP Bedrock Edition runtime slot verifying compile-time multi-edition decoupling."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+ore-domain.workspace = true
+ore-ports.workspace = true
+tokio-util.workspace = true

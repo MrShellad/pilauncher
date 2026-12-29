@@ -1,0 +1,108 @@
+# ==============================================================================
+# Environment Variables & Secrets (NEVER commit real credentials or API keys)
+# ==============================================================================
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+secrets.json
+secrets.toml
+secrets.yaml
+secrets.yml
+credentials.json
+credentials.*.json
+local.properties
+keystore.properties
+
+# ==============================================================================
+# Vault Keys, Code-Signing Certificates & Provisioning Profiles
+# ==============================================================================
+.vault.key
+*.key
+*.pem
+*.p12
+*.pfx
+*.cer
+*.crt
+*.jks
+*.keystore
+*.secret
+*.mobileprovision
+*.provisionprofile
+
+# ==============================================================================
+# Local Runtime Data, SQLite Databases, Logs & Diagnostic Exports
+# ==============================================================================
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+/logs/
+crash-reports/
+*diagnostics*.zip
+*log-bundle*.zip
+
+# ==============================================================================
+# Offline Reference Dumps & Proprietary Third-Party Material
+# (e.g. local Bedrock APK dumps, raw font archives)
+# ==============================================================================
+/docs-offline/
+
+# ==============================================================================
+# Rust / Cargo, NSH & Frontend Build Caches
+# ==============================================================================
+target/
+platforms/*/embedded-nsh/
+.nsh/
+node_modules/
+**/*.rs.bk
+*.pdb
+
+# ==============================================================================
+# Packaged Distributions, Installers & Flatpak Build Outputs
+# ==============================================================================
+/dist/
+/out/
+/release/
+/builddir/
+/repo/
+/.flatpak-builder/
+*.apk
+*.aab
+*.flatpak
+*.AppImage
+*.deb
+*.rpm
+*.msix
+*.msi
+*.dmg
+*.pkg
+*.nshpkg
+*.iss
+
+# ==============================================================================
+# Local Agent Rules, Skills & Internal Design Docs
+# ==============================================================================
+/AGENTS.md
+/.agents/
+/docs/
+
+# ==============================================================================
+# OS & Editor Temporary Files
+# ==============================================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+*.iml
+.vscode/*.log
+.vscode/settings.local.json
+*.swp
+*.swo
+*~

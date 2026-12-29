@@ -1,0 +1,46 @@
+[package]
+name = "ore-app-core"
+description = "UI-agnostic application orchestration layer and Composition Root for OreLauncher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+futures.workspace = true
+hex.workspace = true
+ore-audio.workspace = true
+ore-auth.workspace = true
+ore-diagnostics.workspace = true
+ore-domain.workspace = true
+ore-download.workspace = true
+ore-edition-bedrock.workspace = true
+ore-edition-java.workspace = true
+ore-event.workspace = true
+ore-java.workspace = true
+ore-market-curseforge.workspace = true
+ore-market-modrinth.workspace = true
+ore-meta-mojang.workspace = true
+ore-ports.workspace = true
+ore-storage-sqlite.workspace = true
+parking_lot.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

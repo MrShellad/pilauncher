@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-oreui",
+      "version": "0.1.0",
+      "source": "git+https://github.com/MrShellad/OreUI-NSH?rev=634f2f6491ee8229f721d08c5eb31639451f4614",
+      "commit": "634f2f6491ee8229f721d08c5eb31639451f4614",
+      "dir": "github.com/MrShellad/OreUI-NSH/634f2f6491ee",
+      "module": "nsh-oreui"
+    }
+  ]
+}

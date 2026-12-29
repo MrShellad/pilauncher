@@ -1,0 +1,125 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ore-domain",
+    "crates/ore-ports",
+    "crates/ore-event",
+    "crates/ore-storage-sqlite",
+    "crates/ore-diagnostics",
+    "crates/ore-audio",
+    "crates/ore-auth",
+    "crates/ore-download",
+    "crates/ore-input",
+    "crates/ore-java",
+    "crates/ore-market-curseforge",
+    "crates/ore-market-modrinth",
+    "crates/ore-meta-mojang",
+    "crates/ore-edition-java",
+    "crates/ore-edition-bedrock",
+    "crates/ore-app-core",
+    "crates/ore-nsh-bridge",
+    "tools/ore-cli",
+]
+
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+# Internal workspace crates
+ore-domain = { path = "crates/ore-domain" }
+ore-ports = { path = "crates/ore-ports" }
+ore-event = { path = "crates/ore-event" }
+ore-storage-sqlite = { path = "crates/ore-storage-sqlite" }
+ore-diagnostics = { path = "crates/ore-diagnostics" }
+ore-audio = { path = "crates/ore-audio" }
+ore-auth = { path = "crates/ore-auth" }
+ore-download = { path = "crates/ore-download" }
+ore-input = { path = "crates/ore-input" }
+ore-java = { path = "crates/ore-java" }
+ore-market-curseforge = { path = "crates/ore-market-curseforge" }
+ore-market-modrinth = { path = "crates/ore-market-modrinth" }
+ore-meta-mojang = { path = "crates/ore-meta-mojang" }
+ore-edition-java = { path = "crates/ore-edition-java" }
+ore-edition-bedrock = { path = "crates/ore-edition-bedrock" }
+ore-app-core = { path = "crates/ore-app-core" }
+ore-nsh-bridge = { path = "crates/ore-nsh-bridge" }
+
+# Core Rust ecosystem
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1"
+chacha20poly1305 = "0.11"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = "1.1"
+futures = "0.3"
+gilrs = "0.11"
+hex = "0.4"
+httpdate = "1"
+parking_lot = "0.12"
+png = "0.18"
+qrcode = { version = "0.14", default-features = false }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "socks", "stream"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "mp3", "flac", "wav"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+tar = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+
+# NSH 0.11 & OreUI-NSH
+nsh-core = { version = "0.11" }
+nsh-base = { version = "0.11", default-features = false }
+nsh-engine = { version = "0.11", default-features = false }
+nsh-gpu = { version = "0.11" }
+nsh-testing = { version = "0.11", default-features = false, features = ["bundle"] }
+nsh-oreui = { git = "https://github.com/MrShellad/OreUI-NSH", rev = "634f2f6491ee8229f721d08c5eb31639451f4614" }
+
+[patch.crates-io]
+nsh-base = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-bundler = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-dev = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-i18n = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-js = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-macros = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-package = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-updater = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "warn"
+cloned_instead_of_copied = "warn"
+redundant_clone = "warn"
+manual_let_else = "warn"
+uninlined_format_args = "warn"
+wildcard_dependencies = "deny"
+
+[profile.dev.package.quickjs-jit-sys]
+opt-level = 3
+[profile.dev.package.taffy]
+opt-level = 3

@@ -1,0 +1,47 @@
+[package]
+name = "ore-nsh-bridge"
+description = "NSH 0.11 native module bridge exposing ore-app-core to TSX UI with automatic TypeScript declarations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+declarations = ["nsh-core/declarations"]
+
+[dependencies]
+chrono.workspace = true
+flate2.workspace = true
+nsh-core.workspace = true
+nsh-gpu.workspace = true
+ore-app-core.workspace = true
+ore-diagnostics.workspace = true
+ore-domain.workspace = true
+ore-input.workspace = true
+ore-meta-mojang.workspace = true
+ore-ports.workspace = true
+png.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[build-dependencies]
+flate2.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+nsh-base.workspace = true
+nsh-core = { workspace = true, features = ["declarations"] }
+nsh-engine.workspace = true
+nsh-oreui.workspace = true
+nsh-testing.workspace = true
+tokio-util.workspace = true

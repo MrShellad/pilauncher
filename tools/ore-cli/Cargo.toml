@@ -1,0 +1,18 @@
+[package]
+name = "ore-cli"
+description = "Headless CLI harness driving ore-app-core directly without any GUI dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ore-app-core.workspace = true
+ore-diagnostics.workspace = true
+ore-domain.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
