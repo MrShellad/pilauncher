@@ -8,8 +8,9 @@ import {
 } from "nsh-oreui";
 import type { JavaRuntimeDto } from "ore/launcher";
 import { FocusableSegmentedControl, useFocusScope, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
-import type { JavaMajorSlot, SettingsUiStore } from "./settingsState";
+import { parseJavaProviderKey, type JavaMajorSlot, type SettingsUiStore } from "./settingsState";
 
 const JAVA_PICKER_SCOPE_ID = "dialog.java_picker";
 
@@ -46,11 +47,11 @@ function JavaPickerRuntimeRow(props: {
           tone={props.selected ? "primary" : props.matches ? "info" : "neutral"}
           label={
             props.selected
-              ? "当前使用"
+              ? t("settings.java_picker.tag_current")
               : props.matches
                 ? props.managed
-                  ? "已下载"
-                  : "匹配"
+                  ? t("settings.java_picker.tag_downloaded")
+                  : t("settings.java_picker.tag_match")
                 : `Java ${props.rt.majorVersion}`
           }
         />
@@ -76,8 +77,8 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
       defaultFocusId: "java_picker.source.system",
       onBack: closeDialog,
       legend: () => [
-        { action: "confirm", label: "选择运行时" },
-        { action: "back", label: "关闭" },
+        { action: "confirm", label: t("settings.java_picker.legend_select") },
+        { action: "back", label: t("common.close") },
       ],
     },
     () => store.javaPickerMajor() !== null,
@@ -107,14 +108,18 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
     closeDialog();
     if (rt.majorVersion === major) {
       store.showToast(
-        `已绑定 Java ${major}`,
+        t("settings.java_picker.bound_title", { major }),
         `${rt.vendor} ${rt.fullVersion} · ${rt.arch}`,
         "success",
       );
     } else {
       store.showToast(
-        `已绑定（Java ${rt.majorVersion}）`,
-        `槽位期望 Java ${major}，已选用 ${rt.vendor} ${rt.fullVersion}`,
+        t("settings.java_picker.bound_mismatch_title", { detected: rt.majorVersion }),
+        t("settings.java_picker.bound_mismatch_desc", {
+          expected: major,
+          vendor: rt.vendor,
+          version: rt.fullVersion,
+        }),
         "warning",
         4000,
       );
@@ -168,13 +173,20 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
     onActivate: closeDialog,
   });
 
+  const providerDisplayLabel = () => {
+    const provider = store.downloadJavaProvider();
+    return parseJavaProviderKey(provider) === "mojang"
+      ? t("settings.java.provider_mojang")
+      : provider;
+  };
+
   return (
     <Dialog
       open={store.javaPickerMajor() !== null}
       title={
         store.javaPickerMajor() !== null
-          ? `选择 Java ${store.javaPickerMajor()} 运行时`
-          : "选择 Java 运行时"
+          ? t("settings.java_picker.dialog_title_major", { major: store.javaPickerMajor() ?? 21 })
+          : t("settings.java_picker.dialog_title_default")
       }
       footerLayout="stacked"
       maxWidth={620}
@@ -197,7 +209,7 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                 closeDialog();
               }}
             >
-              恢复自动匹配
+              {t("settings.java_picker.restore_auto")}
             </Button>
           ) : null}
           <Button
@@ -207,7 +219,7 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
             fullWidth={true}
             onPress={closeDialog}
           >
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
@@ -227,8 +239,8 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
             size="sm"
             value={store.javaPickerSource}
             options={() => [
-              { value: "system", label: "系统 Java", autoFocus: true },
-              { value: "managed", label: "启动器下载的 Java" },
+              { value: "system", label: t("settings.java_picker.tab_system"), autoFocus: true },
+              { value: "managed", label: t("settings.java_picker.tab_managed") },
             ]}
             onChange={(value) =>
               store.javaPickerSource.set(value === "managed" ? "managed" : "system")
@@ -262,11 +274,11 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                   }}
                 >
                   <Text style={TYPO.meta}>
-                    暂未发现系统 Java，可点击下方「重新扫描」或「浏览本地文件」。
+                    {t("settings.java_picker.empty_system")}
                   </Text>
                 </View>
               ) : (
-                <ScrollArea accessibilityLabel="系统 Java 运行时列表">
+                <ScrollArea accessibilityLabel={t("settings.java_picker.system_list_a11y")}>
                   <View class="flex-col gap-2 w-full" style={{ paddingTop: 2 }}>
                     {systemRuntimes().map((rt, idx) => (
                       <JavaPickerRuntimeRow
@@ -297,7 +309,7 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                     });
                   }}
                 >
-                  浏览本地文件
+                  {t("settings.java_picker.btn_browse")}
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
@@ -311,7 +323,7 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                     void store.scanJavaRuntimes();
                   }}
                 >
-                  重新扫描
+                  {t("settings.java_picker.btn_rescan")}
                 </Button>
               </View>
             </View>
@@ -342,11 +354,11 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                   }}
                 >
                   <Text style={TYPO.meta}>
-                    尚未下载启动器托管 Java，可直接点击下方按钮下载。
+                    {t("settings.java_picker.empty_managed")}
                   </Text>
                 </View>
               ) : (
-                <ScrollArea accessibilityLabel="启动器托管 Java 运行时列表">
+                <ScrollArea accessibilityLabel={t("settings.java_picker.managed_list_a11y")}>
                   <View class="flex-col gap-2 w-full" style={{ paddingTop: 2 }}>
                     {managedRuntimes().map((rt, idx) => (
                       <JavaPickerRuntimeRow
@@ -379,7 +391,10 @@ export function JavaPickerDialog(props: { store: SettingsUiStore }) {
                     });
                 }}
               >
-                {`下载并绑定 Java ${activeMajor()}（${store.downloadJavaProvider()}）`}
+                {t("settings.java_picker.download_and_bind", {
+                  major: activeMajor(),
+                  provider: providerDisplayLabel(),
+                })}
               </Button>
             </View>
           </View>

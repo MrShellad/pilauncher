@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use ore_domain::{JavaRuntime, ModLoaderKind, OreResult};
+use ore_domain::{JavaRuntime, ModLoaderKind, OreResult, VersionCatalog};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -354,4 +354,46 @@ pub trait JavaMetadataSource: Send + Sync {
         instance_dir: &Path,
         has_custom_resolution: bool,
     ) -> OreResult<JavaLaunchMetadata>;
+}
+
+/// Self-contained Vanilla pool download plan returned by [`VersionCatalogSource`], keeping
+/// `ore-app-core`'s `VersionService` decoupled from Mojang JSON schema and planner internals.
+#[derive(Debug, Clone)]
+pub struct VanillaPoolDownloadPlan {
+    /// Canonical Minecraft version ID (e.g. `"1.21.4"`, `"26.4.1"`).
+    pub version_id: String,
+    /// Raw `<version_id>.json` bytes to commit atomically once downloads succeed.
+    pub version_json_bytes: Vec<u8>,
+    /// Optional Mojang asset index ID (`assets/indexes/<id>.json`).
+    pub asset_index_id: Option<String>,
+    /// Optional raw asset index JSON bytes to commit atomically.
+    pub asset_index_bytes: Option<Vec<u8>>,
+    /// Client JAR + Log4j2 + libraries + native archives plan.
+    pub core_plan: DownloadPlan,
+    /// Shared deduplicated asset objects plan.
+    pub assets_plan: DownloadPlan,
+    /// Unified single-pass full plan combining core and assets.
+    pub full_plan: DownloadPlan,
+}
+
+/// Pluggable version catalog, Key Artwork resolver, and Vanilla shared-pool download planner
+/// (**L1**), implemented by `ore-meta-mojang` and injected into `ore-app-core` at bootstrap.
+#[async_trait]
+pub trait VersionCatalogSource: Send + Sync {
+    /// Returns the immediately available grouped version catalog from local cache or built-in fallback.
+    async fn cached_catalog(&self) -> OreResult<VersionCatalog>;
+
+    /// Fetches or revalidates the upstream version catalog (`force_refresh` bypasses fresh TTL).
+    async fn refresh_catalog(&self, force_refresh: bool) -> OreResult<VersionCatalog>;
+
+    /// Resolves a local `file://` URI (or HTTPS fallback) for a major version group's Key Artwork.
+    async fn resolve_artwork_uri(&self, group_id: &str, cache_dir: &Path) -> Option<String>;
+
+    /// Resolves upstream metadata and constructs core/asset/full download plans for `version_id`.
+    async fn resolve_vanilla_pool_plan(
+        &self,
+        version_id: &str,
+        natives_dir: Option<PathBuf>,
+        cancel: CancellationToken,
+    ) -> OreResult<VanillaPoolDownloadPlan>;
 }

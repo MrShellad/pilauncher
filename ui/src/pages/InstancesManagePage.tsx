@@ -1,15 +1,13 @@
 import { Text, View, cleanup, effect, signal } from "nsh";
 import {
   Button,
-  DetailedCard,
   EmptyState,
   IconButton,
-  ProgressBar,
   ScrollArea,
   Toast,
 } from "nsh-oreui";
 import {
-  LauncherSettings,
+  settingsBridge,
   type AccountDto,
   type BackdropStateDto,
   type InstanceDto,
@@ -18,7 +16,7 @@ import {
   type SettingsDto,
   type TaskDto,
   type UpdateInstanceInputDto,
-} from "ore/launcher";
+} from "../bridge";
 import {
   CoverHeroOverlay,
   createCoverHeroController,
@@ -27,103 +25,43 @@ import {
   CreateInstanceFlow,
   type CreateInstanceDraft,
 } from "../components/CreateInstanceFlow";
-import {
-  InstanceListRow,
-  renderInstanceStatusBadge,
-} from "../components/InstanceListRow";
+import { InstanceListRow } from "../components/InstanceListRow";
 import { OreIcon } from "../components/OreIcon";
-import { VersionCoverArt } from "../components/VersionCoverArt";
-import { safeViewportSize } from "../layout/windowChrome";
 import {
   type FocusableRefLike,
   FocusableSelect,
   useFocusScope,
   useFocusable,
 } from "../focus";
+import { t } from "../i18n";
 import type { SubpageHeaderConfig } from "../layout/AppShell";
 import { TYPO } from "../layout/typography";
+import { safeViewportSize } from "../layout/windowChrome";
 import {
-  buildCoverTagLabel,
-  buildDeploySummary,
-  editionShortLabel,
   ensureVersionGroupArtwork,
-  findActiveInstallTask,
-  formatInstallingSubline,
   getCachedVersionGroups,
-  resolveStatusVisual,
   sharedVersionArtworkUris,
 } from "../utils/instanceVisuals";
 import { resolveInstanceCover } from "../utils/versionCover";
+import {
+  InstanceActionControls,
+  InstanceCardItem,
+  INSTANCE_SORT_MODES,
+  type InstancesSortMode,
+  type InstancesViewMode,
+  chunkIntoRows,
+  computeCardColumns,
+  labelToSortMode,
+  normalizeSortMode,
+  normalizeViewMode,
+  sortInstances,
+  sortModeToLabel,
+} from "./instances/InstanceCardComponents";
 import {
   InstanceDetailPage,
   type InstanceDetailSection,
 } from "./InstanceDetailPage";
 
-type InstancesViewMode = "cards" | "list";
-type InstancesSortMode = "created_at" | "last_played" | "play_time";
-
-const INSTANCE_SORT_OPTIONS: readonly { mode: InstancesSortMode; label: string }[] = [
-  { mode: "created_at", label: "安装时间" },
-  { mode: "last_played", label: "最近游玩" },
-  { mode: "play_time", label: "游玩时长" },
-];
-
-function normalizeViewMode(raw: string | undefined): InstancesViewMode {
-  return raw === "list" ? "list" : "cards";
-}
-
-function normalizeSortMode(raw: string | undefined): InstancesSortMode {
-  if (raw === "created_at" || raw === "play_time" || raw === "last_played") {
-    return raw;
-  }
-  return "last_played";
-}
-
-function sortModeToLabel(mode: InstancesSortMode): string {
-  return (
-    INSTANCE_SORT_OPTIONS.find((item) => item.mode === mode)?.label ?? "最近游玩"
-  );
-}
-
-function labelToSortMode(label: string): InstancesSortMode {
-  return (
-    INSTANCE_SORT_OPTIONS.find((item) => item.label === label)?.mode ??
-    "last_played"
-  );
-}
-
-function sortInstances(
-  list: readonly InstanceDto[],
-  mode: InstancesSortMode,
-): InstanceDto[] {
-  const copy = [...list];
-  copy.sort((a, b) => {
-    if (mode === "created_at") {
-      const diff = (b.createdAtMs || 0) - (a.createdAtMs || 0);
-      return diff !== 0 ? diff : a.name.localeCompare(b.name);
-    }
-    if (mode === "play_time") {
-      const playDiff = (b.totalPlaySecs || 0) - (a.totalPlaySecs || 0);
-      if (playDiff !== 0) return playDiff;
-      const playedDiff = (b.lastPlayedAtMs ?? 0) - (a.lastPlayedAtMs ?? 0);
-      if (playedDiff !== 0) return playedDiff;
-      const createdDiff = (b.createdAtMs || 0) - (a.createdAtMs || 0);
-      return createdDiff !== 0 ? createdDiff : a.name.localeCompare(b.name);
-    }
-    // `last_played`: played instances first (newest played -> oldest), then newest installed.
-    const aPlayed = a.lastPlayedAtMs != null;
-    const bPlayed = b.lastPlayedAtMs != null;
-    if (aPlayed && bPlayed) {
-      const playedDiff = (b.lastPlayedAtMs ?? 0) - (a.lastPlayedAtMs ?? 0);
-      if (playedDiff !== 0) return playedDiff;
-    } else if (aPlayed !== bPlayed) {
-      return bPlayed ? 1 : -1;
-    }
-    const createdDiff = (b.createdAtMs || 0) - (a.createdAtMs || 0);
-    return createdDiff !== 0 ? createdDiff : a.name.localeCompare(b.name);
-  });
-  return copy;
-}
 
 export interface RequestedInstanceDetailTarget {
   instanceId: string;
@@ -166,365 +104,7 @@ interface InstancesManagePageProps {
  * Isolates `props.tasks()` subscriptions strictly to leaf `<Text>` and `<ProgressBar>` bindings
  * so 300ms download speed / byte ticks NEVER remount the overlay or its `查看进度` / `取消部署`
  * buttons (preserving native hover and click state with zero flicker).
- */
-function InstanceCardInstallingOverlay(props: {
-  scopeId: string;
-  instanceId: string;
-  instanceName: string;
-  edition: string;
-  gameVersion: string;
-  tasks: () => TaskDto[];
-  onOpenTaskDrawer: () => void;
-  onCancelDeploy: () => void;
-}) {
-  const info = () =>
-    formatInstallingSubline(findActiveInstallTask(props.tasks(), props.instanceId));
-  const viewFocus = useFocusable(props.scopeId, `inst.card.overlay.view.${props.instanceId}`, {
-    onActivate: props.onOpenTaskDrawer,
-  });
-  const cancelFocus = useFocusable(props.scopeId, `inst.card.overlay.cancel.${props.instanceId}`, {
-    onActivate: props.onCancelDeploy,
-  });
 
-  return (
-    <View
-      accessibilityLabel={`${props.instanceName} 正在下载遮罩`}
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(18, 19, 21, 0.90)",
-        borderWidth: 2,
-        borderColor: "#3C8527",
-        padding: 16,
-        flexDirection: "column",
-        justifyContent: "space-between",
-        gap: 12,
-      }}
-    >
-      <View class="flex-row items-center justify-between gap-2 w-full">
-        <View class="flex-row items-center gap-2">
-          <View
-            style={{
-              width: 28,
-              height: 28,
-              backgroundColor: "#1E4623",
-              borderWidth: 2,
-              borderColor: "#3C8527",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <OreIcon name="download" size={14} color="#7EE05A" />
-          </View>
-          <Text style={{ ...TYPO.body, color: "#7EE05A" }}>
-            {info().headline}
-          </Text>
-        </View>
-        <Text style={TYPO.caption}>
-          {`${editionShortLabel(props.edition)} ${props.gameVersion}`}
-        </Text>
-      </View>
-
-      <View class="flex-col gap-2 w-full">
-        <Text class="truncate" style={TYPO.heading}>
-          {props.instanceName}
-        </Text>
-        <Text class="truncate" style={TYPO.meta}>
-          {info().detail}
-        </Text>
-        <ProgressBar
-          value={info().pct}
-          max={100}
-          showPercentage={false}
-          accessibilityLabel={`${props.instanceName} 下载进度`}
-        />
-      </View>
-
-      <View class="flex-row items-center gap-2 w-full">
-        <View style={{ flex: 1 }}>
-          <Button
-            {...viewFocus}
-            variant="primary"
-            size="sm"
-            fullWidth={true}
-            onPress={props.onOpenTaskDrawer}
-          >
-            查看进度
-          </Button>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            {...cancelFocus}
-            variant="danger"
-            size="sm"
-            fullWidth={true}
-            onPress={props.onCancelDeploy}
-          >
-            取消部署
-          </Button>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/**
- * Reusable focus-aware primary action + ★ default-pin controls for both Card and List modes.
- */
-function InstanceActionControls(props: {
-  scopeId: string;
-  instance: InstanceDto;
-  isSelected: boolean;
-  isInstalling: boolean;
-  launchingId: () => string | null;
-  actionWidth?: number;
-  onPrimaryAction: (inst: InstanceDto) => void;
-  onPinHomeDefault: (inst: InstanceDto) => void;
-}) {
-  const inst = props.instance;
-  const isLaunching = () => props.launchingId() === inst.id;
-  const isOtherLaunching = () => props.launchingId() !== null && !isLaunching();
-
-  const primaryActionFocus = useFocusable(props.scopeId, `instances.action.${inst.id}`, {
-    isDisabled: () => props.isInstalling || (inst.status === "ready" && isOtherLaunching()),
-    onActivate: () => props.onPrimaryAction(inst),
-  });
-  const pinFocus = useFocusable(props.scopeId, `instances.pin.${inst.id}`, {
-    isDisabled: () => props.isInstalling,
-    onActivate: () => props.onPinHomeDefault(inst),
-  });
-
-  const renderPrimaryButton = () => {
-    if (inst.status === "running") {
-      return (
-        <Button
-          {...primaryActionFocus}
-          variant="danger"
-          size="md"
-          fullWidth={true}
-          isDisabled={props.isInstalling}
-          prefix={<OreIcon name="square" size={14} color="#FFFFFF" />}
-          onPress={() => props.onPrimaryAction(inst)}
-        >
-          停止
-        </Button>
-      );
-    }
-    if (inst.status === "broken") {
-      return (
-        <Button
-          {...primaryActionFocus}
-          variant="secondary"
-          size="md"
-          fullWidth={true}
-          isDisabled={props.isInstalling}
-          prefix={<OreIcon name="download" size={14} color="#1E1E1F" />}
-          onPress={() => props.onPrimaryAction(inst)}
-        >
-          修复部署
-        </Button>
-      );
-    }
-    if (inst.status === "draft") {
-      return (
-        <Button
-          {...primaryActionFocus}
-          variant="secondary"
-          size="md"
-          fullWidth={true}
-          isDisabled={props.isInstalling}
-          prefix={<OreIcon name="download" size={14} color="#1E1E1F" />}
-          onPress={() => props.onPrimaryAction(inst)}
-        >
-          部署实例
-        </Button>
-      );
-    }
-    return (
-      <Button
-        {...primaryActionFocus}
-        variant="primary"
-        size="md"
-        fullWidth={true}
-        isDisabled={props.isInstalling || isOtherLaunching()}
-        isLoading={isLaunching()}
-        prefix={<OreIcon name="play" size={14} color="#FFFFFF" />}
-        onPress={() => props.onPrimaryAction(inst)}
-      >
-        启动
-      </Button>
-    );
-  };
-
-  return (
-    <View
-      class={
-        props.actionWidth
-          ? "flex-row items-center gap-2 shrink-0"
-          : "flex-row items-center gap-2 w-full"
-      }
-    >
-      <View
-        style={
-          props.actionWidth ? { width: props.actionWidth } : { flex: 1, minWidth: 0 }
-        }
-      >
-        {renderPrimaryButton()}
-      </View>
-      <View class="shrink-0">
-        <IconButton
-          {...pinFocus}
-          variant={props.isSelected ? "primary" : "neutral"}
-          size="md"
-          isSelected={props.isSelected}
-          isDisabled={props.isInstalling}
-          accessibilityLabel={
-            props.isSelected
-              ? `${inst.name} 已是首页默认`
-              : `将 ${inst.name} 设为首页默认`
-          }
-          onPress={() => props.onPinHomeDefault(inst)}
-        >
-          <OreIcon
-            name={props.isSelected ? "star-filled" : "star"}
-            size={18}
-            color={props.isSelected ? "#FFE066" : "#FFFFFF"}
-          />
-        </IconButton>
-      </View>
-    </View>
-  );
-}
-
-/**
- * Focus-wired Bedrock 1.27 Card Mode item (`DetailedCard` + installing overlay).
- * Clicking or confirming opens Instance Detail directly with a shared-element cover transition.
- */
-function InstanceCardItem(props: {
-  scopeId: string;
-  instance: InstanceDto;
-  isSelected: boolean;
-  coverHeight: () => number;
-  tasks: () => TaskDto[];
-  onCoverRef: (id: string, node: FocusableRefLike | null) => void;
-  onOpenDetail: (id: string) => void;
-  onOpenTaskDrawer: () => void;
-  onCancelDeploy: (id: string) => void;
-}) {
-  const inst = props.instance;
-  const isInstalling = inst.status === "installing";
-  const statusVis = resolveStatusVisual(inst);
-  const versionGroups = getCachedVersionGroups();
-  const cover = () =>
-    resolveInstanceCover(inst.gameVersion, versionGroups, sharedVersionArtworkUris());
-  ensureVersionGroupArtwork(cover().groupId);
-
-  const cardFocus = useFocusable(props.scopeId, `instances.card.${inst.id}`, {
-    isDisabled: () => isInstalling,
-    onActivate: () => props.onOpenDetail(inst.id),
-  });
-
-  cleanup(() => {
-    props.onCoverRef(inst.id, null);
-  });
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        minWidth: 0,
-        position: "relative",
-        flexDirection: "column",
-      }}
-    >
-      <DetailedCard
-        {...cardFocus}
-        title={inst.name}
-        isSelected={props.isSelected}
-        onPress={() => props.onOpenDetail(inst.id)}
-        media={
-          <VersionCoverArt
-            groupId={() => cover().groupId}
-            artworkSrc={() => cover().artworkSrc}
-            height={props.coverHeight()}
-            coverRef={(node) => props.onCoverRef(inst.id, node)}
-          />
-        }
-        mediaTag={
-          <View
-            style={{
-              backgroundColor: "rgba(20, 21, 24, 0.88)",
-              borderWidth: 2,
-              borderColor: "#1E1E1F",
-              paddingHorizontal: 8,
-              paddingVertical: 2,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 14,
-                fontWeight: "400",
-                color: "#FFFFFF",
-              }}
-            >
-              {buildCoverTagLabel(inst)}
-            </Text>
-          </View>
-        }
-        badge={
-          isInstalling
-            ? null
-            : renderInstanceStatusBadge(inst, props.isSelected, false, "★ 默认")
-        }
-      >
-        <View class="flex-row items-center gap-1.5 w-full min-w-0">
-          <OreIcon name={statusVis.icon} size={14} color={statusVis.color} />
-          <Text
-            class="truncate"
-            style={{
-              fontSize: 14,
-              fontWeight: "400",
-              color: statusVis.color,
-            }}
-          >
-            {statusVis.text}
-          </Text>
-        </View>
-      </DetailedCard>
-
-      {/* Protective Bedrock Installing Overlay (遮罩) — stably mounted */}
-      {isInstalling ? (
-        <InstanceCardInstallingOverlay
-          scopeId={props.scopeId}
-          instanceId={inst.id}
-          instanceName={inst.name}
-          edition={inst.edition}
-          gameVersion={inst.gameVersion}
-          tasks={props.tasks}
-          onOpenTaskDrawer={props.onOpenTaskDrawer}
-          onCancelDeploy={() => props.onCancelDeploy(inst.id)}
-        />
-      ) : null}
-    </View>
-  );
-}
-
-function computeCardColumns(viewportWidth: number): number {
-  if (viewportWidth >= 1520) return 4;
-  if (viewportWidth >= 1040) return 3;
-  return 2;
-}
-
-function chunkIntoRows<T>(items: T[], columns: number): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += columns) {
-    rows.push(items.slice(i, i + columns));
-  }
-  return rows;
-}
 
 /**
  * Dedicated Instances Management tab (`实例`) synchronized with HomePage and SQLite.
@@ -617,12 +197,12 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
     instancesSortMode?: InstancesSortMode;
   }) => {
     try {
-      const updated = LauncherSettings.updateGeneral(patch);
+      const updated = settingsBridge.updateGeneral(patch);
       props.onSettingsChange?.(updated);
     } catch (err) {
       showToast(
         "danger",
-        "保存实例列表偏好失败",
+        t("instances.list.toast.save_pref_failed"),
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -662,15 +242,15 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
     legend: () => {
       if (creating() || detailInstanceId() !== null) {
         return [
-          { action: "confirm", label: "确认" },
-          { action: "back", label: "返回实例列表" },
+          { action: "confirm", label: t("common.confirm") },
+          { action: "back", label: t("instances.list.back_to_list") },
         ];
       }
       return [
-        { action: "confirm", label: "确认" },
-        { action: "primary_action", label: "快速新建" },
-        { action: "context_action", label: "切换视图" },
-        { action: "tab_next", label: "切换页面" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "primary_action", label: t("instances.list.legend_quick_create") },
+        { action: "context_action", label: t("instances.list.legend_toggle_view") },
+        { action: "tab_next", label: t("legend.switch_page") },
       ];
     },
   });
@@ -697,8 +277,8 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
     detailInstanceId.set(null);
     creating.set(true);
     props.onSubpageHeaderChange({
-      title: "新建实例",
-      backLabel: "返回实例列表",
+      title: t("instances.actions.new_instance"),
+      backLabel: t("instances.list.back_to_list"),
       onBack: exitCreateFlow,
       action: null,
     });
@@ -724,11 +304,13 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
       detailSectionRequest.set({ section, seq: detailSectionSeq });
       props.onSubpageHeaderChange({
         title: target.name,
-        backLabel: "返回实例列表",
+        backLabel: t("instances.list.back_to_list"),
         onBack: closeDetail,
         steps: null,
         action: {
-          label: selected ? "返回首页启动" : "设为首页实例",
+          label: selected
+            ? t("instances.list.header_launch_from_home")
+            : t("instances.list.header_pin_home"),
           accent: true,
           onPress: () => {
             closeDetail();
@@ -796,8 +378,31 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
     props.onOpenTaskDrawer();
     showToast(
       "success",
-      `开始安装整合包：${result.instance.name}`,
-      `${result.projectTitle} ${result.versionNumber}（共 ${result.totalFiles} 个客户端文件），正在后台解压并部署核心。`,
+      t("instances.list.toast.modpack_install_title", {
+        name: result.instance.name,
+      }),
+      t("instances.list.toast.modpack_install_desc", {
+        project: result.projectTitle,
+        version: result.versionNumber,
+        count: result.totalFiles,
+      }),
+    );
+  };
+
+  const handleImportCreated = (result: import("../bridge").ImportInstanceResultDto) => {
+    props.onRefreshInstances();
+    props.onPinHomeDefault(result.instance.id);
+    props.onDownloadStarted?.();
+    exitCreateFlow();
+    props.onOpenTaskDrawer();
+    showToast(
+      result.restrictedFiles.length > 0 ? "warning" : "success",
+      t("import.toast.started_title", { name: result.instance.name }),
+      result.restrictedFiles.length > 0
+        ? t("import.toast.started_restricted_desc", {
+            count: result.restrictedFiles.length,
+          })
+        : t("import.toast.started_desc", { count: result.totalFiles }),
     );
   };
 
@@ -808,11 +413,19 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
 
   const handlePinHomeDefault = (inst: InstanceDto) => {
     if (props.selectedInstanceId() === inst.id) {
-      showToast("info", "已是首页默认实例", `「${inst.name}」当前已设为首页启动实例。`);
+      showToast(
+        "info",
+        t("instances.list.toast.already_default_title"),
+        t("instances.list.toast.already_default_desc", { name: inst.name }),
+      );
       return;
     }
     props.onPinHomeDefault(inst.id);
-    showToast("success", "已设为首页默认实例", `「${inst.name}」已切换为首页默认启动目标。`);
+    showToast(
+      "success",
+      t("instances.list.toast.pinned_default_title"),
+      t("instances.list.toast.pinned_default_desc", { name: inst.name }),
+    );
   };
 
   const handlePrimaryAction = (inst: InstanceDto) => {
@@ -824,8 +437,8 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
       props.onStop(inst.id);
       showToast(
         "warning",
-        `正在停止游戏：${inst.name}`,
-        "已向运行中的 Minecraft 进程发送终止信号。",
+        t("home.toast.stopping_title", { name: inst.name }),
+        t("home.toast.stopping_desc"),
       );
       return;
     }
@@ -833,8 +446,12 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
       props.onDeploy(inst.id);
       showToast(
         "info",
-        inst.status === "broken" ? `开始修复部署：${inst.name}` : `开始部署：${inst.name}`,
-        `正在后台下载并部署 ${buildDeploySummary(inst)} 核心与共享资源池。`,
+        inst.status === "broken"
+          ? t("instances.list.toast.repair_start_title", { name: inst.name })
+          : t("home.toast.deploying_title", { name: inst.name }),
+        t("instances.list.toast.deploy_start_desc", {
+          summary: buildDeploySummary(inst),
+        }),
       );
       return;
     }
@@ -842,8 +459,8 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
       props.onRequireLogin();
       showToast(
         "info",
-        "请先登录微软正版账号",
-        "启动游戏前需要先登录已拥有 Minecraft 的微软账号。",
+        t("home.toast.login_required_title"),
+        t("instances.list.toast.login_required_desc"),
       );
       return;
     }
@@ -852,17 +469,22 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
     void props
       .onLaunch(inst.id)
       .then((res) => {
-        const pidLabel = res.pid != null ? ` · PID ${res.pid}` : "";
+        const pidLabel =
+          res.pid != null ? t("home.toast.launched_desc_pid", { pid: res.pid }) : "";
         showToast(
           "success",
-          `已启动游戏：${inst.name}`,
-          `账号 ${res.username} · Java ${res.javaVersion}${pidLabel}`,
+          t("home.toast.launched_title", { name: inst.name }),
+          t("home.toast.launched_desc", {
+            username: res.username,
+            java: res.javaVersion,
+            pid: pidLabel,
+          }),
         );
       })
       .catch((err) => {
         showToast(
           "danger",
-          `启动失败：${inst.name}`,
+          t("home.toast.launch_failed_title", { name: inst.name }),
           err instanceof Error ? err.message : String(err),
         );
       })
@@ -896,6 +518,7 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
           onCancel={exitCreateFlow}
           onCreate={handleCreated}
           onModpackCreated={handleModpackCreated}
+          onImportCreated={handleImportCreated}
           onHeaderChange={props.onSubpageHeaderChange}
         />
       ) : detailInstanceId() !== null ? (
@@ -940,7 +563,9 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
                 variant="neutral"
                 size="md"
                 accessibilityLabel={
-                  viewMode() === "cards" ? "切换到列表模式" : "切换到卡片模式"
+                  viewMode() === "cards"
+                    ? t("instances.actions.switch_to_list_a11y")
+                    : t("instances.actions.switch_to_cards_a11y")
                 }
                 onPress={toggleViewMode}
               >
@@ -957,9 +582,11 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
                   size="md"
                   value={() => sortModeToLabel(sortMode())}
                   options={() =>
-                    INSTANCE_SORT_OPTIONS.map((opt) => ({ value: opt.label }))
+                    INSTANCE_SORT_MODES.map((mode) => ({
+                      value: sortModeToLabel(mode),
+                    }))
                   }
-                  accessibilityLabel="实例排序方式"
+                  accessibilityLabel={t("instances.sort.a11y")}
                   onChange={(label) => setSortMode(labelToSortMode(label))}
                 />
               </View>
@@ -974,18 +601,18 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
                   prefix={<OreIcon name="plus" size={16} color="#FFFFFF" />}
                   onPress={enterCreateFlow}
                 >
-                  新建实例
+                  {t("instances.actions.new_instance")}
                 </Button>
               </View>
             </View>
           </View>
 
-          <ScrollArea accessibilityLabel="实例列表内容">
+          <ScrollArea accessibilityLabel={t("instances.list.scroll_a11y")}>
             {sortedInstances().length === 0 ? (
               <View class="flex-col pb-4 w-full">
                 <EmptyState
-                  title="还没有已部署的实例"
-                  description="点击右上角「新建实例」进入创建向导，或返回首页通过实例选择弹窗快速创建。"
+                  title={t("instances.list.empty_title")}
+                  description={t("instances.list.empty_desc")}
                   bordered={true}
                   action={
                     /* Bedrock 1.27 EmptyStateMessage.ButtonsWrapper (`fP`):
@@ -998,7 +625,7 @@ export function InstancesManagePage(props: InstancesManagePageProps) {
                         fullWidth={true}
                         onPress={enterCreateFlow}
                       >
-                        立即创建
+                        {t("instances.actions.create_now")}
                       </Button>
                     </View>
                   }

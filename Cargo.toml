@@ -9,14 +9,17 @@ members = [
     "crates/ore-audio",
     "crates/ore-auth",
     "crates/ore-download",
+    "crates/ore-android-sensors",
     "crates/ore-input",
     "crates/ore-java",
     "crates/ore-market-curseforge",
     "crates/ore-market-modrinth",
     "crates/ore-meta-mojang",
+    "crates/ore-pack-transfer",
     "crates/ore-edition-java",
     "crates/ore-edition-bedrock",
     "crates/ore-app-core",
+    "crates/ore-gpu-renderers",
     "crates/ore-nsh-bridge",
     "tools/ore-cli",
 ]
@@ -38,14 +41,17 @@ ore-diagnostics = { path = "crates/ore-diagnostics" }
 ore-audio = { path = "crates/ore-audio" }
 ore-auth = { path = "crates/ore-auth" }
 ore-download = { path = "crates/ore-download" }
+ore-android-sensors = { path = "crates/ore-android-sensors" }
 ore-input = { path = "crates/ore-input" }
 ore-java = { path = "crates/ore-java" }
 ore-market-curseforge = { path = "crates/ore-market-curseforge" }
 ore-market-modrinth = { path = "crates/ore-market-modrinth" }
 ore-meta-mojang = { path = "crates/ore-meta-mojang" }
+ore-pack-transfer = { path = "crates/ore-pack-transfer" }
 ore-edition-java = { path = "crates/ore-edition-java" }
 ore-edition-bedrock = { path = "crates/ore-edition-bedrock" }
 ore-app-core = { path = "crates/ore-app-core" }
+ore-gpu-renderers = { path = "crates/ore-gpu-renderers" }
 ore-nsh-bridge = { path = "crates/ore-nsh-bridge" }
 
 # Core Rust ecosystem
@@ -59,6 +65,7 @@ futures = "0.3"
 gilrs = "0.11"
 hex = "0.4"
 httpdate = "1"
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz", "encoder"] }
 parking_lot = "0.12"
 png = "0.18"
 qrcode = { version = "0.14", default-features = false }

@@ -2,6 +2,7 @@ import { Text, View, signal } from "nsh";
 import { Button, ListItem, ProgressBar, Tag } from "nsh-oreui";
 import type { InstanceDto, TaskDto, VersionGroupDto } from "ore/launcher";
 import { type FocusableRefLike, useFocusable } from "../focus";
+import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
 import {
   buildCoverTagLabel,
@@ -20,22 +21,28 @@ export function renderInstanceStatusBadge(
   inst: InstanceDto,
   isSelected: boolean,
   isInstalling: boolean,
-  selectedLabel = "★ 默认",
+  selectedLabel?: string,
 ) {
   if (isInstalling) {
-    return <Tag tone="info" outlined={true} label="正在下载" />;
+    return <Tag tone="info" outlined={true} label={t("instances.badge.downloading")} />;
   }
   if (inst.status === "running") {
-    return <Tag tone="success" outlined={true} label="运行中" />;
+    return <Tag tone="success" outlined={true} label={t("instances.badge.running")} />;
   }
   if (inst.status === "broken") {
-    return <Tag tone="warning" outlined={true} label="需修复" />;
+    return <Tag tone="warning" outlined={true} label={t("instances.badge.broken")} />;
   }
   if (inst.status === "draft") {
-    return <Tag tone="warning" outlined={true} label="待部署" />;
+    return <Tag tone="warning" outlined={true} label={t("instances.badge.draft")} />;
   }
   if (isSelected) {
-    return <Tag tone="primary" outlined={true} label={selectedLabel} />;
+    return (
+      <Tag
+        tone="primary"
+        outlined={true}
+        label={selectedLabel ?? t("instances.badge.default")}
+      />
+    );
   }
   return null;
 }
@@ -68,7 +75,9 @@ export function InstanceRowInstallingOverlay(props: {
 
   return (
     <View
-      accessibilityLabel={`${props.instanceName} 正在下载遮罩`}
+      accessibilityLabel={t("instances.overlay.mask_a11y", {
+        name: props.instanceName,
+      })}
       style={{
         position: "absolute",
         top: 0,
@@ -120,7 +129,9 @@ export function InstanceRowInstallingOverlay(props: {
           value={info().pct}
           max={100}
           showPercentage={false}
-          accessibilityLabel={`${props.instanceName} 下载进度`}
+          accessibilityLabel={t("instances.overlay.progress_a11y", {
+            name: props.instanceName,
+          })}
         />
       </View>
 
@@ -133,7 +144,7 @@ export function InstanceRowInstallingOverlay(props: {
             fullWidth={true}
             onPress={props.onOpenTaskDrawer}
           >
-            查看进度
+            {t("instances.overlay.view_progress")}
           </Button>
         </View>
         <View style={{ width: 96 }}>
@@ -144,7 +155,7 @@ export function InstanceRowInstallingOverlay(props: {
             fullWidth={true}
             onPress={props.onCancelDeploy}
           >
-            取消部署
+            {t("instances.overlay.cancel_deploy")}
           </Button>
         </View>
       </View>
@@ -256,7 +267,7 @@ export function InstanceListRow(props: InstanceListRowProps) {
                 inst,
                 props.isSelected,
                 isInstalling,
-                props.selectedBadgeLabel ?? "★ 默认",
+                props.selectedBadgeLabel,
               )
         }
         additionalAction={props.additionalAction}

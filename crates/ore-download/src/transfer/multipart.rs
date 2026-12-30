@@ -15,10 +15,8 @@ use crate::core::checksum::{StreamingHasher, io_storage_err};
 use crate::core::retry::{compute_backoff_delay, should_retry_http_status};
 
 use super::TransferContext;
-use super::helpers::{
-    acquire_cancellable, apply_job_headers, deterministic_part_key, ephemeral_part_path,
-    map_http_error, sleep_cancellable,
-};
+use super::http::{acquire_cancellable, apply_job_headers, map_http_error, sleep_cancellable};
+use super::staging::{deterministic_part_key, ephemeral_part_path};
 
 pub(super) fn should_try_multipart(job: &DownloadJob, options: &DownloadOptions) -> bool {
     if !job.allow_resume || options.multipart_chunks <= 1 {
@@ -161,8 +159,10 @@ async fn merge_and_install_chunks(
 ) -> OreResult<()> {
     let prev_stage = ctx.tracker.current_stage();
     ctx.tracker.set_stage(TaskStage::VerifyingIntegrity);
-    ctx.tracker
-        .set_status_message(Some("下载完成，正在合并并校验完整性...".to_owned()));
+    ctx.tracker.set_status_i18n(ore_domain::LocalizedText::new(
+        "tasks.msg.merging_and_verifying",
+        "Download complete, merging and verifying integrity...",
+    ));
     ctx.tracker.emit(TaskRunState::Running);
 
     let _io_permit = acquire_cancellable(ctx.io_semaphore, cancel).await?;

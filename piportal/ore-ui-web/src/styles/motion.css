@@ -1,0 +1,278 @@
+/* ============================================================================
+ * @piportal/ore-ui-web — Motion System
+ *
+ * Combines:
+ * 1. Bedrock 1.27 OreUI exact tactile micro-motions (50ms lip press, 250ms
+ *    5-frame stepped switch with 26px travel, 200ms error shake, 8-block spinner).
+ * 2. Choreography inspired by `showheyohtaki/motion-prompt` (MIT):
+ *    - LP Pack: Mask Reveal Up, Split Wipe Right, Stagger Cascade,
+ *      Perspective Stage Unfold, Diagonal Glass Sheen, Scroll Progress Beam,
+ *      Spotlight Bevel cursor tracking, Kinetic Ease-Out Counter.
+ *    - UI Pack: Spring Pop Modal, Drawer Overshoot, Toast Slide-In.
+ * ============================================================================ */
+
+@keyframes mp-mask-reveal-up {
+  0% {
+    opacity: 0;
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(22px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes mp-wipe-right {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-14px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+
+@keyframes mp-stagger-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mp-perspective-unfold {
+  0% {
+    opacity: 0;
+    transform: perspective(1200px) rotateX(8deg) translateY(28px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes mp-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes mp-modal-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.90);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mp-scrim-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes mp-drawer-in-right {
+  0% {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mp-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ore-error-shake {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(4px); }
+  75% { transform: translateX(-4px); }
+  100% { transform: translateX(0); }
+}
+
+/* Exact Bedrock 1.27 5-frame stepped switch (26px travel + 1.25x squash + 2px rebound) */
+@keyframes ore-switch-on {
+  0% { transform: translateX(0px) scaleX(1); }
+  25% { transform: translateX(9px) scaleX(1.22); }
+  50% { transform: translateX(26px) scaleX(1); }
+  75% { transform: translateX(24px) scaleX(1); }
+  100% { transform: translateX(26px) scaleX(1); }
+}
+
+@keyframes ore-switch-off {
+  0% { transform: translateX(26px) scaleX(1); }
+  25% { transform: translateX(17px) scaleX(1.22); }
+  50% { transform: translateX(0px) scaleX(1); }
+  75% { transform: translateX(2px) scaleX(1); }
+  100% { transform: translateX(0px) scaleX(1); }
+}
+
+@keyframes ore-skeleton-step {
+  0% { opacity: 0.50; }
+  25% { opacity: 0.78; }
+  50% { opacity: 1.00; }
+  75% { opacity: 0.78; }
+  100% { opacity: 0.50; }
+}
+
+@keyframes ore-spinner-block {
+  0% { opacity: 1.00; }
+  12.5% { opacity: 0.85; }
+  25% { opacity: 0.70; }
+  37.5% { opacity: 0.55; }
+  50% { opacity: 0.40; }
+  62.5% { opacity: 0.28; }
+  75% { opacity: 0.18; }
+  87.5% { opacity: 0.12; }
+  100% { opacity: 1.00; }
+}
+
+.mp-reveal-hidden {
+  opacity: 0;
+}
+
+.mp-reveal-up {
+  animation: mp-mask-reveal-up var(--mp-dur-reveal) var(--mp-ease-out-expo) both;
+}
+
+.mp-wipe-right {
+  animation: mp-wipe-right 480ms var(--mp-ease-out-expo) both;
+}
+
+.mp-stagger-item {
+  animation: mp-stagger-rise 460ms var(--mp-ease-out-cubic) both;
+}
+
+.mp-perspective-unfold {
+  animation: mp-perspective-unfold 760ms var(--mp-ease-out-expo) both;
+}
+
+.mp-modal-pop {
+  animation: mp-modal-pop-in var(--ore-dur-overlay) var(--mp-ease-spring) both;
+}
+
+.mp-scrim-fade {
+  animation: mp-scrim-in var(--ore-dur-overlay) ease-out both;
+}
+
+.mp-drawer-right {
+  animation: mp-drawer-in-right var(--ore-dur-drawer) var(--mp-ease-drawer) both;
+}
+
+.mp-toast-enter {
+  animation: mp-toast-in var(--ore-dur-toast) var(--mp-ease-out-cubic) both;
+}
+
+.ore-shake {
+  animation: ore-error-shake var(--ore-dur-shake) linear;
+}
+
+.ore-skeleton {
+  background-color: var(--ore-gray-60);
+  animation: ore-skeleton-step 1200ms steps(1, start) infinite;
+}
+
+.ore-switch-thumb--on {
+  animation: ore-switch-on var(--ore-dur-switch) steps(1, start) forwards;
+}
+
+.ore-switch-thumb--off {
+  animation: ore-switch-off var(--ore-dur-switch) steps(1, start) forwards;
+}
+
+/* Motion-Prompt LP2: Interactive Cursor Spotlight Bevel */
+.mp-spotlight {
+  position: relative;
+  overflow: hidden;
+}
+
+.mp-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    320px circle at var(--mp-mx, 50%) var(--mp-my, 50%),
+    rgba(108, 195, 73, 0.14),
+    transparent 65%
+  );
+  transition: opacity 200ms ease-out;
+}
+
+.mp-spotlight:hover::after {
+  opacity: 1;
+}
+
+/* Motion-Prompt LP2: Hover Diagonal Sheen */
+.mp-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.mp-sheen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.11),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-20deg);
+}
+
+.mp-sheen:hover::before {
+  animation: mp-sheen-sweep 780ms var(--mp-ease-out-expo);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-reveal-hidden,
+  .mp-reveal-up,
+  .mp-wipe-right,
+  .mp-stagger-item,
+  .mp-perspective-unfold,
+  .mp-modal-pop,
+  .mp-scrim-fade,
+  .mp-drawer-right,
+  .mp-toast-enter,
+  .ore-shake,
+  .ore-skeleton,
+  .ore-switch-thumb--on,
+  .ore-switch-thumb--off {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+
+  .ore-btn {
+    transition: none !important;
+  }
+}

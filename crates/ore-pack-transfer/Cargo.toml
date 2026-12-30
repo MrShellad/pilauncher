@@ -1,0 +1,28 @@
+[package]
+name = "ore-pack-transfer"
+description = "Bidirectional modpack codecs (.pipack/.mrpack/CurseForge/MultiMC/MCBBS) and read-only third-party launcher migration adapters for OreLauncher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+flate2.workspace = true
+ore-domain.workspace = true
+ore-ports.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

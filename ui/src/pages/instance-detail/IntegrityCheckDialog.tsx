@@ -10,12 +10,13 @@ import {
 } from "nsh-oreui";
 import { OreIcon } from "../../components/OreIcon";
 import { useFocusScope, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import type { InstanceDetailStore } from "./instanceDetailState";
 import {
-  CHECK_STEP_TITLES,
   buildCheckingRows,
   buildResultRows,
+  checkStepTitles,
   progressForPhase,
   rowStyleTokens,
   type CheckItemRow,
@@ -61,8 +62,9 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
     progressForPhase(phase(), store.integrityActiveStep(), totalSteps());
 
   const currentStepTitle = () => {
+    const titles = checkStepTitles();
     const idx = Math.min(store.integrityActiveStep(), totalSteps() - 1);
-    return CHECK_STEP_TITLES[idx] ?? CHECK_STEP_TITLES[0];
+    return titles[idx] ?? titles[0];
   };
 
   const INTEGRITY_SCOPE_ID = "dialog.integrity_check";
@@ -73,8 +75,8 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
       defaultFocusId: "integrity.close",
       onBack: store.closeIntegrityCheck,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭检查" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("instanceDetail.integrity.legend_close") },
       ],
     },
     () => store.integrityDialogOpen(),
@@ -96,7 +98,7 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
   return (
     <Dialog
       open={store.integrityDialogOpen()}
-      title="实例完整性检查"
+      title={t("instanceDetail.integrity.dialog_title")}
       maxWidth={640}
       bodyFlush={true}
       footerLayout="stacked"
@@ -114,7 +116,9 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
               prefix={<OreIcon name="download" size={16} color="#FFFFFF" />}
               onPress={store.triggerRepairFromIntegrity}
             >
-              {store.instance().status === "draft" ? "立即部署并修复" : "立即修复实例"}
+              {store.instance().status === "draft"
+                ? t("instanceDetail.integrity.deploy_and_repair")
+                : t("instanceDetail.integrity.repair_now")}
             </Button>
           ) : null}
 
@@ -128,7 +132,7 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                 isDisabled={phase() === "checking"}
                 onPress={store.openIntegrityCheck}
               >
-                重新检查
+                {t("instanceDetail.integrity.recheck")}
               </Button>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -139,7 +143,7 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                 fullWidth={true}
                 onPress={store.closeIntegrityCheck}
               >
-                {allHealthy() ? "完成" : "关闭"}
+                {allHealthy() ? t("common.done") : t("common.close")}
               </Button>
             </View>
           </View>
@@ -179,14 +183,18 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
               )}
               <Text class="truncate" style={TYPO.bodyActive}>
                 {phase() === "checking"
-                  ? "正在检查实例完整性..."
+                  ? t("instanceDetail.integrity.headline_checking")
                   : phase() === "error"
-                    ? "完整性检查未能完成"
+                    ? t("instanceDetail.integrity.headline_error")
                     : allHealthy()
-                      ? "全部检查项通过，实例完整可用"
+                      ? t("instanceDetail.integrity.headline_healthy")
                       : hasFileIssues()
-                        ? `检测到 ${Math.max(1, report()?.totalMissingFiles ?? 0)} 项缺失或异常文件`
-                        : `实例文件完整，但缺少 Java ${report()?.requiredJavaMajor ?? 21} 运行时`}
+                        ? t("instanceDetail.integrity.headline_file_issues", {
+                            count: Math.max(1, report()?.totalMissingFiles ?? 0),
+                          })
+                        : t("instanceDetail.integrity.headline_java_missing", {
+                            major: report()?.requiredJavaMajor ?? 21,
+                          })}
               </Text>
             </View>
             <Tag
@@ -203,10 +211,10 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                 phase() === "checking"
                   ? `${progressPct()}%`
                   : allHealthy()
-                    ? "完整"
+                    ? t("instanceDetail.integrity.tag_healthy")
                     : phase() === "error"
-                      ? "失败"
-                      : "发现问题"
+                      ? t("instanceDetail.integrity.tag_failed")
+                      : t("instanceDetail.integrity.tag_issues")
               }
             />
           </View>
@@ -224,18 +232,26 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                     : "warning"
             }
             showPercentage={false}
-            accessibilityLabel="实例完整性检查进度"
+            accessibilityLabel={t("instanceDetail.integrity.progress_a11y")}
           />
 
           <Text class="truncate" style={TYPO.caption}>
             {phase() === "checking"
-              ? `当前检测：${currentStepTitle()}`
-              : `目标实例：${store.instance().name} · Minecraft ${store.instance().gameVersion}`}
+              ? t("instanceDetail.integrity.checking_current", {
+                  step: currentStepTitle(),
+                })
+              : t("instanceDetail.integrity.target_instance", {
+                  name: store.instance().name,
+                  version: store.instance().gameVersion,
+                })}
           </Text>
         </View>
 
         {/* Flush scrollable checklist: clips directly at the top fixed card seam and bottom footer seam */}
-        <ScrollArea maxHeight={344} accessibilityLabel="完整性检查项目列表">
+        <ScrollArea
+          maxHeight={344}
+          accessibilityLabel={t("instanceDetail.integrity.list_a11y")}
+        >
           <View
             style={{
               flexDirection: "column",
@@ -248,7 +264,7 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
             {phase() === "error" && store.integrityError() ? (
               <CalloutBanner
                 tone="danger"
-                title="检查过程中发生错误"
+                title={t("instanceDetail.integrity.error_banner_title")}
                 description={store.integrityError() ?? ""}
               />
             ) : null}
@@ -256,16 +272,18 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
             {allHealthy() ? (
               <CalloutBanner
                 tone="success"
-                title="实例文件与运行环境均正常"
-                description="客户端核心、依赖库、共享资源池与 Java 运行时全部完整，无需修复。"
+                title={t("instanceDetail.integrity.healthy_banner_title")}
+                description={t("instanceDetail.integrity.healthy_banner_desc")}
               />
             ) : null}
 
             {hasJavaIssue() && !hasFileIssues() ? (
               <CalloutBanner
                 tone="warning"
-                title={`缺少兼容的 Java ${report()?.requiredJavaMajor ?? 21} 运行时`}
-                description="游戏文件均完整，请前往「设置 → Java 运行时」自动匹配或下载对应版本 Java。"
+                title={t("instanceDetail.integrity.java_banner_title", {
+                  major: report()?.requiredJavaMajor ?? 21,
+                })}
+                description={t("instanceDetail.integrity.java_banner_desc")}
               />
             ) : null}
 
@@ -335,7 +353,9 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                 }}
               >
                 <Text style={{ fontSize: 14, fontWeight: "400", color: "#FF8A80" }}>
-                  {`待修复异常项清单（共 ${report()?.totalMissingFiles ?? 0} 项）`}
+                  {t("instanceDetail.integrity.missing_list_title", {
+                    count: report()?.totalMissingFiles ?? 0,
+                  })}
                 </Text>
                 {(report()?.missingFiles ?? []).slice(0, 6).map((file) => (
                   <Text class="truncate" style={TYPO.caption}>
@@ -344,7 +364,9 @@ export function IntegrityCheckDialog(props: { store: InstanceDetailStore }) {
                 ))}
                 {(report()?.totalMissingFiles ?? 0) > 6 ? (
                   <Text style={TYPO.caption}>
-                    {`… 以及其余 ${(report()?.totalMissingFiles ?? 0) - 6} 项，点击下方「立即修复实例」将自动补全。`}
+                    {t("instanceDetail.integrity.missing_list_more", {
+                      count: (report()?.totalMissingFiles ?? 0) - 6,
+                    })}
                   </Text>
                 ) : null}
               </View>

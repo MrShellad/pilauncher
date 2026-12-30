@@ -19,6 +19,7 @@ import {
   useFocusScope,
   useFocusable,
 } from "../focus";
+import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
 import { resolveChromeInsets } from "../layout/windowChrome";
 import { MarketDetailPage } from "../pages/downloads/MarketDetailPage";
@@ -41,8 +42,10 @@ import {
   MARKET_LOADER_SELECT_OPTIONS,
   MARKET_SORT_SELECT_OPTIONS,
   createMarketplaceStore,
-  type MarketLoaderOption,
-  type MarketSortOption,
+  marketLoaderFromLabel,
+  marketLoaderLabel,
+  marketSortFromLabel,
+  marketSortLabel,
 } from "../pages/downloads/marketplaceState";
 import { ModpackInstallDrawer } from "./ModpackInstallDrawer";
 import { OreIcon } from "./OreIcon";
@@ -91,7 +94,7 @@ function FocusableModpackActionButton(props: {
  * brand-new isolated Minecraft instances directly from `.mrpack` archives.
  */
 export function ModpackCreateView(props: ModpackCreateViewProps) {
-  const activeLocale = () => props.locale() || "zh-CN";
+  const activeLocale = () => props.locale() || "system";
   const isMobile = () => !isDesktopAvailable;
   const chrome = () => resolveChromeInsets(false);
   const store = createMarketplaceStore({
@@ -111,8 +114,8 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
 
   const syncListHeader = () => {
     props.onHeaderChange?.({
-      title: "选择整合包",
-      backLabel: "返回创建方式",
+      title: t("createInstance.header.modpack_title"),
+      backLabel: t("createInstance.header.back_to_source"),
       onBack: props.onBackToChoose,
       steps: null,
       action: null,
@@ -192,9 +195,9 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
       }
     },
     legend: () => [
-      { action: "confirm", label: "确认" },
-      { action: "context_action", label: "搜索整合包" },
-      { action: "back", label: "返回创建方式" },
+      { action: "confirm", label: t("common.confirm") },
+      { action: "context_action", label: t("createInstance.modpack.legend_search") },
+      { action: "back", label: t("createInstance.header.back_to_source") },
     ],
   });
 
@@ -234,13 +237,13 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
     filterDrawerOpen.set(false);
     store.openDetail(item);
     props.onHeaderChange?.({
-      title: "整合包详情",
-      backLabel: "返回整合包列表",
+      title: t("createInstance.modpack.detail_title"),
+      backLabel: t("createInstance.modpack.back_to_modpacks"),
       onBack: closeDetail,
       steps: null,
       flushEdgeToEdge: true,
       action: {
-        label: "创建实例",
+        label: t("createInstance.modpack.create_instance_action"),
         accent: true,
         onPress: () => openInstallDrawer(null),
       },
@@ -258,9 +261,9 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
           store={store}
           scale={scale()}
           locale={activeLocale()}
-          backLabel="返回整合包列表"
-          primaryActionLabel="创建整合包实例"
-          versionActionLabel="创建"
+          backLabel={t("createInstance.modpack.back_to_modpacks")}
+          primaryActionLabel={t("createInstance.modpack.create_modpack_instance")}
+          versionActionLabel={t("createInstance.modpack.version_create_action")}
           onBack={closeDetail}
           onRequestInstall={(verId) => openInstallDrawer(verId)}
         />
@@ -276,7 +279,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
           {/* Row 1: Mobile Scheme A single-row toolbar OR Desktop exposed filters */}
           {isMobile() ? (
             <View
-              accessibilityLabel="移动端整合包工具栏"
+              accessibilityLabel={t("createInstance.modpack.mobile_toolbar_a11y")}
               style={{
                 width: "100%",
                 flexShrink: 0,
@@ -317,7 +320,9 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                 >
                   <OreIcon name="package-open" size={14} color="#74C0FC" />
                   <Text class="truncate" style={TYPO.meta}>
-                    {`${formatProviderLabel(store.providerId())} 整合包`}
+                    {t("createInstance.modpack.provider_modpacks", {
+                      provider: formatProviderLabel(store.providerId()),
+                    })}
                   </Text>
                 </View>
 
@@ -334,7 +339,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                       {...providerQuickFocus}
                       variant="secondary"
                       size="sm"
-                      accessibilityLabel="切换整合包来源平台"
+                      accessibilityLabel={t("createInstance.modpack.switch_provider_a11y")}
                       onPress={cycleProvider}
                     >
                       {formatProviderLabel(store.providerId())}
@@ -346,12 +351,14 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     variant={activeFilterCount() > 0 ? "primary" : "neutral"}
                     size="sm"
                     prefix={<OreIcon name="sliders" size={14} color="#FFFFFF" />}
-                    accessibilityLabel="打开整合包筛选"
+                    accessibilityLabel={t("createInstance.modpack.open_filter_a11y")}
                     onPress={() => filterDrawerOpen.set(true)}
                   >
                     {activeFilterCount() > 0
-                      ? `筛选 (${activeFilterCount()})`
-                      : "筛选"}
+                      ? t("createInstance.modpack.filter_count", {
+                          count: activeFilterCount(),
+                        })
+                      : t("createInstance.modpack.filter")}
                   </Button>
 
                   <IconButton
@@ -360,7 +367,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                       store.searchQuery().trim().length > 0 ? "primary" : "neutral"
                     }
                     size="sm"
-                    accessibilityLabel="搜索整合包"
+                    accessibilityLabel={t("createInstance.modpack.search_a11y")}
                     onPress={() => store.setSearchDialogOpen(true)}
                   >
                     <OreIcon name="search" size={16} color="#FFFFFF" />
@@ -400,7 +407,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                         value: formatProviderLabel(pid),
                       }))
                     }
-                    accessibilityLabel="整合包来源平台"
+                    accessibilityLabel={t("createInstance.modpack.provider_select_a11y")}
                     onChange={(label) => {
                       const matched = store
                         .availableProviders()
@@ -425,7 +432,9 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                 >
                   <OreIcon name="package-open" size={16} color="#74C0FC" />
                   <Text style={TYPO.meta}>
-                    {`${formatProviderLabel(store.providerId())} 整合包`}
+                    {t("createInstance.modpack.provider_modpacks", {
+                      provider: formatProviderLabel(store.providerId()),
+                    })}
                   </Text>
                 </View>
               )}
@@ -436,12 +445,14 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     scopeId={MODPACK_LIST_SCOPE_ID}
                     focusId={`${MODPACK_LIST_SCOPE_ID}.filter.sort`}
                     size="sm"
-                    value={() => store.sortBy()}
+                    value={() => marketSortLabel(store.sortBy())}
                     options={() =>
-                      MARKET_SORT_SELECT_OPTIONS.map((opt) => ({ value: opt }))
+                      MARKET_SORT_SELECT_OPTIONS.map((opt) => ({
+                        value: marketSortLabel(opt),
+                      }))
                     }
-                    accessibilityLabel="整合包排序方式"
-                    onChange={(value) => store.setSortBy(value as MarketSortOption)}
+                    accessibilityLabel={t("createInstance.modpack.sort_select_a11y")}
+                    onChange={(label) => store.setSortBy(marketSortFromLabel(label))}
                   />
                 </View>
 
@@ -450,34 +461,37 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     scopeId={MODPACK_LIST_SCOPE_ID}
                     focusId={`${MODPACK_LIST_SCOPE_ID}.filter.loader`}
                     size="sm"
-                    value={() => store.loaderFilter()}
+                    value={() => marketLoaderLabel(store.loaderFilter())}
                     options={() =>
-                      MARKET_LOADER_SELECT_OPTIONS.map((opt) => ({
-                        value: opt,
-                        render: () => (
-                          <View class="flex-row items-center gap-2">
-                            <OreIcon
-                              name={marketLoaderOptionIcon(opt)}
-                              size={14}
-                              color="#FFFFFF"
-                            />
-                            <Text
-                              style={{
-                                fontSize: Math.round(14 * scale()),
-                                lineHeight: Math.round(18 * scale()),
-                                fontWeight: "400",
-                                color: "#FFFFFF",
-                              }}
-                            >
-                              {opt}
-                            </Text>
-                          </View>
-                        ),
-                      }))
+                      MARKET_LOADER_SELECT_OPTIONS.map((opt) => {
+                        const label = marketLoaderLabel(opt);
+                        return {
+                          value: label,
+                          render: () => (
+                            <View class="flex-row items-center gap-2">
+                              <OreIcon
+                                name={marketLoaderOptionIcon(opt)}
+                                size={14}
+                                color="#FFFFFF"
+                              />
+                              <Text
+                                style={{
+                                  fontSize: Math.round(14 * scale()),
+                                  lineHeight: Math.round(18 * scale()),
+                                  fontWeight: "400",
+                                  color: "#FFFFFF",
+                                }}
+                              >
+                                {label}
+                              </Text>
+                            </View>
+                          ),
+                        };
+                      })
                     }
-                    accessibilityLabel="整合包加载器"
-                    onChange={(value) =>
-                      store.setLoaderFilter(value as MarketLoaderOption)
+                    accessibilityLabel={t("createInstance.modpack.loader_select_a11y")}
+                    onChange={(label) =>
+                      store.setLoaderFilter(marketLoaderFromLabel(label))
                     }
                   />
                 </View>
@@ -488,14 +502,16 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     focusId={`${MODPACK_LIST_SCOPE_ID}.filter.version`}
                     size="sm"
                     searchable={true}
-                    searchPlaceholder="搜索版本..."
+                    searchPlaceholder={t(
+                      "createInstance.modpack.version_search_placeholder",
+                    )}
                     maxDropdownHeight={288}
-                    value={() => store.versionFilter()}
+                    value={() => store.selectedVersionLabel()}
                     options={() =>
                       store.releaseVersionOptions().map((ver) => ({ value: ver }))
                     }
-                    accessibilityLabel="整合包游戏版本（仅正式版）"
-                    onChange={(value) => store.setVersionFilter(value)}
+                    accessibilityLabel={t("createInstance.modpack.version_select_a11y")}
+                    onChange={(value) => store.selectVersionByLabel(value)}
                   />
                 </View>
 
@@ -533,7 +549,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                         ),
                       }))
                     }
-                    accessibilityLabel="整合包分类"
+                    accessibilityLabel={t("createInstance.modpack.category_select_a11y")}
                     onChange={(value) => store.selectCategoryByLabel(value)}
                   />
                 </View>
@@ -544,7 +560,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     store.searchQuery().trim().length > 0 ? "primary" : "neutral"
                   }
                   size="sm"
-                  accessibilityLabel="搜索整合包"
+                  accessibilityLabel={t("createInstance.modpack.search_a11y")}
                   onPress={() => store.setSearchDialogOpen(true)}
                 >
                   <OreIcon name="search" size={16} color="#FFFFFF" />
@@ -565,7 +581,9 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
             >
               <CalloutBanner
                 tone="danger"
-                title={`无法连接 ${formatProviderLabel(store.providerId())} 整合包市场`}
+                title={t("createInstance.modpack.connect_error_title", {
+                  provider: formatProviderLabel(store.providerId()),
+                })}
                 description={store.listError() ?? ""}
                 action={
                   <FocusableModpackActionButton
@@ -575,7 +593,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                     size="sm"
                     onPress={() => store.refreshList()}
                   >
-                    重试
+                    {t("common.retry")}
                   </FocusableModpackActionButton>
                 }
               />
@@ -584,7 +602,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
 
           {/* Row 2: Live Modpack List */}
           <ScrollArea
-            accessibilityLabel="整合包市场列表"
+            accessibilityLabel={t("createInstance.modpack.list_a11y")}
             scrollY={store.listScrollY()}
             scrollSeq={store.listScrollSeq()}
             onScroll={(e) => store.recordListScrollY(e.offsetY)}
@@ -604,8 +622,8 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                 <MarketListSkeleton count={5} scale={scale()} compact={isMobile()} />
               ) : store.items().length === 0 ? (
                 <EmptyState
-                  title="没有找到匹配的整合包"
-                  description="当前筛选条件或搜索关键字暂无匹配的整合包，可以重置筛选条件再试。"
+                  title={t("createInstance.modpack.empty_title")}
+                  description={t("createInstance.modpack.empty_desc")}
                   bordered={true}
                   action={
                     <View style={{ width: "70%", maxWidth: 320 }}>
@@ -617,7 +635,7 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                         fullWidth={true}
                         onPress={() => store.resetFilters()}
                       >
-                        重置筛选条件
+                        {t("createInstance.modpack.reset_filters")}
                       </FocusableModpackActionButton>
                     </View>
                   }
@@ -666,7 +684,10 @@ export function ModpackCreateView(props: ModpackCreateViewProps) {
                           isLoading={store.loadingMore()}
                           onPress={() => store.loadMore()}
                         >
-                          {`加载更多 (${store.items().length} / ${store.totalHits()})`}
+                          {t("createInstance.modpack.load_more", {
+                            loaded: store.items().length,
+                            total: store.totalHits(),
+                          })}
                         </FocusableModpackActionButton>
                       </View>
                     </View>

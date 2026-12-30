@@ -7,8 +7,8 @@ use std::path::Path;
 use chrono::Utc;
 use ore_domain::{
     DownloadError, EditionInstanceConfig, GameEdition, Instance, JavaError, LaunchError,
-    ModLoaderKind, OreError, OreResult, ResourceKind, StorageError, TaskKind, TaskPhase,
-    TaskProgressSnapshot, TaskRunState, TaskStage, TaskStepSnapshot, TaskStepState,
+    LocalizedText, ModLoaderKind, OreError, OreResult, ResourceKind, StorageError, TaskKind,
+    TaskPhase, TaskProgressSnapshot, TaskRunState, TaskStage, TaskStepSnapshot, TaskStepState,
 };
 use ore_ports::{DownloadPlan, JavaDeploymentPlan, ProgressCallback};
 use tokio_util::sync::CancellationToken;
@@ -73,15 +73,24 @@ pub(super) async fn prepare_instance_impl(
         TaskPhase::Preparing,
         TaskStage::FetchingMetadata,
         if instance.loader_kind == ModLoaderKind::Vanilla {
-            format!(
-                "正在解析 Minecraft {} 官方版本清单...",
-                instance.game_version
+            LocalizedText::new(
+                "tasks.msg.resolving_vanilla_manifest",
+                format!(
+                    "Resolving official Minecraft {} manifest...",
+                    instance.game_version
+                ),
             )
+            .with_param("version", instance.game_version.clone())
         } else {
-            format!(
-                "正在解析 Minecraft {} + {} 清单与引导器元数据...",
-                instance.game_version, loader_label
+            LocalizedText::new(
+                "tasks.msg.resolving_modded_manifest",
+                format!(
+                    "Resolving Minecraft {} + {} manifest and loader metadata...",
+                    instance.game_version, loader_label
+                ),
             )
+            .with_param("version", instance.game_version.clone())
+            .with_param("loader", loader_label.clone())
         },
         None,
     );
@@ -215,7 +224,11 @@ async fn run_loader_install_stage(
             instance,
             TaskPhase::Installing,
             TaskStage::InstallingModLoader,
-            format!("正在提取 {loader_label} 安装器内嵌资源..."),
+            LocalizedText::new(
+                "tasks.msg.extracting_loader_installer",
+                format!("Extracting embedded {loader_label} installer resources..."),
+            )
+            .with_param("loader", loader_label),
             None,
         );
         let specs = plan.installer_extractions.clone();
@@ -256,10 +269,15 @@ async fn run_loader_install_stage(
         instance,
         TaskPhase::Preparing,
         TaskStage::ResolvingJava,
-        format!(
-            "正在为 {loader_label} 安装处理器准备 Java {} 运行时...",
-            plan.required_java_major
-        ),
+        LocalizedText::new(
+            "tasks.msg.preparing_loader_java",
+            format!(
+                "Preparing Java {} runtime for {loader_label} installer processors...",
+                plan.required_java_major
+            ),
+        )
+        .with_param("loader", loader_label)
+        .with_param("major", plan.required_java_major),
         None,
     );
     let java_rt = resolver
@@ -280,6 +298,7 @@ async fn run_loader_install_stage(
         instance_dir,
         installer_jar_path: plan.installer_jar_path.as_deref(),
         base_data: &plan.processor_data,
+        headless_runner: rt.headless_runner.as_ref(),
     };
     run_loader_processors(
         &proc_ctx,
@@ -287,10 +306,26 @@ async fn run_loader_install_stage(
         cancel,
         |done, total, tool_name| {
             if let Some(cb) = on_progress {
+                let title_loc = LocalizedText::new(
+                    "tasks.title.deploy_instance",
+                    format!("Deploy {}", instance.name),
+                )
+                .with_param("name", instance.name.clone());
+                let status_loc = LocalizedText::new(
+                    "tasks.msg.running_loader_processor",
+                    format!(
+                        "Running {loader_label} installer processor ({done}/{total}) · {tool_name}"
+                    ),
+                )
+                .with_param("loader", loader_label)
+                .with_param("done", done)
+                .with_param("total", total)
+                .with_param("tool", tool_name);
                 cb(TaskProgressSnapshot {
                     task_id: Uuid::nil(),
                     instance_id: Some(instance.id),
-                    title: format!("部署 {}", instance.name),
+                    title: title_loc.fallback.clone(),
+                    title_i18n: Some(title_loc),
                     task_kind: TaskKind::InstallInstance,
                     resource_kind: ResourceKind::ModLoader,
                     phase: TaskPhase::Installing,
@@ -298,16 +333,17 @@ async fn run_loader_install_stage(
                     current_step_index: 0,
                     steps: vec![TaskStepSnapshot {
                         id: "loader".to_owned(),
-                        label: "引导器安装".to_owned(),
+                        label: "Mod Loader".to_owned(),
+                        label_i18n: Some(LocalizedText::new("tasks.steps.loader", "Mod Loader")),
                         phase: TaskPhase::Installing,
                         state: TaskStepState::Running,
                         completed_units: done,
                         total_units: total,
                         detail: Some(tool_name.to_owned()),
+                        detail_i18n: None,
                     }],
-                    status_message: Some(format!(
-                        "正在执行 {loader_label} 安装处理器 ({done}/{total}) · {tool_name}"
-                    )),
+                    status_message: Some(status_loc.fallback.clone()),
+                    status_i18n: Some(status_loc),
                     completed_items: done,
                     total_items: total,
                     failed_items: 0,
@@ -354,10 +390,14 @@ async fn extract_natives_stage(
         instance,
         TaskPhase::Extracting,
         TaskStage::ExtractingNatives,
-        format!(
-            "正在初始化实例目录并部署运行环境 (instances/{})...",
-            instance.slug
-        ),
+        LocalizedText::new(
+            "tasks.msg.scaffolding_instance",
+            format!(
+                "Initializing instance directory and runtime environment (instances/{})...",
+                instance.slug
+            ),
+        )
+        .with_param("slug", instance.slug.clone()),
         None,
     );
 
@@ -377,10 +417,22 @@ async fn extract_natives_stage(
             &cancel_extract,
             |done, total, entry| {
                 if let Some(ref cb) = cb_extract {
+                    let title_loc = LocalizedText::new(
+                        "tasks.title.deploy_instance",
+                        format!("Deploy {}", inst_clone.name),
+                    )
+                    .with_param("name", inst_clone.name.clone());
+                    let status_loc = LocalizedText::new(
+                        "tasks.msg.extracting_natives",
+                        format!("Extracting native libraries ({done} / {total})"),
+                    )
+                    .with_param("done", done)
+                    .with_param("total", total);
                     cb(TaskProgressSnapshot {
                         task_id: Uuid::nil(),
                         instance_id: Some(inst_clone.id),
-                        title: format!("部署 {}", inst_clone.name),
+                        title: title_loc.fallback.clone(),
+                        title_i18n: Some(title_loc),
                         task_kind: TaskKind::InstallInstance,
                         resource_kind: ResourceKind::NativeLibrary,
                         phase: TaskPhase::Extracting,
@@ -388,14 +440,20 @@ async fn extract_natives_stage(
                         current_step_index: 0,
                         steps: vec![TaskStepSnapshot {
                             id: "extract_natives".to_owned(),
-                            label: "解压原生库".to_owned(),
+                            label: "Extract Natives".to_owned(),
+                            label_i18n: Some(LocalizedText::new(
+                                "tasks.steps.extract_natives",
+                                "Extract Natives",
+                            )),
                             phase: TaskPhase::Extracting,
                             state: TaskStepState::Running,
                             completed_units: done,
                             total_units: total,
                             detail: Some(entry.to_owned()),
+                            detail_i18n: None,
                         }],
-                        status_message: Some(format!("正在解压原生动态库 ({done} / {total})")),
+                        status_message: Some(status_loc.fallback.clone()),
+                        status_i18n: Some(status_loc),
                         completed_items: done,
                         total_items: total,
                         failed_items: 0,
@@ -435,10 +493,15 @@ async fn verify_and_stamp_stage(
         instance,
         TaskPhase::Verifying,
         TaskStage::VerifyingIntegrity,
-        format!(
-            "正在校验 Minecraft {} ({loader_label}) 部署完整性...",
-            instance.game_version
-        ),
+        LocalizedText::new(
+            "tasks.msg.verifying_deployment",
+            format!(
+                "Verifying Minecraft {} ({loader_label}) deployment integrity...",
+                instance.game_version
+            ),
+        )
+        .with_param("version", instance.game_version.clone())
+        .with_param("loader", loader_label),
         None,
     );
     let inst_verify = instance.clone();
@@ -511,14 +574,20 @@ fn emit_stage(
     instance: &Instance,
     phase: TaskPhase,
     stage: TaskStage,
-    status_message: String,
+    status: LocalizedText,
     active_file: Option<String>,
 ) {
     if let Some(cb) = on_progress {
+        let title_loc = LocalizedText::new(
+            "tasks.title.deploy_instance",
+            format!("Deploy {}", instance.name),
+        )
+        .with_param("name", instance.name.clone());
         cb(TaskProgressSnapshot {
             task_id: Uuid::nil(),
             instance_id: Some(instance.id),
-            title: format!("部署 {}", instance.name),
+            title: title_loc.fallback.clone(),
+            title_i18n: Some(title_loc),
             task_kind: TaskKind::InstallInstance,
             resource_kind: if matches!(
                 stage,
@@ -532,7 +601,8 @@ fn emit_stage(
             stage,
             current_step_index: 0,
             steps: Vec::new(),
-            status_message: Some(status_message),
+            status_message: Some(status.fallback.clone()),
+            status_i18n: Some(status),
             completed_items: 0,
             total_items: 0,
             failed_items: 0,

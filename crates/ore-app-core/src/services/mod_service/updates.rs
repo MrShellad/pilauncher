@@ -12,12 +12,11 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
 use ore_domain::{
-    Checksum, InstalledMod, InstalledModDependencyEdge, InstalledModRecord, MarketContentKind,
-    MarketDependencyKind, MarketProjectVersion, ModLoaderKind, ModUpdateApplyOutcome,
-    ModUpdateCheckSummary, OreError, OreResult, ResourceKind, StorageError, TaskStage,
-    select_primary_file, validate_artifact_filename,
+    Checksum, InstalledMod, InstalledModDependencyEdge, InstalledModRecord, LocalizedText,
+    MarketContentKind, MarketDependencyKind, MarketProjectVersion, ModLoaderKind,
+    ModUpdateApplyOutcome, ModUpdateCheckSummary, OreError, OreResult, ResourceKind, StorageError,
+    TaskStage, select_primary_file, validate_artifact_filename,
 };
-use ore_edition_java::inspect_mod_jar_blocking;
 use ore_ports::{DownloadJob, DownloadOptions};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
@@ -267,7 +266,9 @@ impl ModService {
         super::validate_mod_file_name(file_name)?;
         let inst = self.load_instance(instance_id).await?;
         if inst.loader_kind == ModLoaderKind::Vanilla {
-            return Err(OreError::Validation("原版实例不支持更新模组".to_owned()));
+            return Err(OreError::Validation(
+                "Vanilla instances do not support mod updates.".to_owned(),
+            ));
         }
         let mods_dir = self.ensure_mods_dir(instance_id).await?;
         let current_list = self.list_mods(instance_id).await?;
@@ -283,7 +284,10 @@ impl ModService {
             .resolve_target_update_version(&inst, &current)
             .await?
             .ok_or_else(|| {
-                OreError::Validation(format!("模组「{}」当前已是最新兼容版本", current.name))
+                OreError::Validation(format!(
+                    "Mod \"{}\" is already on the latest compatible version.",
+                    current.name
+                ))
             })?;
 
         let lock = self.instance_lock(instance_id);
@@ -453,19 +457,22 @@ impl ModService {
     ) -> OreResult<InstalledMod> {
         let primary = select_primary_file(target_version).ok_or_else(|| {
             OreError::Validation(format!(
-                "模组「{}」的新版本 {} 缺少可下载主文件",
-                current.name, target_version.version_number
+                "New version {} of mod \"{}\" is missing a downloadable primary file.",
+                target_version.version_number, current.name
             ))
         })?;
         if primary.url.trim().is_empty() {
             let link_hint = primary
                 .fallback_webpage_url
                 .as_deref()
-                .map(|url| format!("请前往官网手动下载替换：{url}"))
-                .unwrap_or_else(|| "请前往对应平台官网手动下载替换。".to_owned());
+                .map(|url| format!("Please download and replace it manually from: {url}"))
+                .unwrap_or_else(|| {
+                    "Please download and replace it manually from the official platform website."
+                        .to_owned()
+                });
             return Err(OreError::Validation(format!(
-                "模组「{}」的新版本 {} 禁止第三方启动器直接下载。{link_hint}",
-                current.name, target_version.version_number
+                "Version {} of mod \"{}\" has disabled third-party downloads. {link_hint}",
+                target_version.version_number, current.name
             )));
         }
         let safe_filename = validate_artifact_filename(&primary.filename)?;
@@ -490,12 +497,19 @@ impl ModService {
             job = job.with_size(primary.size);
         }
 
-        let options = DownloadOptions {
-            instance_id: Some(inst.id),
-            title: format!(
-                "更新模组 {} {}",
+        let update_title_loc = LocalizedText::new(
+            "tasks.title.update_mod",
+            format!(
+                "Update Mod {} {}",
                 current.name, target_version.version_number
             ),
+        )
+        .with_param("name", current.name.clone())
+        .with_param("version", target_version.version_number.clone());
+        let options = DownloadOptions {
+            instance_id: Some(inst.id),
+            title: update_title_loc.fallback.clone(),
+            title_i18n: Some(update_title_loc),
             resource_kind: ResourceKind::Mod,
             stage: TaskStage::DownloadingResources,
             fail_fast: true,
@@ -507,7 +521,7 @@ impl ModService {
             .await?;
         if let Some(failed) = report.failed_jobs.first() {
             return Err(OreError::Validation(format!(
-                "下载更新文件失败：{}",
+                "Failed to download mod update: {}",
                 failed.error
             )));
         }
@@ -560,8 +574,9 @@ impl ModService {
         // Parse the newly installed archive once and refresh stat + update caches.
         let parse_path = final_path.clone();
         let err_path = final_path.clone();
+        let inspector = self.inspector.clone();
         let mut entry =
-            tokio::task::spawn_blocking(move || inspect_mod_jar_blocking(&parse_path, None))
+            tokio::task::spawn_blocking(move || inspector.inspect_mod_jar(&parse_path, None))
                 .await
                 .map_err(|err| {
                     OreError::Storage(StorageError::Io {
@@ -572,7 +587,9 @@ impl ModService {
         entry.provider = Some(provider_id.to_owned());
         entry.project_id = Some(target_version.project_id.clone());
         entry.version_id = Some(target_version.id.clone());
-        if !target_version.version_number.trim().is_empty() && entry.version == "未知版本" {
+        if !target_version.version_number.trim().is_empty()
+            && (entry.version == "unknown" || entry.version.is_empty())
+        {
             entry.version = target_version.version_number.clone();
         }
 

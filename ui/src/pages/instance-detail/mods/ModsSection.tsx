@@ -19,6 +19,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import type { InstanceDetailStore } from "../instanceDetailState";
 import { ModDetailDrawer } from "./ModDetailDrawer";
@@ -46,12 +47,12 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
       <View class="flex-col gap-4 w-full">
         <CalloutBanner
           tone="info"
-          title="当前为官方原版实例，不会加载外部模组"
-          description="如需安装与管理 Mod，请在实例列表新建 NeoForge、Fabric、Quilt 或 Forge 引导器实例。"
+          title={t("instanceDetail.mods.vanilla_banner_title")}
+          description={t("instanceDetail.mods.vanilla_banner_desc")}
         />
         <EmptyState
-          title="暂无已安装的模组"
-          description={`原版实例无需模组目录（instances/${inst().slug}/mods/）；创建模组加载器实例后即可导入、启停与排查前置依赖。`}
+          title={t("instanceDetail.mods.empty_title")}
+          description={t("instanceDetail.mods.vanilla_empty_desc", { slug: inst().slug })}
           bordered={true}
         />
       </View>
@@ -70,8 +71,8 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
         if (!modsStore.deleting()) modsStore.pendingDeleteMod.set(null);
       },
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消删除" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("instanceDetail.mods.legend_cancel_delete") },
       ],
     },
     () => modsStore.pendingDeleteMod() !== null,
@@ -180,7 +181,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                 prefix={<OreIcon name="plus" size={16} color="#FFFFFF" />}
                 onPress={() => store.openAddContent("mod")}
               >
-                添加模组
+                {t("instanceDetail.mods.add_mod")}
               </Button>
             </View>
 
@@ -194,7 +195,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                 prefix={<OreIcon name="folder-input" size={16} color="#1E1E1F" />}
                 onPress={() => void modsStore.importLocalJar()}
               >
-                导入本地 .jar
+                {t("instanceDetail.mods.import_local_jar")}
               </Button>
             </View>
 
@@ -207,7 +208,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                 prefix={<OreIcon name="package-open" size={16} color="#FFFFFF" />}
                 onPress={() => void modsStore.openModsDir()}
               >
-                打开目录
+                {t("instanceDetail.mods.open_dir")}
               </Button>
             </View>
 
@@ -222,7 +223,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                 prefix={<OreIcon name="download" size={16} color="#FFFFFF" />}
                 onPress={() => void modsStore.checkUpdates(true)}
               >
-                检查更新
+                {t("instanceDetail.mods.check_updates")}
               </Button>
             </View>
           </View>
@@ -232,7 +233,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
               {...modsRefreshFocus}
               variant="neutral"
               size="md"
-              accessibilityLabel="刷新模组列表"
+              accessibilityLabel={t("instanceDetail.mods.refresh_a11y")}
               onPress={() => void modsStore.refresh()}
             >
               <OreIcon name="refresh-cw" size={16} color="#FFFFFF" />
@@ -255,9 +256,9 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
           <TextField
             {...modsSearchFocus}
             value={modsStore.searchQuery()}
-            placeholder="搜索已安装模组名称、Mod ID、作者或文件名..."
+            placeholder={t("instanceDetail.mods.search_placeholder")}
             clearable={true}
-            accessibilityLabel="搜索已安装模组"
+            accessibilityLabel={t("instanceDetail.mods.search_a11y")}
             onChange={({ value }) => modsStore.searchQuery.set(value)}
           />
 
@@ -265,13 +266,13 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
             scopeId="instance_detail"
             groupId="instance_detail.mods.filter"
             value={modsStore.filterTab}
-            accessibilityLabel="筛选模组状态"
+            accessibilityLabel={t("instanceDetail.mods.filter_a11y")}
             options={() => [
-              { value: "all", label: `全部 (${counts().all})` },
-              { value: "enabled", label: `已启用 (${counts().enabled})` },
-              { value: "disabled", label: `已禁用 (${counts().disabled})` },
-              { value: "updates", label: `可更新 (${counts().updates})` },
-              { value: "issues", label: `缺失前置 (${counts().issues})` },
+              { value: "all", label: t("instanceDetail.mods.filter_all", { count: counts().all }) },
+              { value: "enabled", label: t("instanceDetail.mods.filter_enabled", { count: counts().enabled }) },
+              { value: "disabled", label: t("instanceDetail.mods.filter_disabled", { count: counts().disabled }) },
+              { value: "updates", label: t("instanceDetail.mods.filter_updates", { count: counts().updates }) },
+              { value: "issues", label: t("instanceDetail.mods.filter_issues", { count: counts().issues }) },
             ]}
             onChange={(value) => modsStore.filterTab.set(value as ModFilterTab)}
           />
@@ -306,10 +307,10 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
             >
               <View class="flex-col gap-0.5 flex-1 min-w-0">
                 <Text style={TYPO.bodyActive}>
-                  {`发现 ${counts().updates} 个模组有可用更新`}
+                  {t("instanceDetail.mods.updates_banner_title", { count: counts().updates })}
                 </Text>
                 <Text style={TYPO.caption}>
-                  已按当前实例的 Minecraft 版本与加载器筛选兼容更新，更新过程自动校验哈希并保留禁用状态。
+                  {t("instanceDetail.mods.updates_banner_desc")}
                 </Text>
               </View>
               <View style={{ width: Math.round(168 * (store.settings().uiScale || 1)), flexShrink: 0 }}>
@@ -323,7 +324,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                   prefix={<OreIcon name="download" size={16} color="#FFFFFF" />}
                   onPress={() => void modsStore.updateAllMods()}
                 >
-                  {`全部更新 (${counts().updates})`}
+                  {t("instanceDetail.mods.update_all", { count: counts().updates })}
                 </Button>
               </View>
             </View>
@@ -332,8 +333,8 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
           {counts().issues > 0 ? (
             <CalloutBanner
               tone="warning"
-              title={`检测到 ${counts().issues} 个已启用模组缺少必需前置依赖`}
-              description="缺少必需前置依赖可能导致游戏启动崩溃，请补充安装对应前置模组或先关闭受影响的模组开关。"
+              title={t("instanceDetail.mods.missing_deps_banner_title", { count: counts().issues })}
+              description={t("instanceDetail.mods.missing_deps_banner_desc")}
             />
           ) : null}
 
@@ -349,12 +350,12 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
               }}
             >
               <Spinner size={16} />
-              <Text style={TYPO.meta}>正在扫描并解析本地模组元数据...</Text>
+              <Text style={TYPO.meta}>{t("instanceDetail.mods.scanning")}</Text>
             </View>
           ) : modsStore.mods().length === 0 ? (
             <EmptyState
-              title="暂无已安装的模组"
-              description={`当前目录 instances/${inst().slug}/mods/ 为空。点击上方「导入本地 .jar」或「添加模组」即可开始管理。`}
+              title={t("instanceDetail.mods.empty_title")}
+              description={t("instanceDetail.mods.empty_desc", { slug: inst().slug })}
               bordered={true}
               action={
                 <View style={{ width: "70%", maxWidth: 320 }}>
@@ -365,15 +366,15 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                     fullWidth={true}
                     onPress={() => void modsStore.importLocalJar()}
                   >
-                    导入本地 .jar
+                    {t("instanceDetail.mods.import_local_jar")}
                   </Button>
                 </View>
               }
             />
           ) : visibleMods().length === 0 ? (
             <EmptyState
-              title="没有符合筛选条件的模组"
-              description="当前搜索关键词或状态筛选下暂无匹配项，可清除条件查看全部已安装模组。"
+              title={t("instanceDetail.mods.no_match_title")}
+              description={t("instanceDetail.mods.no_match_desc")}
               bordered={true}
               action={
                 hasActiveFilter() ? (
@@ -385,7 +386,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
                       fullWidth={true}
                       onPress={modsStore.resetFilters}
                     >
-                      清除筛选条件
+                      {t("instanceDetail.mods.clear_filters")}
                     </Button>
                   </View>
                 ) : undefined
@@ -417,10 +418,13 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
         role="alertDialog"
         size="sm"
         footerLayout="stacked"
-        title="确认删除模组"
+        title={t("instanceDetail.mods.delete_dialog_title")}
         description={
           pendingDelete()
-            ? `将从磁盘永久删除「${pendingDelete()!.name}」（${pendingDelete()!.fileName}），此操作无法撤销。`
+            ? t("instanceDetail.mods.delete_dialog_desc", {
+                name: pendingDelete()!.name,
+                fileName: pendingDelete()!.fileName,
+              })
             : undefined
         }
         onOpenChange={({ open }) => {
@@ -436,7 +440,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
               isLoading={modsStore.deleting()}
               onPress={() => void modsStore.confirmDeleteMod()}
             >
-              确认永久删除
+              {t("instanceDetail.mods.confirm_delete")}
             </Button>
             <Button
               {...cancelDeleteModFocus}
@@ -446,7 +450,7 @@ export function ModsSection(props: { store: InstanceDetailStore }) {
               isDisabled={modsStore.deleting()}
               onPress={() => modsStore.pendingDeleteMod.set(null)}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }

@@ -105,6 +105,23 @@ impl StubMarketplaceProvider {
                 follows: 70_000,
                 date_modified: "2026-12-03T00:00:00Z".to_owned(),
             },
+            MarketProjectSummary {
+                id: "proj-fabulously-optimized".to_owned(),
+                slug: "fabulously-optimized".to_owned(),
+                title: "Fabulously Optimized".to_owned(),
+                description: "Simple Minecraft modpack focusing on performance and graphics."
+                    .to_owned(),
+                author: "robotkoer".to_owned(),
+                icon_url: None,
+                kind: MarketContentKind::Modpack,
+                categories: vec!["optimization".to_owned()],
+                loaders: vec!["fabric".to_owned()],
+                game_versions: vec!["1.21.4".to_owned()],
+                environment: MarketEnvironment::Client,
+                downloads: 12_500_000,
+                follows: 64_000,
+                date_modified: "2026-12-04T00:00:00Z".to_owned(),
+            },
         ];
 
         for idx in 2..=10 {
@@ -1524,6 +1541,80 @@ fn android_landscape_downloads_list_uses_scheme_a_toolbar_filter_drawer_and_comp
         wait_for_text_contains(&mut app, "Just Enough Items (CurseForge)", 40, 25),
         "Quick provider button on Android toolbar must switch live catalog to CurseForge; texts={:?}",
         app.screen().texts()
+    );
+
+    Ok(())
+}
+
+#[test]
+fn android_landscape_create_instance_modpack_step_has_no_left_cutout_gap() -> TestResult {
+    let _session = acquire_session()?;
+    ore_nsh_bridge::set_market_provider_for_test(Some(Arc::new(StubMarketplaceProvider)))?;
+
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(nsh_core::prelude::px(844.0), nsh_core::prelude::px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = nsh_core::platform::Os::Android;
+    config.environment.safe_area = nsh_core::EdgeInsets {
+        top: nsh_core::prelude::px(0.0),
+        right: nsh_core::prelude::px(24.0),
+        bottom: nsh_core::prelude::px(24.0),
+        left: nsh_core::prelude::px(44.0),
+    };
+    let mut app = nsh_testing::Headless::start(config)?;
+    app.first_render()?;
+
+    // Instances -> New Instance -> Browse Modpacks (`CreateInstanceFlow` -> `ModpackCreateView`)
+    app.press("text:实例")?;
+    app.settle();
+    app.press("text:新建实例")?;
+    app.settle();
+    app.press("label:浏览整合包")?;
+    app.settle();
+    assert!(
+        wait_for_text_contains(&mut app, "Fabulously Optimized", 40, 25),
+        "Create Instance -> Modpack step must load stub modpack list on Android; texts={:?}",
+        app.screen().texts()
+    );
+
+    // 1. Both mobile modpack toolbar and list ScrollArea must span edge-to-edge (x=0..844)
+    //    without a blank `44pt` cutout gap on the left edge.
+    let toolbar = app
+        .screen()
+        .layout("label:移动端整合包工具栏")?
+        .ok_or("missing mobile modpack toolbar")?
+        .bounds;
+    let scroll = app
+        .screen()
+        .layout("label:整合包市场列表")?
+        .ok_or("missing modpack list ScrollArea")?
+        .bounds;
+    let row = app
+        .screen()
+        .layout("label:查看项目 Fabulously Optimized")?
+        .ok_or("missing Fabulously Optimized modpack row")?
+        .bounds;
+
+    assert!(
+        toolbar.origin.x.0 <= 1.0 && toolbar.size.width.0 >= 843.0,
+        "Mobile modpack toolbar must run flush edge-to-edge (no blank left cutout gap), got {toolbar:?}"
+    );
+    assert!(
+        scroll.origin.x.0 <= 1.0 && scroll.size.width.0 >= 843.0,
+        "Mobile modpack ScrollArea must run flush edge-to-edge (no blank left cutout gap), got {scroll:?}"
+    );
+    // 2. Inner modpack card must clear the 44pt cutout once (not double-padded to ~96pt+).
+    assert!(
+        row.origin.x.0 >= 44.0 && row.origin.x.0 <= 60.0,
+        "Inner modpack card must clear 44pt left cutout exactly once (44..=60pt), got {row:?}"
     );
 
     Ok(())

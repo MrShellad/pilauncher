@@ -7,8 +7,40 @@ import {
   Tag,
   type TagTone,
 } from "nsh-oreui";
-import type { ConnectivityProbeEntryDto } from "ore/launcher";
+import type { ConnectivityProbeDto, ConnectivityProbeEntryDto } from "ore/launcher";
 import { FocusableSegmentedControl, useFocusScope, useFocusable } from "../../focus";
+import { resolveLocalizedText, t, type LocalizedTextLike } from "../../i18n";
+
+type ProbeEntryWithI18n = ConnectivityProbeEntryDto & {
+  labelI18n?: LocalizedTextLike | null;
+  cdnEdgeI18n?: LocalizedTextLike | null;
+  errorI18n?: LocalizedTextLike | null;
+};
+
+type ProbeReportWithI18n = ConnectivityProbeDto & {
+  recommendationReasonI18n?: LocalizedTextLike | null;
+};
+
+function probeEntryLabel(entry: ConnectivityProbeEntryDto): string {
+  const ext = entry as ProbeEntryWithI18n;
+  return resolveLocalizedText(ext.labelI18n, entry.label);
+}
+
+function probeEntryEdge(entry: ConnectivityProbeEntryDto): string {
+  const ext = entry as ProbeEntryWithI18n;
+  return resolveLocalizedText(ext.cdnEdgeI18n, entry.cdnEdge);
+}
+
+function probeEntryError(entry: ConnectivityProbeEntryDto): string {
+  const ext = entry as ProbeEntryWithI18n;
+  return resolveLocalizedText(ext.errorI18n, entry.error);
+}
+
+function probeReportReason(report: ConnectivityProbeDto | null | undefined): string {
+  if (!report) return "";
+  const ext = report as ProbeReportWithI18n;
+  return resolveLocalizedText(ext.recommendationReasonI18n, report.recommendationReason);
+}
 import { TYPO } from "../../layout/typography";
 import type { ConnectivityFilterTab, SettingsUiStore } from "./settingsState";
 
@@ -16,9 +48,9 @@ const PROBE_SCOPE_ID = "dialog.connectivity_probe";
 
 function categoryLabel(cat: string): string {
   if (cat === "dns") return "DNS";
-  if (cat === "meta") return "下载源";
+  if (cat === "meta") return t("settings.probe.cat_meta");
   if (cat === "cdn") return "CDN";
-  if (cat === "proxy") return "代理";
+  if (cat === "proxy") return t("settings.probe.cat_proxy");
   return cat;
 }
 
@@ -38,16 +70,16 @@ function latencyTone(entry: ConnectivityProbeEntryDto): TagTone {
 
 function mirrorModeLabel(mode: string): string {
   if (mode === "bmclapi") return "BMCLAPI";
-  if (mode === "auto_fallback") return "自动回退";
-  if (mode === "custom") return "自定义镜像";
-  return "官方源";
+  if (mode === "auto_fallback") return t("settings.probe.mirror_auto_fallback");
+  if (mode === "custom") return t("settings.probe.mirror_custom");
+  return t("settings.probe.mirror_official");
 }
 
 function proxyModeLabel(mode: string): string {
-  if (mode === "direct") return "直连";
-  if (mode === "http") return "HTTP 代理";
-  if (mode === "socks5") return "SOCKS5 代理";
-  return "跟随系统";
+  if (mode === "direct") return t("settings.probe.proxy_direct");
+  if (mode === "http") return t("settings.probe.proxy_http");
+  if (mode === "socks5") return t("settings.probe.proxy_socks5");
+  return t("common.system");
 }
 
 function buildEntryDetails(entry: ConnectivityProbeEntryDto): string {
@@ -58,8 +90,9 @@ function buildEntryDetails(entry: ConnectivityProbeEntryDto): string {
   if (entry.category !== "dns" && entry.dnsMs != null) {
     parts.push(`DNS ${entry.dnsMs}ms`);
   }
-  if (entry.cdnEdge) {
-    parts.push(entry.cdnEdge);
+  const edge = probeEntryEdge(entry);
+  if (edge) {
+    parts.push(edge);
   }
   if (entry.statusCode != null) {
     parts.push(`HTTP ${entry.statusCode}`);
@@ -98,18 +131,22 @@ function ConnectivityEntryRow(props: {
       <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 4 }}>
         <View class="flex-row items-center gap-2">
           <Tag tone={categoryTone(entry.category)} label={categoryLabel(entry.category)} />
-          <Text style={TYPO.body}>{entry.label}</Text>
+          <Text style={TYPO.body}>{probeEntryLabel(entry)}</Text>
         </View>
         <Text style={TYPO.caption}>{buildEntryDetails(entry)}</Text>
-        {entry.error ? (
-          <Text style={{ ...TYPO.caption, color: "#FF8A80" }}>{entry.error}</Text>
+        {probeEntryError(entry) ? (
+          <Text style={{ ...TYPO.caption, color: "#FF8A80" }}>{probeEntryError(entry)}</Text>
         ) : null}
       </View>
 
       <View class="flex-row items-center gap-2 shrink-0">
         <Tag
           tone={latencyTone(entry)}
-          label={entry.reachable ? `${entry.latencyMs} ms` : "不可达"}
+          label={
+            entry.reachable
+              ? `${entry.latencyMs} ms`
+              : t("settings.probe.unreachable")
+          }
         />
         <Button
           {...retestFocus}
@@ -117,12 +154,14 @@ function ConnectivityEntryRow(props: {
           size="sm"
           isLoading={isSingleTesting()}
           isDisabled={isDisabled()}
-          accessibilityLabel={`重新测试 ${entry.label}`}
+          accessibilityLabel={t("settings.probe.retest_a11y", {
+            label: entry.label,
+          })}
           onPress={() => {
             void store.probeDownloadConnectivity("all", entry.id);
           }}
         >
-          单测
+          {t("settings.probe.btn_single_test")}
         </Button>
       </View>
     </View>
@@ -147,8 +186,8 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
       defaultFocusId: "probe.filter.all",
       onBack: closeDialog,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭探测" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("settings.probe.legend_close") },
       ],
     },
     () => store.connectivityDialogOpen(),
@@ -174,10 +213,10 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
 
   const tabActionLabel = () => {
     const tab = activeTab();
-    if (tab === "dns") return "仅重测 DNS";
-    if (tab === "meta") return "仅重测下载源";
-    if (tab === "cdn") return "仅重测 CDN";
-    return "重新测试全部";
+    if (tab === "dns") return t("settings.probe.retest_dns");
+    if (tab === "meta") return t("settings.probe.retest_meta");
+    if (tab === "cdn") return t("settings.probe.retest_cdn");
+    return t("settings.probe.retest_all");
   };
 
   const applyRecFocus = useFocusable(PROBE_SCOPE_ID, "probe.apply_recommendation", {
@@ -202,7 +241,7 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
   return (
     <Dialog
       open={store.connectivityDialogOpen()}
-      title="下载连通性诊断"
+      title={t("settings.probe.dialog_title")}
       footerLayout="stacked"
       maxWidth={700}
       onOpenChange={({ open }) => {
@@ -240,7 +279,7 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
                   void store.probeDownloadConnectivity("all", null);
                 }}
               >
-                全面重测（DNS · 源 · CDN）
+                {t("settings.probe.full_retest")}
               </Button>
             </View>
           </View>
@@ -251,7 +290,7 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
             fullWidth={true}
             onPress={closeDialog}
           >
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
@@ -285,11 +324,11 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
             </View>
             {store.isProbingNetwork() ? (
               <View class="flex-row items-center gap-2">
-                <Spinner size={16} accessibilityLabel="正在探测网络节点" />
-                <Text style={TYPO.meta}>正在检测中...</Text>
+                <Spinner size={16} accessibilityLabel={t("settings.probe.spinner_a11y")} />
+                <Text style={TYPO.meta}>{t("settings.probe.probing_text")}</Text>
               </View>
             ) : store.connectivityError() ? (
-              <Tag tone="danger" label="配置异常" />
+              <Tag tone="danger" label={t("settings.probe.config_error")} />
             ) : totalCount() > 0 ? (
               <Tag
                 tone={
@@ -299,10 +338,14 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
                       ? "warning"
                       : "danger"
                 }
-                label={`${okCount()}/${totalCount()} 畅通 · ${report()?.totalDurationMs ?? 0}ms`}
+                label={t("settings.probe.summary_ok", {
+                  ok: okCount(),
+                  total: totalCount(),
+                  ms: report()?.totalDurationMs ?? 0,
+                })}
               />
             ) : (
-              <Tag tone="neutral" label="待检测" />
+              <Tag tone="neutral" label={t("settings.probe.pending")} />
             )}
           </View>
 
@@ -310,12 +353,10 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
             <Text style={{ ...TYPO.meta, color: "#FF8A80" }}>
               {store.connectivityError() ?? ""}
             </Text>
-          ) : report()?.recommendationReason ? (
-            <Text style={TYPO.meta}>{report()?.recommendationReason ?? ""}</Text>
+          ) : probeReportReason(report()) ? (
+            <Text style={TYPO.meta}>{probeReportReason(report())}</Text>
           ) : (
-            <Text style={TYPO.meta}>
-              将并发检测核心域名 DNS 解析、官方/镜像下载源以及资源/Mod/Java CDN 边缘节点延迟。
-            </Text>
+            <Text style={TYPO.meta}>{t("settings.probe.default_desc")}</Text>
           )}
 
           {canApplyRecommendation() ? (
@@ -332,7 +373,9 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
                 }
               }}
             >
-              {`一键切换为推荐源（${mirrorModeLabel(report()?.recommendedMirror ?? "")}）并重测`}
+              {t("settings.probe.apply_recommended", {
+                mirror: mirrorModeLabel(report()?.recommendedMirror ?? ""),
+              })}
             </Button>
           ) : null}
         </View>
@@ -345,10 +388,10 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
             size="sm"
             value={store.connectivityFilter}
             options={() => [
-              { value: "all", label: "全部", autoFocus: true },
-              { value: "dns", label: "DNS 解析" },
-              { value: "meta", label: "下载源" },
-              { value: "cdn", label: "CDN 节点" },
+              { value: "all", label: t("common.all"), autoFocus: true },
+              { value: "dns", label: t("settings.probe.tab_dns") },
+              { value: "meta", label: t("settings.probe.tab_meta") },
+              { value: "cdn", label: t("settings.probe.tab_cdn") },
             ]}
             onChange={(value) => {
               if (value === "dns" || value === "meta" || value === "cdn") {
@@ -386,16 +429,19 @@ export function ConnectivityProbeDialog(props: { store: SettingsUiStore }) {
               }}
             >
               {store.isProbingNetwork() ? (
-                <Spinner size={18} accessibilityLabel="正在并发探测" />
+                <Spinner
+                  size={18}
+                  accessibilityLabel={t("settings.probe.concurrent_spinner_a11y")}
+                />
               ) : null}
               <Text style={TYPO.meta}>
                 {store.isProbingNetwork()
-                  ? "正在并发探测 DNS、下载源与 CDN 节点..."
-                  : "该分组暂无检测记录，可点击下方按钮发起检测。"}
+                  ? t("settings.probe.concurrent_probing")
+                  : t("settings.probe.empty_group")}
               </Text>
             </View>
           ) : (
-            <ScrollArea accessibilityLabel="连通性检测节点列表">
+            <ScrollArea accessibilityLabel={t("settings.probe.list_a11y")}>
               <View class="flex-col gap-2 w-full" style={{ paddingTop: 2 }}>
                 {visibleEntries().map((entry) => (
                   <ConnectivityEntryRow entry={entry} store={store} />

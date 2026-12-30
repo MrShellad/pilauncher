@@ -6,6 +6,7 @@ import {
   useFocusable,
   useSliderFocus,
 } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -73,15 +74,15 @@ export function LookAndInputStep(props: {
       leftWidthCompact="34%"
       leftWidthRegular="38%"
       leftMinWidth={250}
-      leftScrollLabel="实时视觉预览区域"
+      leftScrollLabel={t("onboarding.look_input.left_scroll_a11y")}
       rightScrollable={true}
-      rightScrollLabel="显示与手感配置项"
+      rightScrollLabel={t("onboarding.look_input.right_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="sparkles" size={18} color="#8ECAE6" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              实时视觉预览
+              {t("onboarding.look_input.preview_title")}
             </Text>
           </View>
           <Tag tone="info" label={`${currentScalePct()}%`} />
@@ -101,24 +102,24 @@ export function LookAndInputStep(props: {
           >
             <View class="flex-row items-center justify-between gap-2">
               <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-                Minecraft 原版生存
+                {t("onboarding.look_input.preview_card_title")}
               </Text>
-              <Tag tone="primary" label="已就绪" />
+              <Tag tone="primary" label={t("onboarding.look_input.preview_card_badge")} />
             </View>
             <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-              调整右侧缩放、主题或字体后，此卡片与整站界面将立即按比例变化。
+              {t("onboarding.look_input.preview_card_desc")}
             </Text>
             <View class="flex-row items-center gap-3 pt-1">
               <View class="flex-row items-center gap-1">
                 <Keycap label={previewConfirmGlyph()} />
                 <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-                  确认
+                  {t("common.confirm")}
                 </Text>
               </View>
               <View class="flex-row items-center gap-1">
                 <Keycap label={previewBackGlyph()} />
                 <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-                  返回
+                  {t("common.back")}
                 </Text>
               </View>
             </View>
@@ -126,8 +127,8 @@ export function LookAndInputStep(props: {
 
           <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
             {store.platformInfo.isSteamDeck
-              ? "已识别 Steam Deck / 掌机环境，推荐 100%～125% 缩放与手柄快捷键。"
-              : "随时可在「设置 → 外观与显示 / 控制与输入」中微调细节。"}
+              ? t("onboarding.look_input.hint_steam_deck")
+              : t("onboarding.look_input.hint_desktop")}
           </Text>
         </>
       }
@@ -137,7 +138,7 @@ export function LookAndInputStep(props: {
           <View style={{ flexDirection: "column", gap: rem(0.6) }}>
             <View class="flex-row items-center justify-between w-full">
               <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                界面缩放（UI Scale）
+                {t("onboarding.look_input.ui_scale_label")}
               </Text>
               <Text style={{ ...TYPO.value, color: pal().textSecondary }}>
                 {currentScalePct()}%
@@ -150,7 +151,7 @@ export function LookAndInputStep(props: {
               step={1}
               segmented={true}
               showValue={false}
-              accessibilityLabel="界面缩放比例"
+              accessibilityLabel={t("onboarding.look_input.ui_scale_a11y")}
               value={uiScalePctToPresetIndex(currentScalePct())}
               onChange={({ value }) =>
                 store.previewUiScalePct.set(presetIndexToUiScalePct(value))
@@ -163,16 +164,18 @@ export function LookAndInputStep(props: {
 
           {/* Theme */}
           <View style={{ flexDirection: "column", gap: rem(0.6) }}>
-            <Text style={{ ...TYPO.body, color: pal().textPrimary }}>主题风格</Text>
+            <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
+              {t("onboarding.look_input.theme_label")}
+            </Text>
             <FocusableSegmentedControl
               scopeId={LOOK_INPUT_SCOPE_ID}
               groupId="ob.look.theme"
               size={compact() ? "sm" : "md"}
               value={() => store.settings().theme || "dark"}
               options={() => [
-                { value: "dark", label: "深色 OreUI" },
-                { value: "light", label: "浅色" },
-                { value: "system", label: "跟随系统" },
+                { value: "dark", label: t("onboarding.look_input.theme_dark") },
+                { value: "light", label: t("onboarding.look_input.theme_light") },
+                { value: "system", label: t("common.system") },
               ]}
               onChange={store.setTheme}
             />
@@ -180,15 +183,17 @@ export function LookAndInputStep(props: {
 
           {/* Font Preset */}
           <View style={{ flexDirection: "column", gap: rem(0.6) }}>
-            <Text style={{ ...TYPO.body, color: pal().textPrimary }}>界面字体</Text>
+            <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
+              {t("onboarding.look_input.font_label")}
+            </Text>
             <FocusableSegmentedControl
               scopeId={LOOK_INPUT_SCOPE_ID}
               groupId="ob.look.font"
               size={compact() ? "sm" : "md"}
               value={() => store.settings().uiFontPreset || "system"}
               options={() => [
-                { value: "system", label: "系统默认" },
-                { value: "pixel", label: "像素风格" },
+                { value: "system", label: t("onboarding.look_input.font_system") },
+                { value: "pixel", label: t("onboarding.look_input.font_pixel") },
                 { value: "oppo", label: "OPPO Sans" },
               ]}
               onChange={store.setFontPreset}
@@ -200,7 +205,7 @@ export function LookAndInputStep(props: {
             <View style={{ flexDirection: "column", gap: rem(1.2) }}>
               <View style={{ flexDirection: "column", gap: rem(0.6) }}>
                 <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                  手柄确认 / 返回键位
+                  {t("onboarding.look_input.button_layout_label")}
                 </Text>
                 <FocusableSegmentedControl
                   scopeId={LOOK_INPUT_SCOPE_ID}
@@ -208,8 +213,14 @@ export function LookAndInputStep(props: {
                   size={compact() ? "sm" : "md"}
                   value={() => store.settings().inputButtonLayout || "standard"}
                   options={() => [
-                    { value: "standard", label: "标准（A 确认 / B 返回）" },
-                    { value: "swapped", label: "交换（B 确认 / A 返回）" },
+                    {
+                      value: "standard",
+                      label: t("onboarding.look_input.button_layout_standard"),
+                    },
+                    {
+                      value: "swapped",
+                      label: t("onboarding.look_input.button_layout_swapped"),
+                    },
                   ]}
                   onChange={store.setButtonLayout}
                 />
@@ -217,7 +228,7 @@ export function LookAndInputStep(props: {
 
               <View style={{ flexDirection: "column", gap: rem(0.6) }}>
                 <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                  手柄按键图标风格
+                  {t("onboarding.look_input.glyph_label")}
                 </Text>
                 <FocusableSegmentedControl
                   scopeId={LOOK_INPUT_SCOPE_ID}
@@ -225,7 +236,7 @@ export function LookAndInputStep(props: {
                   size={compact() ? "sm" : "md"}
                   value={() => store.settings().inputGlyphOverride ?? "auto"}
                   options={() => [
-                    { value: "auto", label: "自动" },
+                    { value: "auto", label: t("onboarding.look_input.glyph_auto") },
                     { value: "xbox", label: "Xbox" },
                     { value: "steam_deck", label: "Deck" },
                     { value: "playstation", label: "PS" },
@@ -247,7 +258,7 @@ export function LookAndInputStep(props: {
             minWidth={compact() ? undefined : 130}
             onPress={store.goBack}
           >
-            上一步
+            {t("onboarding.back_prev")}
           </Button>
 
           <Button
@@ -257,7 +268,7 @@ export function LookAndInputStep(props: {
             minWidth={compact() ? undefined : 200}
             onPress={store.goNext}
           >
-            下一步：网络与目录
+            {t("onboarding.look_input.next_cta")}
           </Button>
         </>
       }

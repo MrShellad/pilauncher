@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button, ScrollArea, Tag } from "nsh-oreui";
 import { useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import {
   LOG_LEVEL_VISUALS,
@@ -284,22 +285,22 @@ export function LogConsoleView(props: { store: LogsStore }) {
           <Text style={TYPO.caption}>#</Text>
         </View>
         <View style={{ width: COL_TIME_W, flexShrink: 0 }}>
-          <Text style={TYPO.caption}>时间</Text>
+          <Text style={TYPO.caption}>{t("instanceDetail.logs.col_time")}</Text>
         </View>
         <View style={{ width: COL_LEVEL_W, flexShrink: 0, alignItems: "center" }}>
-          <Text style={TYPO.caption}>级别</Text>
+          <Text style={TYPO.caption}>{t("instanceDetail.logs.col_level")}</Text>
         </View>
         <View style={{ width: COL_THREAD_W, flexShrink: 0 }}>
-          <Text style={TYPO.caption}>来源</Text>
+          <Text style={TYPO.caption}>{t("instanceDetail.logs.col_source")}</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={TYPO.caption}>日志内容</Text>
+          <Text style={TYPO.caption}>{t("instanceDetail.logs.col_message")}</Text>
         </View>
       </View>
 
       {/* Full-height scrollable console well */}
       <View style={{ flex: 1, minHeight: 0, width: "100%", flexDirection: "column" }}>
-        <ScrollArea accessibilityLabel="运行日志控制台内容">
+        <ScrollArea accessibilityLabel={t("instanceDetail.logs.scroll_a11y")}>
           <View style={{ width: "100%", flexDirection: "column" }}>
             {view().hiddenEarlier > 0 ? (
               <View
@@ -317,7 +318,9 @@ export function LogConsoleView(props: { store: LogsStore }) {
                 }}
               >
                 <Text style={TYPO.caption}>
-                  {`缓冲窗口已折叠更早的 ${view().hiddenEarlier} 行日志以保持流畅渲染`}
+                  {t("instanceDetail.logs.folded_notice", {
+                    count: view().hiddenEarlier,
+                  })}
                 </Text>
                 <Button
                   {...loadEarlierFocus}
@@ -325,7 +328,9 @@ export function LogConsoleView(props: { store: LogsStore }) {
                   size="sm"
                   onPress={store.loadEarlier}
                 >
-                  {`加载更早 (+${Math.min(120, view().hiddenEarlier)})`}
+                  {t("instanceDetail.logs.load_earlier", {
+                    count: Math.min(120, view().hiddenEarlier),
+                  })}
                 </Button>
               </View>
             ) : null}
@@ -359,7 +364,12 @@ export function LogConsoleView(props: { store: LogsStore }) {
         }}
       >
         <Text style={TYPO.caption}>
-          {`显示 ${view().items.length} / ${view().totalMatched} 行 · 环形缓冲 ${totalBuffered()} / ${MAX_LOG_BUFFER_LINES}`}
+          {t("instanceDetail.logs.footer_telemetry", {
+            shown: view().items.length,
+            matched: view().totalMatched,
+            buffered: totalBuffered(),
+            max: MAX_LOG_BUFFER_LINES,
+          })}
         </Text>
 
         <View class="flex-row items-center gap-2 shrink-0">
@@ -368,12 +378,14 @@ export function LogConsoleView(props: { store: LogsStore }) {
               tone="warning"
               label={
                 store.pendingCount() > 0
-                  ? `已暂停 · 缓冲 +${store.pendingCount()} 行`
-                  : "已暂停实时滚动"
+                  ? t("instanceDetail.logs.tag_paused_pending", {
+                      count: store.pendingCount(),
+                    })
+                  : t("instanceDetail.logs.tag_paused")
               }
             />
           ) : (
-            <Tag tone="info" label="实时缓冲中" />
+            <Tag tone="info" label={t("instanceDetail.logs.tag_live")} />
           )}
 
           {store.renderLimit() > DEFAULT_RENDER_WINDOW &&
@@ -384,7 +396,9 @@ export function LogConsoleView(props: { store: LogsStore }) {
               size="sm"
               onPress={store.collapseToLatest}
             >
-              {`仅看最新 ${DEFAULT_RENDER_WINDOW} 行`}
+              {t("instanceDetail.logs.collapse_latest", {
+                count: DEFAULT_RENDER_WINDOW,
+              })}
             </Button>
           ) : null}
         </View>

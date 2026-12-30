@@ -5,7 +5,9 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use futures::stream::{self, StreamExt};
-use ore_domain::{DownloadSettings, MirrorSourceMode, OreError, OreResult, ProxyMode};
+use ore_domain::{
+    DownloadSettings, LocalizedText, MirrorSourceMode, OreError, OreResult, ProxyMode,
+};
 use ore_ports::{
     ConnectivityProbeEntry, ConnectivityProbeReport, ConnectivityProbeRequest,
     ConnectivityProbeScope,
@@ -49,7 +51,7 @@ enum ProbeTargetKind {
 struct ProbeTarget {
     id: String,
     category: &'static str,
-    label: String,
+    label_i18n: LocalizedText,
     host: String,
     kind: ProbeTargetKind,
 }
@@ -64,7 +66,9 @@ pub async fn run_connectivity_probe(
     if uses_explicit_proxy && settings.sanitized_proxy_endpoint().is_none() {
         return Err(OreError::Download(
             ore_domain::DownloadError::ProxyConfigInvalid {
-                message: "请先填写代理服务器地址后再测试连通性".to_owned(),
+                message:
+                    "Please enter a proxy server address before running connectivity diagnostics."
+                        .to_owned(),
             },
         ));
     }
@@ -98,7 +102,7 @@ pub async fn run_connectivity_probe(
         final_entries.push(res?);
     }
 
-    let (recommended_mirror, recommendation_reason) =
+    let (recommended_mirror, recommendation_reason_i18n) =
         evaluate_recommendation(settings.mirror_mode, settings.proxy_mode, &final_entries);
 
     Ok(ConnectivityProbeReport {
@@ -107,7 +111,8 @@ pub async fn run_connectivity_probe(
         tested_scope: request.scope.as_str().to_owned(),
         total_duration_ms: total_started.elapsed().as_millis() as u64,
         recommended_mirror,
-        recommendation_reason,
+        recommendation_reason: recommendation_reason_i18n.fallback.clone(),
+        recommendation_reason_i18n: Some(recommendation_reason_i18n),
         entries: final_entries,
     })
 }
@@ -131,10 +136,15 @@ fn build_probe_targets(
             ProxyMode::Socks5 => "socks5",
             _ => "http",
         };
+        let scheme_upper = scheme.to_ascii_uppercase();
         all.push(ProbeTarget {
             id: "proxy_channel".to_owned(),
             category: "proxy",
-            label: format!("{} 代理通道", scheme.to_ascii_uppercase()),
+            label_i18n: LocalizedText::new(
+                "probe.nodes.proxy_channel",
+                format!("{scheme_upper} Proxy Channel"),
+            )
+            .with_param("scheme", scheme_upper),
             host: format!("{host}:{port}"),
             kind: ProbeTargetKind::ProxyTcp {
                 host: host.to_owned(),
@@ -148,7 +158,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "dns_mojang".to_owned(),
         category: "dns",
-        label: "Mojang 官方域名解析".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.dns_mojang", "Mojang Official DNS"),
         host: "piston-meta.mojang.com".to_owned(),
         kind: ProbeTargetKind::Dns {
             host: "piston-meta.mojang.com".to_owned(),
@@ -158,7 +168,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "dns_bmclapi".to_owned(),
         category: "dns",
-        label: "BMCLAPI 镜像域名解析".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.dns_bmclapi", "BMCLAPI Mirror DNS"),
         host: "bmclapi2.bangbang93.com".to_owned(),
         kind: ProbeTargetKind::Dns {
             host: "bmclapi2.bangbang93.com".to_owned(),
@@ -168,7 +178,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "dns_modrinth_cdn".to_owned(),
         category: "dns",
-        label: "Modrinth CDN 域名解析".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.dns_modrinth_cdn", "Modrinth CDN DNS"),
         host: "cdn.modrinth.com".to_owned(),
         kind: ProbeTargetKind::Dns {
             host: "cdn.modrinth.com".to_owned(),
@@ -180,7 +190,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "meta_mojang".to_owned(),
         category: "meta",
-        label: "Mojang 官方元数据".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.meta_mojang", "Mojang Official Metadata"),
         host: "piston-meta.mojang.com".to_owned(),
         kind: ProbeTargetKind::Http {
             url: MOJANG_MANIFEST_URL.to_owned(),
@@ -190,7 +200,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "meta_bmclapi".to_owned(),
         category: "meta",
-        label: "BMCLAPI 镜像源".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.meta_bmclapi", "BMCLAPI Mirror"),
         host: "bmclapi2.bangbang93.com".to_owned(),
         kind: ProbeTargetKind::Http {
             url: format!("{BMCLAPI_BASE_URL}/mc/game/version_manifest_v2.json"),
@@ -210,7 +220,7 @@ fn build_probe_targets(
         all.push(ProbeTarget {
             id: "meta_custom".to_owned(),
             category: "meta",
-            label: "自定义镜像源".to_owned(),
+            label_i18n: LocalizedText::new("probe.nodes.meta_custom", "Custom Mirror"),
             host,
             kind: ProbeTargetKind::Http {
                 url: format!(
@@ -226,7 +236,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "cdn_assets".to_owned(),
         category: "cdn",
-        label: "Mojang 游戏资源 CDN".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.cdn_assets", "Mojang Assets CDN"),
         host: "resources.download.minecraft.net".to_owned(),
         kind: ProbeTargetKind::Http {
             url: MOJANG_ASSETS_CDN_URL.to_owned(),
@@ -236,7 +246,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "cdn_libraries".to_owned(),
         category: "cdn",
-        label: "Mojang 依赖库 CDN".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.cdn_libraries", "Mojang Libraries CDN"),
         host: "libraries.minecraft.net".to_owned(),
         kind: ProbeTargetKind::Http {
             url: MOJANG_LIBRARIES_CDN_URL.to_owned(),
@@ -246,7 +256,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "cdn_modrinth".to_owned(),
         category: "cdn",
-        label: "Modrinth 资源 CDN".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.cdn_modrinth", "Modrinth Assets CDN"),
         host: "cdn.modrinth.com".to_owned(),
         kind: ProbeTargetKind::Http {
             url: MODRINTH_CDN_URL.to_owned(),
@@ -256,7 +266,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "cdn_modrinth_api".to_owned(),
         category: "cdn",
-        label: "Modrinth API 节点".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.cdn_modrinth_api", "Modrinth API"),
         host: "api.modrinth.com".to_owned(),
         kind: ProbeTargetKind::Http {
             url: MODRINTH_API_URL.to_owned(),
@@ -266,7 +276,7 @@ fn build_probe_targets(
     all.push(ProbeTarget {
         id: "cdn_adoptium".to_owned(),
         category: "cdn",
-        label: "Adoptium Java 托管源".to_owned(),
+        label_i18n: LocalizedText::new("probe.nodes.cdn_adoptium", "Adoptium Java CDN"),
         host: "api.adoptium.net".to_owned(),
         kind: ProbeTargetKind::Http {
             url: ADOPTIUM_CDN_URL.to_owned(),
@@ -304,6 +314,9 @@ async fn execute_probe_target(
         return Err(OreError::Cancelled);
     }
 
+    let label = target.label_i18n.fallback.clone();
+    let label_i18n = Some(target.label_i18n);
+
     match target.kind {
         ProbeTargetKind::Dns { host, port } => {
             let started = Instant::now();
@@ -317,10 +330,19 @@ async fn execute_probe_target(
                     let ips: Vec<IpAddr> = addrs.map(|a| a.ip()).collect();
                     let summary = format_resolved_ips(&ips);
                     let reachable = !ips.is_empty();
+                    let err_i18n = if reachable {
+                        None
+                    } else {
+                        Some(LocalizedText::new(
+                            "probe.errors.dns_no_records",
+                            "No IP records returned",
+                        ))
+                    };
                     Ok(ConnectivityProbeEntry {
                         id: target.id,
                         category: target.category.to_owned(),
-                        label: target.label,
+                        label,
+                        label_i18n,
                         host: host.clone(),
                         url: format!("dns://{host}:{port}"),
                         reachable,
@@ -329,41 +351,58 @@ async fn execute_probe_target(
                         latency_ms: elapsed,
                         resolved_ip: summary,
                         cdn_edge: None,
-                        error: if reachable {
-                            None
-                        } else {
-                            Some("未返回任何 IP 记录".to_owned())
-                        },
+                        cdn_edge_i18n: None,
+                        error: err_i18n.as_ref().map(|e| e.fallback.clone()),
+                        error_i18n: err_i18n,
                     })
                 }
-                Ok(Err(err)) => Ok(ConnectivityProbeEntry {
-                    id: target.id,
-                    category: target.category.to_owned(),
-                    label: target.label,
-                    host: host.clone(),
-                    url: format!("dns://{host}:{port}"),
-                    reachable: false,
-                    status_code: None,
-                    dns_ms: Some(elapsed),
-                    latency_ms: elapsed,
-                    resolved_ip: None,
-                    cdn_edge: None,
-                    error: Some(format!("DNS 解析失败：{err}")),
-                }),
-                Err(_) => Ok(ConnectivityProbeEntry {
-                    id: target.id,
-                    category: target.category.to_owned(),
-                    label: target.label,
-                    host: host.clone(),
-                    url: format!("dns://{host}:{port}"),
-                    reachable: false,
-                    status_code: None,
-                    dns_ms: Some(elapsed),
-                    latency_ms: elapsed,
-                    resolved_ip: None,
-                    cdn_edge: None,
-                    error: Some("DNS 解析超时（> 4s）".to_owned()),
-                }),
+                Ok(Err(err)) => {
+                    let err_i18n = LocalizedText::new(
+                        "probe.errors.dns_failed",
+                        format!("DNS resolution failed: {err}"),
+                    )
+                    .with_param("error", err.to_string());
+                    Ok(ConnectivityProbeEntry {
+                        id: target.id,
+                        category: target.category.to_owned(),
+                        label,
+                        label_i18n,
+                        host: host.clone(),
+                        url: format!("dns://{host}:{port}"),
+                        reachable: false,
+                        status_code: None,
+                        dns_ms: Some(elapsed),
+                        latency_ms: elapsed,
+                        resolved_ip: None,
+                        cdn_edge: None,
+                        cdn_edge_i18n: None,
+                        error: Some(err_i18n.fallback.clone()),
+                        error_i18n: Some(err_i18n),
+                    })
+                }
+                Err(_) => {
+                    let err_i18n = LocalizedText::new(
+                        "probe.errors.dns_timeout",
+                        "DNS resolution timed out (> 4s)",
+                    );
+                    Ok(ConnectivityProbeEntry {
+                        id: target.id,
+                        category: target.category.to_owned(),
+                        label,
+                        label_i18n,
+                        host: host.clone(),
+                        url: format!("dns://{host}:{port}"),
+                        reachable: false,
+                        status_code: None,
+                        dns_ms: Some(elapsed),
+                        latency_ms: elapsed,
+                        resolved_ip: None,
+                        cdn_edge: None,
+                        cdn_edge_i18n: None,
+                        error: Some(err_i18n.fallback.clone()),
+                        error_i18n: Some(err_i18n),
+                    })
+                }
             }
         }
         ProbeTargetKind::ProxyTcp { host, port, scheme } => {
@@ -376,10 +415,12 @@ async fn execute_probe_target(
             match res {
                 Ok(Ok(stream)) => {
                     let peer_ip = stream.peer_addr().ok().map(|a| a.ip().to_string());
+                    let edge_i18n = LocalizedText::new("probe.tcp_ok", "TCP handshake succeeded");
                     Ok(ConnectivityProbeEntry {
                         id: target.id,
                         category: target.category.to_owned(),
-                        label: target.label,
+                        label,
+                        label_i18n,
                         host: format!("{host}:{port}"),
                         url: format!("{scheme}://{host}:{port}"),
                         reachable: true,
@@ -387,38 +428,59 @@ async fn execute_probe_target(
                         dns_ms: None,
                         latency_ms: elapsed,
                         resolved_ip: peer_ip,
-                        cdn_edge: Some("TCP 握手成功".to_owned()),
+                        cdn_edge: Some(edge_i18n.fallback.clone()),
+                        cdn_edge_i18n: Some(edge_i18n),
                         error: None,
+                        error_i18n: None,
                     })
                 }
-                Ok(Err(err)) => Ok(ConnectivityProbeEntry {
-                    id: target.id,
-                    category: target.category.to_owned(),
-                    label: target.label,
-                    host: format!("{host}:{port}"),
-                    url: format!("{scheme}://{host}:{port}"),
-                    reachable: false,
-                    status_code: None,
-                    dns_ms: None,
-                    latency_ms: elapsed,
-                    resolved_ip: None,
-                    cdn_edge: None,
-                    error: Some(format!("代理端口不可达：{err}")),
-                }),
-                Err(_) => Ok(ConnectivityProbeEntry {
-                    id: target.id,
-                    category: target.category.to_owned(),
-                    label: target.label,
-                    host: format!("{host}:{port}"),
-                    url: format!("{scheme}://{host}:{port}"),
-                    reachable: false,
-                    status_code: None,
-                    dns_ms: None,
-                    latency_ms: elapsed,
-                    resolved_ip: None,
-                    cdn_edge: None,
-                    error: Some("代理连接超时（> 4s）".to_owned()),
-                }),
+                Ok(Err(err)) => {
+                    let err_i18n = LocalizedText::new(
+                        "probe.errors.proxy_unreachable",
+                        format!("Proxy port unreachable: {err}"),
+                    )
+                    .with_param("error", err.to_string());
+                    Ok(ConnectivityProbeEntry {
+                        id: target.id,
+                        category: target.category.to_owned(),
+                        label,
+                        label_i18n,
+                        host: format!("{host}:{port}"),
+                        url: format!("{scheme}://{host}:{port}"),
+                        reachable: false,
+                        status_code: None,
+                        dns_ms: None,
+                        latency_ms: elapsed,
+                        resolved_ip: None,
+                        cdn_edge: None,
+                        cdn_edge_i18n: None,
+                        error: Some(err_i18n.fallback.clone()),
+                        error_i18n: Some(err_i18n),
+                    })
+                }
+                Err(_) => {
+                    let err_i18n = LocalizedText::new(
+                        "probe.errors.proxy_timeout",
+                        "Proxy connection timed out (> 4s)",
+                    );
+                    Ok(ConnectivityProbeEntry {
+                        id: target.id,
+                        category: target.category.to_owned(),
+                        label,
+                        label_i18n,
+                        host: format!("{host}:{port}"),
+                        url: format!("{scheme}://{host}:{port}"),
+                        reachable: false,
+                        status_code: None,
+                        dns_ms: None,
+                        latency_ms: elapsed,
+                        resolved_ip: None,
+                        cdn_edge: None,
+                        cdn_edge_i18n: None,
+                        error: Some(err_i18n.fallback.clone()),
+                        error_i18n: Some(err_i18n),
+                    })
+                }
             }
         }
         ProbeTargetKind::Http { url, use_get_range } => {
@@ -460,10 +522,22 @@ async fn execute_probe_target(
                     let cdn_edge = detect_cdn_edge(resp.headers());
                     let remote_ip =
                         resolved_ip.or_else(|| resp.remote_addr().map(|a| a.ip().to_string()));
+                    let err_i18n = if reachable {
+                        None
+                    } else {
+                        Some(
+                            LocalizedText::new(
+                                "probe.errors.http_server",
+                                format!("Server error HTTP {code}"),
+                            )
+                            .with_param("code", code),
+                        )
+                    };
                     Ok(ConnectivityProbeEntry {
                         id: target.id,
                         category: target.category.to_owned(),
-                        label: target.label,
+                        label,
+                        label_i18n,
                         host: target.host,
                         url,
                         reachable,
@@ -472,27 +546,31 @@ async fn execute_probe_target(
                         latency_ms,
                         resolved_ip: remote_ip,
                         cdn_edge,
-                        error: if reachable {
-                            None
-                        } else {
-                            Some(format!("服务端异常 HTTP {code}"))
-                        },
+                        cdn_edge_i18n: None,
+                        error: err_i18n.as_ref().map(|e| e.fallback.clone()),
+                        error_i18n: err_i18n,
                     })
                 }
-                Err(err) => Ok(ConnectivityProbeEntry {
-                    id: target.id,
-                    category: target.category.to_owned(),
-                    label: target.label,
-                    host: target.host,
-                    url,
-                    reachable: false,
-                    status_code: None,
-                    dns_ms,
-                    latency_ms,
-                    resolved_ip,
-                    cdn_edge: None,
-                    error: Some(classify_probe_error(&err)),
-                }),
+                Err(err) => {
+                    let err_i18n = classify_probe_error(&err);
+                    Ok(ConnectivityProbeEntry {
+                        id: target.id,
+                        category: target.category.to_owned(),
+                        label,
+                        label_i18n,
+                        host: target.host,
+                        url,
+                        reachable: false,
+                        status_code: None,
+                        dns_ms,
+                        latency_ms,
+                        resolved_ip,
+                        cdn_edge: None,
+                        cdn_edge_i18n: None,
+                        error: Some(err_i18n.fallback.clone()),
+                        error_i18n: Some(err_i18n),
+                    })
+                }
             }
         }
     }
@@ -577,25 +655,34 @@ pub(crate) fn detect_cdn_edge(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn classify_probe_error(err: &reqwest::Error) -> String {
+fn classify_probe_error(err: &reqwest::Error) -> LocalizedText {
     if err.is_timeout() {
-        return "请求超时（> 8s）".to_owned();
+        return LocalizedText::new("probe.errors.http_timeout", "Request timed out (> 8s)");
     }
     if err.is_connect() {
-        return "TCP / TLS 握手失败或连接被拒绝".to_owned();
+        return LocalizedText::new(
+            "probe.errors.tcp_connect",
+            "TCP / TLS handshake failed or connection refused",
+        );
     }
     let raw = err.to_string();
     let lower = raw.to_ascii_lowercase();
     if lower.contains("dns") || lower.contains("resolve") || lower.contains("no such host") {
-        return "域名解析失败（DNS）".to_owned();
+        return LocalizedText::new("probe.errors.dns_generic", "DNS resolution failed");
     }
     if lower.contains("proxy") {
-        return "代理连接失败，请核对代理主机与端口".to_owned();
+        return LocalizedText::new(
+            "probe.errors.proxy_connect",
+            "Proxy connection failed; verify host and port",
+        );
     }
     if lower.contains("certificate") || lower.contains("tls") || lower.contains("ssl") {
-        return "TLS 证书校验失败".to_owned();
+        return LocalizedText::new(
+            "probe.errors.tls_cert",
+            "TLS certificate verification failed",
+        );
     }
-    "网络不可达".to_owned()
+    LocalizedText::new("probe.errors.unreachable", "Network unreachable")
 }
 
 /// Evaluates probe results and produces an actionable mirror / network recommendation.
@@ -603,20 +690,30 @@ pub(crate) fn evaluate_recommendation(
     current_mirror: MirrorSourceMode,
     proxy_mode: ProxyMode,
     entries: &[ConnectivityProbeEntry],
-) -> (Option<String>, String) {
+) -> (Option<String>, LocalizedText) {
     if entries.is_empty() {
-        return (None, "暂无探测结果，请点击重新测试。".to_owned());
+        return (
+            None,
+            LocalizedText::new(
+                "probe.rec.empty",
+                "No probe results yet. Click Retest to run.",
+            ),
+        );
     }
 
     if let Some(proxy) = entries.iter().find(|e| e.category == "proxy")
         && !proxy.reachable
     {
+        let proxy_upper = proxy_mode.as_str().to_ascii_uppercase();
         return (
             None,
-            format!(
-                "{}代理通道不可达，请检查代理地址/端口或切换为「跟随系统 / 直连」。",
-                proxy_mode.as_str().to_ascii_uppercase()
-            ),
+            LocalizedText::new(
+                "probe.rec.proxy_unreachable",
+                format!(
+                    "{proxy_upper} proxy channel is unreachable. Check host/port or switch to System / Direct."
+                ),
+            )
+            .with_param("proxy", proxy_upper),
         );
     }
 
@@ -625,8 +722,10 @@ pub(crate) fn evaluate_recommendation(
     if !dns_entries.is_empty() && dns_entries.iter().all(|e| !e.reachable) {
         return (
             None,
-            "核心域名 DNS 解析全部失败，请检查系统 DNS（如 223.5.5.5 / 1.1.1.1）或网络连接。"
-                .to_owned(),
+            LocalizedText::new(
+                "probe.rec.dns_all_failed",
+                "All core DNS lookups failed. Check your system DNS (e.g. 1.1.1.1 / 223.5.5.5) or network connection.",
+            ),
         );
     }
 
@@ -637,10 +736,14 @@ pub(crate) fn evaluate_recommendation(
         if !m.reachable && b.reachable {
             return (
                 Some("auto_fallback".to_owned()),
-                format!(
-                    "Mojang 官方源当前不可达，BMCLAPI 镜像畅通（{}ms），建议切换至「自动回退」。",
-                    b.latency_ms
-                ),
+                LocalizedText::new(
+                    "probe.rec.mojang_down_bmclapi_ok",
+                    format!(
+                        "Mojang Official is unreachable while BMCLAPI is healthy ({}ms). Switching to Auto Fallback is recommended.",
+                        b.latency_ms
+                    ),
+                )
+                .with_param("ms", b.latency_ms),
             );
         }
         if m.reachable && b.reachable && m.latency_ms >= 220 && b.latency_ms * 2 <= m.latency_ms {
@@ -654,19 +757,28 @@ pub(crate) fn evaluate_recommendation(
             };
             return (
                 suggested,
-                format!(
-                    "BMCLAPI 镜像显著更快（{}ms vs 官方 {}ms），推荐保持「自动回退」或「BMCLAPI」。",
-                    b.latency_ms, m.latency_ms
-                ),
+                LocalizedText::new(
+                    "probe.rec.bmclapi_faster",
+                    format!(
+                        "BMCLAPI is significantly faster ({}ms vs Official {}ms). Auto Fallback or BMCLAPI is recommended.",
+                        b.latency_ms, m.latency_ms
+                    ),
+                )
+                .with_param("mirrorMs", b.latency_ms)
+                .with_param("officialMs", m.latency_ms),
             );
         }
         if m.reachable && !b.reachable && current_mirror == MirrorSourceMode::Bmclapi {
             return (
                 Some("official".to_owned()),
-                format!(
-                    "BMCLAPI 当前不可达，Mojang 官方源畅通（{}ms），建议切换至「官方源」或「自动回退」。",
-                    m.latency_ms
-                ),
+                LocalizedText::new(
+                    "probe.rec.bmclapi_down_official_ok",
+                    format!(
+                        "BMCLAPI is currently unreachable while Mojang Official is healthy ({}ms). Switch to Official or Auto Fallback.",
+                        m.latency_ms
+                    ),
+                )
+                .with_param("ms", m.latency_ms),
             );
         }
     }
@@ -676,16 +788,29 @@ pub(crate) fn evaluate_recommendation(
         let avg_ms: u64 = entries.iter().map(|e| e.latency_ms).sum::<u64>() / entries.len() as u64;
         (
             None,
-            format!("全部 {ok_count} 项检测通过（平均延迟 {avg_ms}ms），当前网络与 CDN 连通良好。"),
+            LocalizedText::new(
+                "probe.rec.all_ok",
+                format!(
+                    "All {ok_count} checks passed (avg {avg_ms}ms). Network and CDN connectivity look healthy."
+                ),
+            )
+            .with_param("count", ok_count)
+            .with_param("avgMs", avg_ms),
         )
     } else {
         let failed_count = entries.len() - ok_count;
         (
             None,
-            format!(
-                "{ok_count}/{} 项畅通，{failed_count} 项异常，可点击异常节点单独重测或调整镜像/代理。",
-                entries.len()
-            ),
+            LocalizedText::new(
+                "probe.rec.partial",
+                format!(
+                    "{ok_count}/{} reachable, {failed_count} failed. Retest individual failed nodes or adjust mirror/proxy settings.",
+                    entries.len()
+                ),
+            )
+            .with_param("ok", ok_count)
+            .with_param("total", entries.len())
+            .with_param("failed", failed_count),
         )
     }
 }
@@ -732,7 +857,8 @@ mod tests {
             ConnectivityProbeEntry {
                 id: "meta_mojang".to_owned(),
                 category: "meta".to_owned(),
-                label: "Mojang 官方元数据".to_owned(),
+                label: "Mojang Official Metadata".to_owned(),
+                label_i18n: None,
                 host: "piston-meta.mojang.com".to_owned(),
                 url: MOJANG_MANIFEST_URL.to_owned(),
                 reachable: true,
@@ -741,12 +867,15 @@ mod tests {
                 latency_ms: 420,
                 resolved_ip: Some("13.107.246.45".to_owned()),
                 cdn_edge: Some("Azure Front Door".to_owned()),
+                cdn_edge_i18n: None,
                 error: None,
+                error_i18n: None,
             },
             ConnectivityProbeEntry {
                 id: "meta_bmclapi".to_owned(),
                 category: "meta".to_owned(),
-                label: "BMCLAPI 镜像源".to_owned(),
+                label: "BMCLAPI Mirror".to_owned(),
+                label_i18n: None,
                 host: "bmclapi2.bangbang93.com".to_owned(),
                 url: format!("{BMCLAPI_BASE_URL}/mc/game/version_manifest_v2.json"),
                 reachable: true,
@@ -755,14 +884,17 @@ mod tests {
                 latency_ms: 58,
                 resolved_ip: Some("1.2.3.4".to_owned()),
                 cdn_edge: Some("openresty".to_owned()),
+                cdn_edge_i18n: None,
                 error: None,
+                error_i18n: None,
             },
         ];
 
         let (rec, reason) =
             evaluate_recommendation(MirrorSourceMode::Official, ProxyMode::System, &entries);
         assert_eq!(rec.as_deref(), Some("auto_fallback"));
-        assert!(reason.contains("58ms"));
+        assert_eq!(reason.key, "probe.rec.bmclapi_faster");
+        assert!(reason.fallback.contains("58ms"));
     }
 
     #[test]
@@ -770,7 +902,8 @@ mod tests {
         let entries = vec![ConnectivityProbeEntry {
             id: "dns_mojang".to_owned(),
             category: "dns".to_owned(),
-            label: "Mojang 官方域名解析".to_owned(),
+            label: "Mojang Official DNS".to_owned(),
+            label_i18n: None,
             host: "piston-meta.mojang.com".to_owned(),
             url: "dns://piston-meta.mojang.com:443".to_owned(),
             reachable: false,
@@ -779,12 +912,15 @@ mod tests {
             latency_ms: 4000,
             resolved_ip: None,
             cdn_edge: None,
-            error: Some("DNS 解析超时".to_owned()),
+            cdn_edge_i18n: None,
+            error: Some("DNS resolution timed out".to_owned()),
+            error_i18n: None,
         }];
 
         let (rec, reason) =
             evaluate_recommendation(MirrorSourceMode::Official, ProxyMode::Direct, &entries);
         assert!(rec.is_none());
-        assert!(reason.contains("DNS"));
+        assert_eq!(reason.key, "probe.rec.dns_all_failed");
+        assert!(reason.fallback.contains("DNS"));
     }
 }

@@ -4,6 +4,7 @@ import { Button, IconButton, Tag } from "nsh-oreui";
 import { SideMenuIconBox } from "../../../components/BedrockTwoColumnLayout";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusable } from "../../../focus";
+import { formatDate, isEnglishLocale, t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { DetailSurfacePanel } from "../DetailPrimitives";
 import { formatPlayTime } from "../instanceDetailConfig";
@@ -17,7 +18,17 @@ import {
   type HeatIntensity,
 } from "./playStats";
 
-const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"] as const;
+function weekdayLabels(): readonly string[] {
+  return [
+    t("instanceDetail.overview.calendar.weekdays.mon"),
+    t("instanceDetail.overview.calendar.weekdays.tue"),
+    t("instanceDetail.overview.calendar.weekdays.wed"),
+    t("instanceDetail.overview.calendar.weekdays.thu"),
+    t("instanceDetail.overview.calendar.weekdays.fri"),
+    t("instanceDetail.overview.calendar.weekdays.sat"),
+    t("instanceDetail.overview.calendar.weekdays.sun"),
+  ];
+}
 
 const HEAT_FILL: Record<HeatIntensity, string> = {
   0: "#202124",
@@ -68,7 +79,16 @@ function CalendarDayTile(props: {
       {...focus}
       isDisabled={!cell.inMonth}
       class={cell.inMonth ? "cursor-pointer" : "cursor-default"}
-      accessibilityLabel={`${cell.dateKey}${cell.sessionCount > 0 ? ` 游玩 ${formatPlayTime(cell.totalSecs)}` : " 无游玩记录"}`}
+      accessibilityLabel={
+        cell.sessionCount > 0
+          ? t("instanceDetail.overview.calendar.day_played_a11y", {
+              date: cell.dateKey,
+              duration: formatPlayTime(cell.totalSecs),
+            })
+          : t("instanceDetail.overview.calendar.day_empty_a11y", {
+              date: cell.dateKey,
+            })
+      }
       onPress={() => {
         if (cell.inMonth) props.onSelect(cell.dateKey);
       }}
@@ -213,8 +233,18 @@ export function PlayActivityCalendar(props: {
   };
 
   const selectedActivity = () => props.dailyMap().get(selectedDateKey()) ?? null;
-  const monthLabel = () =>
-    `${viewYear()} 年 ${String(viewMonth() + 1).padStart(2, "0")} 月`;
+  const monthLabel = () => {
+    if (isEnglishLocale()) {
+      return formatDate(new Date(viewYear(), viewMonth(), 1), {
+        year: "numeric",
+        month: "short",
+      });
+    }
+    return t("instanceDetail.overview.calendar.month_label", {
+      year: viewYear(),
+      month: String(viewMonth() + 1).padStart(2, "0"),
+    });
+  };
 
   return (
     <DetailSurfacePanel gap={12}>
@@ -228,11 +258,16 @@ export function PlayActivityCalendar(props: {
             iconColor="#7EE05A"
           />
           <View class="flex-col gap-0.5 flex-1 min-w-0">
-            <Text style={TYPO.bodyActive}>游玩日历</Text>
+            <Text style={TYPO.bodyActive}>
+              {t("instanceDetail.overview.calendar.title")}
+            </Text>
             <Text style={TYPO.caption}>
               {monthStats().activeDays > 0
-                ? `本月活跃 ${monthStats().activeDays} 天 · 累计 ${formatPlayTime(monthStats().totalSecs)}`
-                : "本月暂无游玩记录 · 选中任意日期可查看详情"}
+                ? t("instanceDetail.overview.calendar.month_summary", {
+                    days: monthStats().activeDays,
+                    duration: formatPlayTime(monthStats().totalSecs),
+                  })
+                : t("instanceDetail.overview.calendar.month_empty")}
             </Text>
           </View>
         </View>
@@ -242,7 +277,7 @@ export function PlayActivityCalendar(props: {
             {...prevMonthFocus}
             variant="neutral"
             size="sm"
-            accessibilityLabel="上个月"
+            accessibilityLabel={t("instanceDetail.overview.calendar.prev_month_a11y")}
             onPress={() => shiftMonth(-1)}
           >
             <OreIcon name="chevron-left" size={16} color="#FFFFFF" />
@@ -263,7 +298,7 @@ export function PlayActivityCalendar(props: {
             variant="neutral"
             size="sm"
             isDisabled={isViewingCurrentMonth()}
-            accessibilityLabel="下个月"
+            accessibilityLabel={t("instanceDetail.overview.calendar.next_month_a11y")}
             onPress={() => shiftMonth(1)}
           >
             <OreIcon name="chevron-right" size={16} color="#FFFFFF" />
@@ -276,15 +311,15 @@ export function PlayActivityCalendar(props: {
               size="sm"
               onPress={jumpToCurrentMonth}
             >
-              本月
+              {t("instanceDetail.overview.calendar.this_month")}
             </Button>
           ) : null}
         </View>
       </View>
 
-      {/* Weekday Column Headers (`一..日`) */}
+      {/* Weekday Column Headers (`一..日` / `Mon..Sun`) */}
       <View class="flex-row items-center gap-1.5 w-full">
-        {WEEKDAY_LABELS.map((day) => (
+        {weekdayLabels().map((day) => (
           <View
             style={{
               flex: 1,
@@ -333,7 +368,7 @@ export function PlayActivityCalendar(props: {
         <View class="flex-row items-center gap-2 shrink-0">
           <Text style={TYPO.body}>{selectedDateKey()}</Text>
           {selectedDateKey() === todayKey ? (
-            <Tag tone="warning" label="今日" />
+            <Tag tone="warning" label={t("instanceDetail.overview.calendar.today_tag")} />
           ) : null}
         </View>
 
@@ -341,7 +376,10 @@ export function PlayActivityCalendar(props: {
           <View class="flex-row items-center gap-2 flex-wrap">
             <Tag
               tone="success"
-              label={`启动 ${selectedActivity()!.sessionCount} 次 · 共 ${formatPlayTime(selectedActivity()!.totalSecs)}`}
+              label={t("instanceDetail.overview.calendar.day_summary_tag", {
+                count: selectedActivity()!.sessionCount,
+                duration: formatPlayTime(selectedActivity()!.totalSecs),
+              })}
             />
             <Text style={TYPO.caption}>
               {selectedActivity()!
@@ -354,13 +392,17 @@ export function PlayActivityCalendar(props: {
             </Text>
           </View>
         ) : (
-          <Text style={TYPO.caption}>当日暂无游玩记录</Text>
+          <Text style={TYPO.caption}>
+            {t("instanceDetail.overview.calendar.day_empty")}
+          </Text>
         )}
       </View>
 
       {/* 5-Tier Heat Legend */}
       <View class="flex-row items-center justify-end gap-2 w-full">
-        <Text style={TYPO.caption}>热力图例：少</Text>
+        <Text style={TYPO.caption}>
+          {t("instanceDetail.overview.calendar.legend_less")}
+        </Text>
         {([0, 1, 2, 3, 4] as const).map((tier) => (
           <View
             style={{
@@ -372,7 +414,9 @@ export function PlayActivityCalendar(props: {
             }}
           />
         ))}
-        <Text style={TYPO.caption}>多</Text>
+        <Text style={TYPO.caption}>
+          {t("instanceDetail.overview.calendar.legend_more")}
+        </Text>
       </View>
     </DetailSurfacePanel>
   );

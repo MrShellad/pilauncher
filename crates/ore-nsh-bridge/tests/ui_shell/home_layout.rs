@@ -586,8 +586,9 @@ fn android_landscape_respects_safe_area_cutouts_gesture_bar_drawers_and_dialogs(
         drawer_title.bounds.origin.x.0
     );
 
-    // 5. Opening MicrosoftLoginDialog from the drawer must stay strictly within 390pt height
-    //    and keep its bottom action button above the gesture bar.
+    // 5. Opening MicrosoftLoginDialog from the drawer must stay strictly within 390pt height,
+    //    render its 3 footer actions in a single horizontal row above the gesture bar,
+    //    and keep the full QR code completely visible with zero footer occlusion.
     let _ = ore_nsh_bridge::seed_login_challenge_for_test(
         "ORE7-K9Q2",
         "https://www.microsoft.com/link",
@@ -596,10 +597,44 @@ fn android_landscape_respects_safe_area_cutouts_gesture_bar_drawers_and_dialogs(
     app.settle();
     tick_ms(&mut app, 150)?;
     let cancel_btn = press_bounds(&app, "text:取消登录")?;
+    let copy_btn = press_bounds(&app, "text:复制验证码")?;
+    let open_btn = press_bounds(&app, "text:打开验证网页")?;
+    let qr_bounds = app
+        .screen()
+        .layout("label:微软登录二维码")?
+        .ok_or("MicrosoftLoginDialog QR code must be present on Android landscape")?
+        .bounds;
+    let code_bounds = app
+        .screen()
+        .layout("label:微软一次性验证码 ORE7-K9Q2")?
+        .ok_or("MicrosoftLoginDialog verification code must be present on Android landscape")?
+        .bounds;
+
     assert!(
         cancel_btn.origin.y.0 >= 0.0
             && cancel_btn.origin.y.0 + cancel_btn.size.height.0 <= 390.0 - 20.0,
         "MicrosoftLoginDialog footer button must remain visible above Android gesture bar, got {cancel_btn:?}"
+    );
+    assert!(
+        (cancel_btn.origin.y.0 - copy_btn.origin.y.0).abs() <= 2.0
+            && (copy_btn.origin.y.0 - open_btn.origin.y.0).abs() <= 2.0
+            && cancel_btn.origin.x.0 + cancel_btn.size.width.0 <= copy_btn.origin.x.0 + 1.0
+            && copy_btn.origin.x.0 + copy_btn.size.width.0 <= open_btn.origin.x.0 + 1.0,
+        "Android MicrosoftLoginDialog must arrange all 3 footer buttons on one horizontal row: cancel={cancel_btn:?}, copy={copy_btn:?}, open={open_btn:?}"
+    );
+    assert!(
+        qr_bounds.size.width.0 >= 120.0
+            && qr_bounds.size.height.0 >= 120.0
+            && qr_bounds.origin.y.0 >= 44.0
+            && qr_bounds.origin.y.0 + qr_bounds.size.height.0 <= cancel_btn.origin.y.0 - 4.0,
+        "Android MicrosoftLoginDialog QR code must be fully visible above the inline footer with zero occlusion: qr={qr_bounds:?}, footer_top={:.1}",
+        cancel_btn.origin.y.0
+    );
+    assert!(
+        code_bounds.origin.y.0 >= 44.0
+            && code_bounds.origin.y.0 + code_bounds.size.height.0 <= cancel_btn.origin.y.0 - 4.0,
+        "Verification code box must remain completely visible above the inline footer: code={code_bounds:?}, footer_top={:.1}",
+        cancel_btn.origin.y.0
     );
     app.press("text:取消登录")?;
     tick_ms(&mut app, 260)?;

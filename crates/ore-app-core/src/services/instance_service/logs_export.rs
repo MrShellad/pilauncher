@@ -10,8 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use ore_diagnostics::redact_sensitive_text;
-use ore_domain::{Instance, OreError, OreResult, StorageError};
+use ore_domain::{Instance, OreError, OreResult, StorageError, redact_sensitive_text};
 use ore_ports::GameLogLine;
 use uuid::Uuid;
 use zip::ZipWriter;
@@ -35,49 +34,7 @@ pub struct LogBundleExportOutcome {
     pub size_bytes: u64,
 }
 
-/// Resolves the host user's Desktop directory cross-platform without platform-specific crates.
-pub fn resolve_user_desktop_dir(fallback_dir: &Path) -> PathBuf {
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(profile) = std::env::var("USERPROFILE") {
-            let direct = PathBuf::from(&profile).join("Desktop");
-            if direct.is_dir() {
-                return direct;
-            }
-            let onedrive = PathBuf::from(&profile).join("OneDrive").join("Desktop");
-            if onedrive.is_dir() {
-                return onedrive;
-            }
-        }
-        if let Ok(onedrive_root) = std::env::var("OneDrive") {
-            let desktop = PathBuf::from(onedrive_root).join("Desktop");
-            if desktop.is_dir() {
-                return desktop;
-            }
-        }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Ok(xdg_desktop) = std::env::var("XDG_DESKTOP_DIR") {
-            let trimmed = xdg_desktop.trim();
-            if !trimmed.is_empty() {
-                let p = PathBuf::from(trimmed);
-                if p.is_dir() {
-                    return p;
-                }
-            }
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            let desktop = PathBuf::from(home).join("Desktop");
-            if desktop.is_dir() {
-                return desktop;
-            }
-        }
-    }
-
-    fallback_dir.to_path_buf()
-}
+pub use crate::platform::resolve_user_desktop_dir;
 
 impl InstanceService {
     /// Clears all in-memory captured live console log lines for `id`.
@@ -217,7 +174,7 @@ fn write_log_bundle_blocking(
         ));
     }
     if console_buf.is_empty() {
-        console_buf.push_str("# 当前会话暂未捕获实时控制台输出。\n");
+        console_buf.push_str("# No live console output captured for this session yet.\n");
     }
     write_zip_text_entry(&mut zip, opts, "console-live.log", &console_buf, &tmp_path)?;
     included_files += 1;
@@ -454,7 +411,7 @@ mod tests {
             &inst_dir,
             &logs,
             Some(1),
-            Some("JVM 内存不足"),
+            Some("JVM Out of Memory"),
             &desktop_dir,
         )?;
         assert!(outcome.archive_path.is_file());

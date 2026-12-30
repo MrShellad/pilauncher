@@ -4,8 +4,14 @@
  * Zero hardcoded platform category lists.
  */
 
-import enLocale from "../../../locales/en.json";
-import zhCNLocale from "../../../locales/zh-CN.json";
+import {
+  formatNumber,
+  isEnglishLocale,
+  normalizeSupportedLocale,
+  t,
+  tOptional,
+  type LocaleTag,
+} from "../../i18n";
 import type { OreIconName } from "../../components/OreIcon";
 
 export type MarketContentKind = "mod" | "shader" | "resourcepack" | "modpack";
@@ -17,11 +23,26 @@ export type MarketContentKind = "mod" | "shader" | "resourcepack" | "modpack";
  */
 export const MARKET_CONTENT_TABS: readonly {
   id: Exclude<MarketContentKind, "modpack">;
-  label: string;
+  readonly label: string;
 }[] = [
-  { id: "mod", label: "模组" },
-  { id: "shader", label: "光影包" },
-  { id: "resourcepack", label: "材质包" },
+  {
+    id: "mod",
+    get label() {
+      return t("market.tabs.mod");
+    },
+  },
+  {
+    id: "shader",
+    get label() {
+      return t("market.tabs.shader");
+    },
+  },
+  {
+    id: "resourcepack",
+    get label() {
+      return t("market.tabs.resourcepack");
+    },
+  },
 ];
 
 export const MODPACK_QUICK_SEARCH_CHIPS: readonly string[] = [
@@ -42,18 +63,10 @@ export const MARKET_QUICK_SEARCH_CHIPS: readonly string[] = [
   "Fabric API",
 ];
 
-interface MarketLocaleBundle {
-  all_categories: string;
-  search_category_placeholder: string;
-  categories: Record<string, string>;
-}
-
-function resolveMarketLocale(locale?: string): MarketLocaleBundle {
-  const tag = (locale ?? "zh-CN").trim().toLowerCase();
-  if (tag.startsWith("en")) {
-    return enLocale.market as MarketLocaleBundle;
-  }
-  return zhCNLocale.market as MarketLocaleBundle;
+function localeOption(locale?: string): { locale?: LocaleTag } | undefined {
+  const trimmed = (locale ?? "").trim();
+  if (!trimmed || trimmed.toLowerCase() === "system") return undefined;
+  return { locale: normalizeSupportedLocale(trimmed) };
 }
 
 /**
@@ -136,26 +149,32 @@ export function canonicalizeCategoryKey(raw: string): string {
 }
 
 export function allCategoriesLabel(locale?: string): string {
-  return resolveMarketLocale(locale).all_categories;
+  const opts = localeOption(locale);
+  return opts ? t("market.all_categories", opts) : t("market.all_categories");
 }
 
 export function searchCategoryPlaceholder(locale?: string): string {
-  return resolveMarketLocale(locale).search_category_placeholder;
+  const opts = localeOption(locale);
+  return opts
+    ? t("market.search_category_placeholder", opts)
+    : t("market.search_category_placeholder");
 }
 
 /**
- * Resolves a localized category label from `ui/locales/{locale}.json` using its
- * platform-agnostic canonical key, gracefully falling back to `fallbackLabel` or
- * the raw upstream slug when a platform introduces a brand-new category.
+ * Resolves a localized category label from `ui/locales/{locale}.json` via `nsh/i18n`
+ * using its platform-agnostic canonical key, gracefully falling back to
+ * `fallbackLabel` or the raw upstream slug when a platform introduces a new category.
  */
 export function localizeCategoryLabel(
   keyOrSlug: string,
   fallbackLabel?: string,
   locale?: string,
 ): string {
-  const bundle = resolveMarketLocale(locale);
   const canonical = canonicalizeCategoryKey(keyOrSlug);
-  const translated = bundle.categories[canonical];
+  const translated = tOptional(
+    `market.categories.${canonical}`,
+    localeOption(locale),
+  );
   if (translated) return translated;
   if (fallbackLabel && fallbackLabel.trim().length > 0) {
     return fallbackLabel.trim();
@@ -367,7 +386,7 @@ export function formatMarketLoaderLabel(loader: string): string {
     case "quilt":
       return "Quilt";
     case "vanilla":
-      return "原版";
+      return t("loaders.vanilla");
     case "iris":
       return "Iris";
     case "optifine":
@@ -379,24 +398,42 @@ export function formatMarketLoaderLabel(loader: string): string {
   }
 }
 
-export function formatLocalizedCount(count: number): string {
+export function formatLocalizedCount(count: number, locale?: string): string {
   if (!Number.isFinite(count) || count < 0) return "0";
+  if (isEnglishLocale(locale)) {
+    if (count >= 1_000_000_000) {
+      const val = (count / 1_000_000_000).toFixed(2).replace(/\.?0+$/, "");
+      return `${val}B`;
+    }
+    if (count >= 1_000_000) {
+      const val = (count / 1_000_000).toFixed(1).replace(/\.0$/, "");
+      return `${val}M`;
+    }
+    if (count >= 100_000) {
+      return `${Math.round(count / 1_000)}K`;
+    }
+    if (count >= 10_000) {
+      const val = (count / 1_000).toFixed(1).replace(/\.0$/, "");
+      return `${val}K`;
+    }
+    return formatNumber(Math.round(count), undefined, locale);
+  }
   if (count >= 100_000_000) {
     const val = (count / 100_000_000).toFixed(2).replace(/\.?0+$/, "");
-    return `${val} 亿`;
+    return t("market.count_hundred_million", { value: val });
   }
   if (count >= 100_000) {
-    return `${Math.round(count / 10_000)} 万`;
+    return t("market.count_ten_thousand", { value: Math.round(count / 10_000) });
   }
   if (count >= 10_000) {
     const val = (count / 10_000).toFixed(1).replace(/\.0$/, "");
-    return `${val} 万`;
+    return t("market.count_ten_thousand", { value: val });
   }
-  return Math.round(count).toLocaleString("zh-CN");
+  return formatNumber(Math.round(count), undefined, locale);
 }
 
 export function formatByteSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "未知大小";
+  if (!Number.isFinite(bytes) || bytes <= 0) return t("market.unknown_size");
   if (bytes >= 1024 * 1024) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
@@ -409,27 +446,27 @@ export function formatByteSize(bytes: number): string {
 export function formatRelativeTimeZh(isoTimestamp: string): string {
   const parsed = Date.parse(isoTimestamp);
   if (!Number.isFinite(parsed)) {
-    return isoTimestamp.slice(0, 10) || "近期";
+    return isoTimestamp.slice(0, 10) || t("market.time.recent");
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
   if (diffSec < 3600) {
     const mins = Math.max(1, Math.floor(diffSec / 60));
-    return `${mins} 分钟前`;
+    return t("market.time.minutes_ago", { count: mins });
   }
   if (diffSec < 86_400) {
-    return `${Math.floor(diffSec / 3600)} 小时前`;
+    return t("market.time.hours_ago", { count: Math.floor(diffSec / 3600) });
   }
   const days = Math.floor(diffSec / 86_400);
   if (days < 7) {
-    return `${days} 天前`;
+    return t("market.time.days_ago", { count: days });
   }
   if (days < 30) {
-    return `${Math.floor(days / 7)} 周前`;
+    return t("market.time.weeks_ago", { count: Math.floor(days / 7) });
   }
   if (days < 365) {
-    return `${Math.floor(days / 30)} 个月前`;
+    return t("market.time.months_ago", { count: Math.floor(days / 30) });
   }
-  return `${Math.floor(days / 365)} 年前`;
+  return t("market.time.years_ago", { count: Math.floor(days / 365) });
 }
 
 /**

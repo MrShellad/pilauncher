@@ -534,6 +534,7 @@ async fn batch_hydrates_checks_caches_and_applies_updates_preserving_disabled_st
         Arc::new(MemMetaCache(Mutex::new(HashMap::new()))),
         vec![market.clone()],
         Arc::new(StubDownloader { url_payloads }),
+        Arc::new(ore_edition_java::JavaContentArchiveInspector),
         paths,
         true,
     );
@@ -823,6 +824,7 @@ async fn curseforge_murmur2_fingerprint_hydrates_and_updates_mods() -> Result<()
         Arc::new(MemMetaCache(Mutex::new(HashMap::new()))),
         vec![empty_modrinth, cf_market.clone()],
         Arc::new(StubDownloader { url_payloads }),
+        Arc::new(ore_edition_java::JavaContentArchiveInspector),
         paths,
         true,
     );

@@ -19,6 +19,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { safeViewportSize } from "../../../layout/windowChrome";
 import type { InstanceDetailStore } from "../instanceDetailState";
@@ -70,8 +71,8 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
         if (!shotsStore.deleting()) shotsStore.pendingDeleteFiles.set([]);
       },
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消删除" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("instanceDetail.screenshots.legend_cancel_delete") },
       ],
     },
     () => shotsStore.pendingDeleteFiles().length > 0,
@@ -217,7 +218,9 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
             <View class="flex-row items-center justify-between gap-3 w-full flex-wrap">
               <View class="flex-row items-center gap-2 flex-wrap">
                 <Text style={TYPO.bodyActive}>
-                  {`已选 ${shotsStore.selectedFiles().length} 张`}
+                  {t("instanceDetail.screenshots.selected_count", {
+                    count: shotsStore.selectedFiles().length,
+                  })}
                 </Text>
 
                 <View style={{ width: Math.round(112 * uiScale()) }}>
@@ -228,7 +231,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                     fullWidth={true}
                     onPress={shotsStore.toggleSelectAllVisible}
                   >
-                    全选当前
+                    {t("instanceDetail.screenshots.select_all")}
                   </Button>
                 </View>
 
@@ -247,7 +250,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                       )
                     }
                   >
-                    批量导出
+                    {t("instanceDetail.screenshots.batch_export")}
                   </Button>
                 </View>
 
@@ -266,7 +269,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                       shotsStore.requestDelete(shotsStore.selectedFiles())
                     }
                   >
-                    批量删除
+                    {t("instanceDetail.screenshots.batch_delete")}
                   </Button>
                 </View>
               </View>
@@ -279,7 +282,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                   fullWidth={true}
                   onPress={shotsStore.toggleSelectionMode}
                 >
-                  完成
+                  {t("common.done")}
                 </Button>
               </View>
             </View>
@@ -297,7 +300,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                     }
                     onPress={() => void shotsStore.openScreenshotsDir()}
                   >
-                    打开目录
+                    {t("instanceDetail.screenshots.open_dir")}
                   </Button>
                 </View>
 
@@ -313,7 +316,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                     }
                     onPress={shotsStore.toggleSelectionMode}
                   >
-                    多选管理
+                    {t("instanceDetail.screenshots.select_mode")}
                   </Button>
                 </View>
               </View>
@@ -330,7 +333,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                         value: opt.label,
                       }))
                     }
-                    accessibilityLabel="截图排序方式"
+                    accessibilityLabel={t("instanceDetail.screenshots.sort_a11y")}
                     onChange={(label) =>
                       shotsStore.sortMode.set(labelToScreenshotSort(label))
                     }
@@ -341,7 +344,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                   {...refreshFocus}
                   variant="neutral"
                   size="md"
-                  accessibilityLabel="刷新截图列表"
+                  accessibilityLabel={t("instanceDetail.screenshots.refresh_a11y")}
                   onPress={() => void shotsStore.refresh()}
                 >
                   <OreIcon name="refresh-cw" size={16} color="#FFFFFF" />
@@ -366,9 +369,9 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
           <TextField
             {...searchFocus}
             value={shotsStore.searchQuery()}
-            placeholder="搜索截图文件名或拍摄日期..."
+            placeholder={t("instanceDetail.screenshots.search_placeholder")}
             clearable={true}
-            accessibilityLabel="搜索实例截图"
+            accessibilityLabel={t("instanceDetail.screenshots.search_a11y")}
             onChange={({ value }) => shotsStore.searchQuery.set(value)}
           />
 
@@ -376,12 +379,12 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
             scopeId="instance_detail"
             groupId="instance_detail.screenshots.filter"
             value={shotsStore.filterTab}
-            accessibilityLabel="按时间筛选截图"
+            accessibilityLabel={t("instanceDetail.screenshots.filter_a11y")}
             options={() => [
-              { value: "all", label: `全部 (${counts().all})` },
-              { value: "today", label: `今日 (${counts().today})` },
-              { value: "week", label: `近 7 天 (${counts().week})` },
-              { value: "month", label: `本月 (${counts().month})` },
+              { value: "all", label: t("instanceDetail.screenshots.filter_all", { count: counts().all }) },
+              { value: "today", label: t("instanceDetail.screenshots.filter_today", { count: counts().today }) },
+              { value: "week", label: t("instanceDetail.screenshots.filter_week", { count: counts().week }) },
+              { value: "month", label: t("instanceDetail.screenshots.filter_month", { count: counts().month }) },
             ]}
             onChange={(value) =>
               shotsStore.filterTab.set(value as ScreenshotFilterTab)
@@ -412,12 +415,14 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
               }}
             >
               <Spinner size={16} />
-              <Text style={TYPO.meta}>正在扫描实例截图目录...</Text>
+              <Text style={TYPO.meta}>{t("instanceDetail.screenshots.scanning")}</Text>
             </View>
           ) : shotsStore.screenshots().length === 0 ? (
             <EmptyState
-              title="还没有游戏截图"
-              description={`在游戏内按下 F2 截图后，图片将保存在隔离目录 instances/${inst().slug}/screenshots/ 并自动汇总于此。`}
+              title={t("instanceDetail.screenshots.empty_title")}
+              description={t("instanceDetail.screenshots.empty_desc", {
+                slug: inst().slug,
+              })}
               bordered={true}
               action={
                 <View style={{ width: "70%", maxWidth: 320 }}>
@@ -428,15 +433,15 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                     fullWidth={true}
                     onPress={() => void shotsStore.openScreenshotsDir()}
                   >
-                    打开截图目录
+                    {t("instanceDetail.screenshots.empty_open_dir")}
                   </Button>
                 </View>
               }
             />
           ) : visibleShots().length === 0 ? (
             <EmptyState
-              title="没有符合筛选条件的截图"
-              description="当前搜索关键词或时间筛选下暂无匹配截图，可清除筛选查看全部。"
+              title={t("instanceDetail.screenshots.no_match_title")}
+              description={t("instanceDetail.screenshots.no_match_desc")}
               bordered={true}
               action={
                 hasActiveFilter() ? (
@@ -448,7 +453,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
                       fullWidth={true}
                       onPress={shotsStore.resetFilters}
                     >
-                      清除筛选条件
+                      {t("instanceDetail.screenshots.clear_filters")}
                     </Button>
                   </View>
                 ) : undefined
@@ -496,14 +501,20 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
         footerLayout="stacked"
         title={
           pendingDelete().length > 1
-            ? `确认删除 ${pendingDelete().length} 张截图`
-            : "确认删除截图"
+            ? t("instanceDetail.screenshots.delete_dialog_title_many", {
+                count: pendingDelete().length,
+              })
+            : t("instanceDetail.screenshots.delete_dialog_title_one")
         }
         description={
           pendingDelete().length === 1
-            ? `将从磁盘永久删除截图「${pendingDelete()[0]}」，此操作无法撤销。`
+            ? t("instanceDetail.screenshots.delete_dialog_desc_one", {
+                fileName: pendingDelete()[0],
+              })
             : pendingDelete().length > 1
-              ? `将从磁盘永久删除所选的 ${pendingDelete().length} 张截图文件，此操作无法撤销。`
+              ? t("instanceDetail.screenshots.delete_dialog_desc_many", {
+                  count: pendingDelete().length,
+                })
               : undefined
         }
         onOpenChange={({ open }) => {
@@ -521,7 +532,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
               isLoading={shotsStore.deleting()}
               onPress={() => void shotsStore.confirmDelete()}
             >
-              确认永久删除
+              {t("instanceDetail.screenshots.confirm_delete")}
             </Button>
             <Button
               {...cancelDeleteFocus}
@@ -531,7 +542,7 @@ export function ScreenshotsSection(props: { store: InstanceDetailStore }) {
               isDisabled={shotsStore.deleting()}
               onPress={() => shotsStore.pendingDeleteFiles.set([])}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }

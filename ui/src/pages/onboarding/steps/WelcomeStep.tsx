@@ -3,6 +3,7 @@ import { Button, ListItem, ScrollArea } from "nsh-oreui";
 import { HeroLogo } from "../../../components/HeroLogo";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -34,8 +35,12 @@ const LANGUAGE_CHOICES: readonly LanguageChoice[] = [
   },
   {
     value: "system",
-    title: "跟随系统",
-    subtitle: "自动匹配操作系统显示语言",
+    get title() {
+      return t("common.system");
+    },
+    get subtitle() {
+      return t("onboarding.welcome.system_subtitle");
+    },
     badge: "OS",
   },
 ];
@@ -70,8 +75,7 @@ export function WelcomeStep(props: {
   const { store } = props;
   const pal = () => uiThemePalette();
   const compact = () => props.metrics().compactHeight;
-  const activeLocale = () => store.settings().locale || "zh-CN";
-  const isEnglish = () => store.effectiveLocale().toLowerCase().startsWith("en");
+  const activeLocale = () => store.settings().locale || "system";
 
   const zhFocus = useFocusable(WELCOME_SCOPE_ID, "ob.welcome.lang.zh_cn", {
     onActivate: () => store.setLocale("zh-CN"),
@@ -158,14 +162,14 @@ export function WelcomeStep(props: {
             }}
           >
             <Text
-              accessibilityLabel="欢迎使用 OreLauncher"
+              accessibilityLabel={t("onboarding.welcome.headline_a11y")}
               style={{
                 ...(compact() ? TYPO.header5 : TYPO.header4),
                 textAlign: "center",
                 color: "#FFFFFF",
               }}
             >
-              {isEnglish() ? "Start Your Blocky World" : "开启你的方块世界"}
+              {t("onboarding.welcome.headline")}
             </Text>
             <Text
               style={{
@@ -174,9 +178,7 @@ export function WelcomeStep(props: {
                 color: "#E4E6EA",
               }}
             >
-              {isEnglish()
-                ? "Cross-platform open-source Minecraft launcher for Desktop, Handheld & TV"
-                : "桌面 · 掌机 · 大屏原生跨平台启动器"}
+              {t("onboarding.welcome.subtitle")}
             </Text>
           </View>
 
@@ -227,7 +229,7 @@ export function WelcomeStep(props: {
             <View class="flex-row items-center gap-2">
               <OreIcon name="globe" size={scaled(16)} color={pal().textPrimary} />
               <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-                选择界面语言 / Language
+                {t("onboarding.welcome.select_language_header")}
               </Text>
             </View>
           </View>
@@ -244,7 +246,7 @@ export function WelcomeStep(props: {
           >
             <ScrollArea
               maxHeight={langListMaxH()}
-              accessibilityLabel="界面语言列表"
+              accessibilityLabel={t("onboarding.welcome.language_list_a11y")}
             >
               <View
                 style={{
@@ -318,7 +320,7 @@ export function WelcomeStep(props: {
               fullWidth={true}
               onPress={store.goNext}
             >
-              继续 · 阅读协议与隐私
+              {t("onboarding.welcome.continue_cta")}
             </Button>
           </View>
         </View>

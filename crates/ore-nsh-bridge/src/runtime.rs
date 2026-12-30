@@ -1,15 +1,52 @@
-//! Dedicated background Tokio runtime hosting `ore-app-core` for the NSH bridge.
+//! Dedicated background Tokio runtime and shared host services hosting `ore-app-core`
+//! for the NSH bridge.
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
-use ore_app_core::AppContext;
+use ore_app_core::{AppContext, detect_host_memory_budget};
 use ore_diagnostics::init_tracing;
+use ore_domain::HostMemoryBudget;
+use ore_input::{OreInputService, detect_steam_os_env};
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::OnceCell;
 
 static TOKIO_RT: OnceLock<Result<Runtime, String>> = OnceLock::new();
 static APP_CONTEXT: OnceCell<AppContext> = OnceCell::const_new();
+static HOST_MEMORY_OVERRIDE: RwLock<Option<(u64, u64)>> = RwLock::new(None);
+static SHARED_INPUT_SERVICE: OnceLock<Arc<OreInputService>> = OnceLock::new();
+
+pub(crate) fn set_host_memory_override(override_bytes: Option<(u64, u64)>) {
+    if let Ok(mut guard) = HOST_MEMORY_OVERRIDE.write() {
+        *guard = override_bytes;
+    }
+}
+
+pub(crate) fn current_host_memory_budget() -> HostMemoryBudget {
+    if let Ok(guard) = HOST_MEMORY_OVERRIDE.read()
+        && let Some((total_bytes, available_bytes)) = *guard
+    {
+        return HostMemoryBudget::from_bytes(total_bytes, available_bytes);
+    }
+    detect_host_memory_budget()
+}
+
+pub(crate) fn shared_input_service() -> Arc<OreInputService> {
+    SHARED_INPUT_SERVICE
+        .get_or_init(|| {
+            let spawn_hw = !cfg!(test)
+                && std::env::var("ORE_HEADLESS_INPUT")
+                    .map(|v| v.trim() != "1")
+                    .unwrap_or(true)
+                && nsh_core::data_dir().is_some();
+            Arc::new(OreInputService::start(
+                ore_input::InputConfig::default(),
+                detect_steam_os_env(),
+                spawn_hw,
+            ))
+        })
+        .clone()
+}
 
 fn runtime() -> Result<&'static Runtime, String> {
     let cell = TOKIO_RT.get_or_init(|| {

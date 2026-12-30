@@ -1,6 +1,8 @@
 import { View, windowSize } from "nsh";
+import { isAvailable as isDesktopAvailable } from "nsh/desktop";
 import { Button, Dialog } from "nsh-oreui";
 import { useFocusScope, useFocusable } from "../focus";
+import { t } from "../i18n";
 import {
   MicrosoftLoginStatusView,
   createMicrosoftLoginController,
@@ -48,8 +50,8 @@ export function MicrosoftLoginDialog(props: MicrosoftLoginDialogProps) {
       },
       onBack: handleCancelAndClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消登录" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("accounts.msa.cancel_login") },
       ],
     },
     props.open,
@@ -72,70 +74,150 @@ export function MicrosoftLoginDialog(props: MicrosoftLoginDialogProps) {
     onActivate: handleCancelAndClose,
   });
 
+  const isMobileInlineFooter = () =>
+    !isDesktopAvailable && windowSize().height < 560;
+
   return (
     <Dialog
       open={props.open()}
-      title="登录微软正版账号"
-      footerLayout="stacked"
-      maxWidth={580}
+      title={t("accounts.msa.dialog_title")}
+      footerLayout={isMobileInlineFooter() ? "inline" : "stacked"}
+      maxWidth={isMobileInlineFooter() ? 680 : 580}
       onOpenChange={({ open }) => {
         if (!open) handleCancelAndClose();
       }}
       footer={
-        <View class="flex-col gap-2 w-full">
-          {ctrl.showAuthCard() ? (
-            <View class="flex-col gap-2 w-full">
+        isMobileInlineFooter() ? (
+          <View
+            style={{
+              width: "100%",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <View
+              style={{
+                flex: ctrl.showAuthCard() ? 0.9 : 1,
+                minWidth: 96,
+              }}
+            >
               <Button
-                {...openBrowserFocus}
+                {...cancelFocus}
+                variant="neutral"
+                size="sm"
+                fullWidth={true}
+                onPress={handleCancelAndClose}
+              >
+                {ctrl.showAuthCard()
+                  ? t("accounts.msa.cancel_login")
+                  : t("common.close")}
+              </Button>
+            </View>
+
+            {ctrl.showAuthCard() ? (
+              <View style={{ flex: 1.05, minWidth: 112 }}>
+                <Button
+                  {...copyCodeFocus}
+                  variant="secondary"
+                  size="sm"
+                  fullWidth={true}
+                  isDisabled={!ctrl.isWaiting()}
+                  onPress={ctrl.handleCopyCode}
+                >
+                  {ctrl.manualCopyFeedback()
+                    ? t("accounts.msa.code_recopied")
+                    : t("accounts.msa.copy_code")}
+                </Button>
+              </View>
+            ) : null}
+
+            {ctrl.showAuthCard() ? (
+              <View style={{ flex: 1.35, minWidth: 140 }}>
+                <Button
+                  {...openBrowserFocus}
+                  variant="primary"
+                  size="sm"
+                  fullWidth={true}
+                  isDisabled={!ctrl.isWaiting()}
+                  onPress={ctrl.handleOpenBrowser}
+                >
+                  {t("accounts.msa.open_browser")}
+                </Button>
+              </View>
+            ) : ctrl.hasFailure() && props.msaClientConfigured ? (
+              <View style={{ flex: 1.4, minWidth: 140 }}>
+                <Button
+                  {...retryFocus}
+                  variant="primary"
+                  size="sm"
+                  fullWidth={true}
+                  isLoading={ctrl.starting()}
+                  onPress={ctrl.beginLogin}
+                >
+                  {t("accounts.msa.retry_code")}
+                </Button>
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          <View class="flex-col gap-2 w-full">
+            {ctrl.showAuthCard() ? (
+              <View class="flex-col gap-2 w-full">
+                <Button
+                  {...openBrowserFocus}
+                  variant="primary"
+                  size="md"
+                  fullWidth={true}
+                  isDisabled={!ctrl.isWaiting()}
+                  onPress={ctrl.handleOpenBrowser}
+                >
+                  {t("accounts.msa.open_browser")}
+                </Button>
+                <Button
+                  {...copyCodeFocus}
+                  variant="secondary"
+                  size="md"
+                  fullWidth={true}
+                  isDisabled={!ctrl.isWaiting()}
+                  onPress={ctrl.handleCopyCode}
+                >
+                  {ctrl.manualCopyFeedback()
+                    ? t("accounts.msa.code_recopied")
+                    : t("accounts.msa.copy_code")}
+                </Button>
+              </View>
+            ) : ctrl.hasFailure() && props.msaClientConfigured ? (
+              <Button
+                {...retryFocus}
                 variant="primary"
                 size="md"
                 fullWidth={true}
-                isDisabled={!ctrl.isWaiting()}
-                onPress={ctrl.handleOpenBrowser}
+                isLoading={ctrl.starting()}
+                onPress={ctrl.beginLogin}
               >
-                打开验证网页
+                {t("accounts.msa.retry_code")}
               </Button>
-              <Button
-                {...copyCodeFocus}
-                variant="secondary"
-                size="md"
-                fullWidth={true}
-                isDisabled={!ctrl.isWaiting()}
-                onPress={ctrl.handleCopyCode}
-              >
-                {ctrl.manualCopyFeedback() ? "已重新复制验证码" : "复制验证码"}
-              </Button>
-            </View>
-          ) : ctrl.hasFailure() && props.msaClientConfigured ? (
+            ) : null}
+
             <Button
-              {...retryFocus}
-              variant="primary"
+              {...cancelFocus}
+              variant="neutral"
               size="md"
               fullWidth={true}
-              isLoading={ctrl.starting()}
-              onPress={ctrl.beginLogin}
+              onPress={handleCancelAndClose}
             >
-              重新获取验证码
+              {ctrl.showAuthCard() ? t("accounts.msa.cancel_login") : t("common.close")}
             </Button>
-          ) : null}
-
-          <Button
-            {...cancelFocus}
-            variant="neutral"
-            size="md"
-            fullWidth={true}
-            onPress={handleCancelAndClose}
-          >
-            {ctrl.showAuthCard() ? "取消登录" : "关闭"}
-          </Button>
-        </View>
+          </View>
+        )
       }
     >
       <MicrosoftLoginStatusView
         controller={ctrl}
         msaClientConfigured={props.msaClientConfigured}
         launchPrompt={props.launchPrompt}
-        compact={() => windowSize().height < 520}
+        compact={() => !isDesktopAvailable || windowSize().height < 520}
       />
     </Dialog>
   );

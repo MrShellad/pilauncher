@@ -18,6 +18,7 @@ import {
   useFocusable,
 } from "../../focus";
 import { LightSubpageStepBar } from "../../layout/AppShell";
+import { t } from "../../i18n";
 import type { LayoutMetrics } from "../../layout/breakpoints";
 import { uiThemePalette } from "../../layout/themePalette";
 import { TYPO } from "../../layout/typography";
@@ -122,8 +123,8 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       defaultFocusId: "ob.welcome.continue",
       onBack: () => store.declineDialogOpen.set(true),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "down", label: "选择语言" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "down", label: t("onboarding.legend.select_language") },
       ],
     },
     () => store.step() === "welcome",
@@ -138,9 +139,15 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       onBack: store.goBack,
       onScroll: scrollLegal,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "scroll_down", label: "滚动条款" },
-        { action: "back", label: store.mode === "legal_only" ? "退出" : "返回语言" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "scroll_down", label: t("onboarding.legend.scroll_terms") },
+        {
+          action: "back",
+          label:
+            store.mode === "legal_only"
+              ? t("onboarding.back_exit")
+              : t("onboarding.legend.back_to_language"),
+        },
       ],
     },
     () => store.step() === "legal",
@@ -155,9 +162,9 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       onBack: store.goBack,
       onTabNext: store.goNext,
       legend: () => [
-        { action: "confirm", label: "调整 / 确认" },
-        { action: "back", label: "上一步" },
-        { action: "tab_next", label: "前往下一步" },
+        { action: "confirm", label: t("onboarding.legend.adjust_confirm") },
+        { action: "back", label: t("onboarding.back_prev") },
+        { action: "tab_next", label: t("onboarding.legend.next_step") },
       ],
     },
     () => store.step() === "look_input",
@@ -173,10 +180,10 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       onTabNext: store.goNext,
       onPrimaryAction: () => void store.runConnectivityProbe(),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "primary_action", label: "连通性测速" },
-        { action: "back", label: "上一步" },
-        { action: "tab_next", label: "前往下一步" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "primary_action", label: t("onboarding.legend.probe_speed") },
+        { action: "back", label: t("onboarding.back_prev") },
+        { action: "tab_next", label: t("onboarding.legend.next_step") },
       ],
     },
     () => store.step() === "network_storage",
@@ -199,13 +206,13 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       legend: () =>
         store.hasMicrosoftAccount()
           ? [
-              { action: "confirm", label: "继续" },
-              { action: "back", label: "上一步" },
+              { action: "confirm", label: t("onboarding.legend.continue") },
+              { action: "back", label: t("onboarding.back_prev") },
             ]
           : [
-              { action: "confirm", label: "确认" },
-              { action: "context_action", label: "稍后登录" },
-              { action: "back", label: "上一步" },
+              { action: "confirm", label: t("common.confirm") },
+              { action: "context_action", label: t("onboarding.legend.sign_in_later") },
+              { action: "back", label: t("onboarding.back_prev") },
             ],
     },
     () => store.step() === "account",
@@ -227,15 +234,15 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       legend: () =>
         store.isAndroid
           ? [
-              { action: "confirm", label: "切换 / 确认" },
-              { action: "back", label: "上一步" },
-              { action: "tab_next", label: "前往下一步" },
+              { action: "confirm", label: t("onboarding.legend.toggle_confirm") },
+              { action: "back", label: t("onboarding.back_prev") },
+              { action: "tab_next", label: t("onboarding.legend.next_step") },
             ]
           : [
-              { action: "confirm", label: "切换 / 确认" },
-              { action: "primary_action", label: "重新扫描" },
-              { action: "back", label: "上一步" },
-              { action: "tab_next", label: "前往下一步" },
+              { action: "confirm", label: t("onboarding.legend.toggle_confirm") },
+              { action: "primary_action", label: t("onboarding.legend.rescan") },
+              { action: "back", label: t("onboarding.back_prev") },
+              { action: "tab_next", label: t("onboarding.legend.next_step") },
             ],
     },
     () => store.step() === "environment",
@@ -253,9 +260,9 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
         store.completeFirstInstance();
       },
       legend: () => [
-        { action: "confirm", label: "选择 / 完成" },
-        { action: "context_action", label: "暂不创建" },
-        { action: "back", label: "上一步" },
+        { action: "confirm", label: t("onboarding.legend.select_finish") },
+        { action: "context_action", label: t("onboarding.legend.skip_create") },
+        { action: "back", label: t("onboarding.back_prev") },
       ],
     },
     () => store.step() === "first_instance",
@@ -270,8 +277,8 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       defaultFocusId: "ob.decline.stay",
       onBack: () => store.declineDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "返回查看" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("onboarding.legend.back_to_review") },
       ],
     },
     () => store.declineDialogOpen(),
@@ -296,8 +303,8 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       defaultFocusId: "ob.skip.stay",
       onBack: () => store.skipDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "继续配置" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("onboarding.legend.continue_setup") },
       ],
     },
     () => store.skipDialogOpen(),
@@ -320,7 +327,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
     <View
       onMouseMove={handlePointerMove}
       onMouseUp={recordPointerClick}
-      accessibilityLabel="新用户引导界面"
+      accessibilityLabel={t("onboarding.shell_a11y")}
       style={{
         flex: 1,
         width: "100%",
@@ -379,10 +386,18 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
               safeLeft={chrome().isDesktop ? 0 : chrome().left}
               safeRight={chrome().isDesktop ? 0 : chrome().right}
               captionScrimRight={false}
-              backText={store.mode === "legal_only" ? "退出" : "上一步"}
-              backLabel={store.mode === "legal_only" ? "退出" : "上一步"}
-              actionLabel={canSkipFromHeader() ? "跳过引导" : null}
-              accessibilityLabel="新手引导步骤栏"
+              backText={
+                store.mode === "legal_only"
+                  ? t("onboarding.back_exit")
+                  : t("onboarding.back_prev")
+              }
+              backLabel={
+                store.mode === "legal_only"
+                  ? t("onboarding.back_exit")
+                  : t("onboarding.back_prev")
+              }
+              actionLabel={canSkipFromHeader() ? t("onboarding.skip_guide") : null}
+              accessibilityLabel={t("onboarding.header_a11y")}
               onBack={store.goBack}
               onAction={() => {
                 if (canSkipFromHeader()) {
@@ -407,8 +422,11 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
                       }}
                     >
                       {store.mode === "legal_only"
-                        ? "用户协议与隐私政策"
-                        : `步骤 ${store.currentStepNumber()} / ${store.totalStepCount()}`}
+                        ? t("onboarding.legal_header_title")
+                        : t("onboarding.step_counter", {
+                            current: store.currentStepNumber(),
+                            total: store.totalStepCount(),
+                          })}
                     </Text>
                   ) : (
                     <LightSubpageStepBar steps={store.currentStepItems} />
@@ -495,7 +513,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
       {/* Safe Decline Agreement Confirmation Dialog */}
       <Dialog
         open={store.declineDialogOpen()}
-        title="未同意用户协议与隐私政策"
+        title={t("onboarding.decline_dialog.title")}
         role="alertDialog"
         footerLayout="stacked"
         maxWidth={480}
@@ -509,7 +527,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
               fullWidth={true}
               onPress={() => store.declineDialogOpen.set(false)}
             >
-              返回查看协议
+              {t("onboarding.decline_dialog.stay")}
             </Button>
             <Button
               {...confirmDeclineFocus}
@@ -521,20 +539,20 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
                 store.onDeclineExit();
               }}
             >
-              确认不同意并退出
+              {t("onboarding.decline_dialog.confirm_exit")}
             </Button>
           </View>
         }
       >
         <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-          使用 OreLauncher 前必须先阅读并同意《用户协议》与《隐私政策》。若您不同意相关条款，启动器将安全退出且不会修改或上传您的任何本地数据。
+          {t("onboarding.decline_dialog.body")}
         </Text>
       </Dialog>
 
       {/* Safe Skip Remaining Onboarding Confirmation Dialog */}
       <Dialog
         open={store.skipDialogOpen()}
-        title="跳过剩余初始化配置？"
+        title={t("onboarding.skip_dialog.title")}
         footerLayout="stacked"
         maxWidth={480}
         onOpenChange={({ open }) => store.skipDialogOpen.set(open)}
@@ -547,7 +565,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
               fullWidth={true}
               onPress={() => store.skipDialogOpen.set(false)}
             >
-              继续完成引导
+              {t("onboarding.skip_dialog.stay")}
             </Button>
             <Button
               {...confirmSkipFocus}
@@ -556,13 +574,13 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
               fullWidth={true}
               onPress={store.skipRemainingToHome}
             >
-              跳过剩余步骤并进入首页
+              {t("onboarding.skip_dialog.confirm_skip")}
             </Button>
           </View>
         }
       >
         <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-          您已完成协议确认，前序修改的偏好已自动保存。跳过后可随时在「设置 → 通用与行为」中重新运行引导。
+          {t("onboarding.skip_dialog.body")}
         </Text>
       </Dialog>
       <View
@@ -577,8 +595,8 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
         <Toast
           open={androidDeclineNotice()}
           tone="warning"
-          title="需同意协议后方可使用"
-          description="Android 端不支持直接关闭进程，请返回确认《用户协议与隐私政策》或使用系统手势退出应用。"
+          title={t("onboarding.android_decline_toast.title")}
+          description={t("onboarding.android_decline_toast.desc")}
           dismissible={true}
           onDismiss={() => androidDeclineNotice.set(false)}
         />

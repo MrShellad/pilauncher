@@ -17,19 +17,72 @@ use ore_ports::{
 };
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
-use tracing::info;
+use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::platform::{LAUNCH_JAVA_BIN, PROBE_JAVA_BIN};
+use crate::core::android_layout::resolve_android_jre_layout;
+use crate::core::android_openjdk::{
+    ANDROID_JDK_RELEASES_APIS, GitHubRelease, direct_android_openjdk_fallback,
+    is_supported_android_java_major, select_android_openjdk_release_asset,
+};
+use crate::platform::{LAUNCH_JAVA_BIN, PROBE_JAVA_BIN, is_android_target};
 
 const MOJANG_JAVA_RUNTIMES_URL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
+
+/// Optional environment variable pointing to a custom Android OpenJDK JSON manifest URL.
+const ENV_ANDROID_JDK_MANIFEST_URL: &str = "ORE_ANDROID_JDK_MANIFEST_URL";
+
+#[derive(Debug, Deserialize)]
+struct AndroidOpenJdkManifest {
+    runtimes: BTreeMap<String, BTreeMap<String, AndroidOpenJdkEntry>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AndroidOpenJdkEntry {
+    url: String,
+    #[serde(default)]
+    sha256: Option<String>,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    format: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArchiveFormat {
+    Zip,
+    TarGz,
+    TarXz,
+}
+
+impl ArchiveFormat {
+    fn from_name_or_url(raw: &str) -> Self {
+        let lower = raw.to_ascii_lowercase();
+        if lower.ends_with(".zip") || lower == "zip" {
+            Self::Zip
+        } else if lower.ends_with(".tar.xz") || lower.ends_with(".txz") || lower == "tar.xz" || lower == "xz" {
+            Self::TarXz
+        } else {
+            Self::TarGz
+        }
+    }
+
+    const fn ext(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::TarGz => "tar.gz",
+            Self::TarXz => "tar.xz",
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct ArchiveAsset {
     url: String,
+    fallback_urls: Vec<String>,
     sha256: Option<String>,
     size: Option<u64>,
-    is_zip: bool,
+    format: ArchiveFormat,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,24 +163,23 @@ pub(crate) async fn download_managed_java(
     cancel: CancellationToken,
     on_progress: Option<ProgressCallback>,
 ) -> OreResult<PathBuf> {
-    if cfg!(target_os = "android") {
-        return Err(OreError::UnsupportedOnPlatform {
-            feature: "desktop managed Java download".to_owned(),
-            platform: "android".to_owned(),
-        });
-    }
+    let effective_provider = if is_android_target() {
+        JavaDownloadProvider::AndroidOpenJdk
+    } else {
+        provider
+    };
 
     let arch = CpuArch::current();
     let install_dir = managed_root
         .join(major.to_string())
         .join(arch.as_str())
-        .join(provider.as_str());
+        .join(effective_provider.as_str());
 
     tokio::fs::create_dir_all(&install_dir)
         .await
         .map_err(|err| io_err(&install_dir, err))?;
 
-    match provider {
+    match effective_provider {
         JavaDownloadProvider::Adoptium => {
             let asset = resolve_adoptium_asset(downloader, major, arch, &cancel).await?;
             download_archive_via_backend(
@@ -135,7 +187,7 @@ pub(crate) async fn download_managed_java(
                 &asset,
                 &install_dir,
                 major,
-                provider,
+                effective_provider,
                 cancel,
                 on_progress.clone(),
             )
@@ -148,7 +200,7 @@ pub(crate) async fn download_managed_java(
                 &asset,
                 &install_dir,
                 major,
-                provider,
+                effective_provider,
                 cancel,
                 on_progress.clone(),
             )
@@ -165,20 +217,39 @@ pub(crate) async fn download_managed_java(
             )
             .await?;
         }
+        JavaDownloadProvider::AndroidOpenJdk => {
+            let asset = resolve_android_openjdk_asset(downloader, major, arch, &cancel).await?;
+            download_archive_via_backend(
+                downloader,
+                &asset,
+                &install_dir,
+                major,
+                effective_provider,
+                cancel,
+                on_progress.clone(),
+            )
+            .await?;
+        }
     }
 
     if let Some(ref cb) = on_progress {
+        let status_loc = ore_domain::LocalizedText::new(
+            "tasks.msg.probing_java_runtime",
+            "Locating and probing Java runtime...",
+        );
         cb(TaskProgressSnapshot {
             task_id: Uuid::nil(),
             instance_id: None,
-            title: format!("Java {major} ({})", provider.as_str()),
+            title: format!("Java {major} ({})", effective_provider.as_str()),
+            title_i18n: None,
             task_kind: TaskKind::InstallJava,
             resource_kind: ResourceKind::JavaRuntime,
             phase: TaskPhase::Installing,
             stage: TaskStage::RegisteringRuntime,
             current_step_index: 3,
             steps: Vec::new(),
-            status_message: Some("正在定位并探测 Java 运行时...".to_owned()),
+            status_message: Some(status_loc.fallback.clone()),
+            status_i18n: Some(status_loc),
             completed_items: 0,
             total_items: 0,
             failed_items: 0,
@@ -193,7 +264,14 @@ pub(crate) async fn download_managed_java(
     }
 
     let dir_clone = install_dir.clone();
-    let executable = tokio::task::spawn_blocking(move || find_java_binary_in_dir(&dir_clone))
+    let executable = tokio::task::spawn_blocking(move || {
+        if is_android_target() {
+            find_android_jre_marker_in_dir(&dir_clone)
+                .or_else(|| find_java_binary_in_dir(&dir_clone))
+        } else {
+            find_java_binary_in_dir(&dir_clone)
+        }
+    })
         .await
         .map_err(|err| {
             OreError::Java(JavaError::InvalidBinary {
@@ -245,17 +323,15 @@ async fn resolve_adoptium_asset(
         })?;
         for asset in assets {
             if let Some(pkg) = asset.binary.and_then(|b| b.package) {
-                let is_zip = pkg
-                    .name
-                    .as_deref()
-                    .unwrap_or(&pkg.link)
-                    .to_ascii_lowercase()
-                    .ends_with(".zip");
+                let format = ArchiveFormat::from_name_or_url(
+                    pkg.name.as_deref().unwrap_or(&pkg.link),
+                );
                 return Ok(ArchiveAsset {
                     url: pkg.link,
+                    fallback_urls: Vec::new(),
                     sha256: pkg.checksum,
                     size: pkg.size,
-                    is_zip,
+                    format,
                 });
             }
         }
@@ -314,17 +390,15 @@ async fn resolve_zulu_asset(
             })
         })?;
         if let Some(pkg) = pkgs.into_iter().next() {
-            let is_zip = pkg
-                .name
-                .as_deref()
-                .unwrap_or(&pkg.download_url)
-                .to_ascii_lowercase()
-                .ends_with(".zip");
+            let format = ArchiveFormat::from_name_or_url(
+                pkg.name.as_deref().unwrap_or(&pkg.download_url),
+            );
             return Ok(ArchiveAsset {
                 url: pkg.download_url,
+                fallback_urls: Vec::new(),
                 sha256: pkg.sha256_hash,
                 size: None,
-                is_zip,
+                format,
             });
         }
     }
@@ -344,21 +418,25 @@ async fn download_archive_via_backend(
     cancel: CancellationToken,
     on_progress: Option<ProgressCallback>,
 ) -> OreResult<()> {
-    let ext = if asset.is_zip { "zip" } else { "tar.gz" };
+    let ext = asset.format.ext();
     let archive_dest = install_dir.join(format!("java-{major}-{}.{ext}", provider.as_str()));
 
-    let post_action = if asset.is_zip {
-        PostDownloadAction::ExtractZip {
+    let post_action = match asset.format {
+        ArchiveFormat::Zip => PostDownloadAction::ExtractZip {
             dest_dir: install_dir.to_path_buf(),
             clean_dest: true,
             remove_archive: true,
-        }
-    } else {
-        PostDownloadAction::ExtractTarGz {
+        },
+        ArchiveFormat::TarGz => PostDownloadAction::ExtractTarGz {
             dest_dir: install_dir.to_path_buf(),
             clean_dest: true,
             remove_archive: true,
-        }
+        },
+        ArchiveFormat::TarXz => PostDownloadAction::ExtractTarXz {
+            dest_dir: install_dir.to_path_buf(),
+            clean_dest: true,
+            remove_archive: true,
+        },
     };
 
     let mut job = DownloadJob::new(
@@ -367,6 +445,7 @@ async fn download_archive_via_backend(
         asset.url.clone(),
         archive_dest,
     )
+    .with_fallbacks(asset.fallback_urls.clone())
     .with_resume(true)
     .with_post_action(post_action);
 
@@ -495,18 +574,7 @@ async fn download_mojang_runtime(
                 jobs.push(job);
             }
             MojangManifestNode::Link { target } => {
-                #[cfg(unix)]
-                {
-                    if let Some(parent) = dest.parent() {
-                        let _ = tokio::fs::create_dir_all(parent).await;
-                    }
-                    let _ = tokio::fs::remove_file(&dest).await;
-                    let _ = tokio::fs::symlink(target, &dest).await;
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = target;
-                }
+                crate::platform::create_runtime_symlink(&target, &dest).await;
             }
         }
     }
@@ -539,6 +607,145 @@ async fn download_mojang_runtime(
     }
 
     Ok(())
+}
+
+fn find_android_jre_marker_in_dir(root: &Path) -> Option<PathBuf> {
+    fn walk(dir: &Path, depth: usize) -> Option<PathBuf> {
+        if depth > 6 {
+            return None;
+        }
+        if let Some(layout) = resolve_android_jre_layout(dir) {
+            return Some(layout.launch_path);
+        }
+        let entries = std::fs::read_dir(dir).ok()?;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir()
+                && let Some(found) = walk(&p, depth + 1)
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+    walk(root, 0)
+}
+
+async fn resolve_android_openjdk_asset(
+    downloader: &dyn Downloader,
+    major: u32,
+    arch: CpuArch,
+    cancel: &CancellationToken,
+) -> OreResult<ArchiveAsset> {
+    if !is_supported_android_java_major(major) {
+        return Err(OreError::Java(JavaError::NoCompatibleRuntime {
+            required_major: major,
+            arch: format!("android-{}", arch.as_str()),
+        }));
+    }
+
+    if let Ok(manifest_url) = std::env::var(ENV_ANDROID_JDK_MANIFEST_URL)
+        && !manifest_url.trim().is_empty()
+    {
+        let resp = downloader
+            .fetch_bytes(
+                FetchRequest::get(manifest_url.trim(), ResourceKind::Metadata),
+                cancel.clone(),
+            )
+            .await?;
+        let manifest: AndroidOpenJdkManifest =
+            serde_json::from_slice(&resp.body).map_err(|err| {
+                OreError::Storage(StorageError::Serialization {
+                    context: "android_openjdk_manifest",
+                    message: err.to_string(),
+                })
+            })?;
+        if let Some(entry) = manifest
+            .runtimes
+            .get(&major.to_string())
+            .and_then(|by_arch| by_arch.get(arch.as_str()))
+        {
+            let format = ArchiveFormat::from_name_or_url(
+                entry.format.as_deref().unwrap_or(&entry.url),
+            );
+            return Ok(ArchiveAsset {
+                url: entry.url.clone(),
+                fallback_urls: Vec::new(),
+                sha256: entry.sha256.clone(),
+                size: entry.size,
+                format,
+            });
+        }
+    }
+
+    for api_url in ANDROID_JDK_RELEASES_APIS {
+        if cancel.is_cancelled() {
+            return Err(OreError::Cancelled);
+        }
+        let resp = match downloader
+            .fetch_bytes(
+                FetchRequest::get(*api_url, ResourceKind::Metadata),
+                cancel.clone(),
+            )
+            .await
+        {
+            Ok(resp) => resp,
+            Err(OreError::Cancelled) => return Err(OreError::Cancelled),
+            Err(err) => {
+                warn!(
+                    api_url,
+                    major,
+                    arch = arch.as_str(),
+                    error = %err,
+                    "Android OpenJDK GitHub Releases query failed; trying next source"
+                );
+                continue;
+            }
+        };
+
+        let releases: Vec<GitHubRelease> = match serde_json::from_slice(&resp.body) {
+            Ok(list) => list,
+            Err(err) => {
+                warn!(
+                    api_url,
+                    error = %err,
+                    "Failed parsing Android OpenJDK GitHub Releases JSON; trying next source"
+                );
+                continue;
+            }
+        };
+
+        if let Some(resolved) = select_android_openjdk_release_asset(&releases, major, arch) {
+            return Ok(ArchiveAsset {
+                format: ArchiveFormat::from_name_or_url(&resolved.url),
+                url: resolved.url,
+                fallback_urls: resolved.fallback_urls,
+                sha256: None,
+                size: resolved.size,
+            });
+        }
+    }
+
+    if let Some(direct) = direct_android_openjdk_fallback(major, arch) {
+        info!(
+            major,
+            arch = arch.as_str(),
+            url = %direct.url,
+            "Falling back to direct AngelAuraMC Android OpenJDK release URL"
+        );
+        return Ok(ArchiveAsset {
+            format: ArchiveFormat::from_name_or_url(&direct.url),
+            url: direct.url,
+            fallback_urls: direct.fallback_urls,
+            sha256: None,
+            size: direct.size,
+        });
+    }
+
+    Err(OreError::Java(JavaError::NoCompatibleRuntime {
+        required_major: major,
+        arch: format!("android-{}", arch.as_str()),
+    }))
 }
 
 fn find_java_binary_in_dir(root: &Path) -> Option<PathBuf> {

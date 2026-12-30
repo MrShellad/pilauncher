@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@source "../../../ore-ui-web/src";
+@import "../../../ore-ui-web/src/styles/tokens.css";
+@import "../../../ore-ui-web/src/styles/motion.css";
+
+@font-face {
+  font-family: "Fusion Pixel";
+  src: url("/fonts/fusion-pixel.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+html,
+body {
+  background-color: var(--ore-bg-canvas);
+  color: var(--ore-text-primary);
+  font-family: var(--ore-font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle OreUI pixel checker backdrop */
+.ore-pixel-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+}

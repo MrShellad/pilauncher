@@ -6,6 +6,7 @@ import {
 } from "../../components/BedrockSideDrawer";
 import { OreIcon, type OreIconName } from "../../components/OreIcon";
 import { FocusableSelect, effectiveInputMode, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   allCategoriesLabel,
@@ -14,8 +15,11 @@ import {
   searchCategoryPlaceholder,
 } from "./marketplaceData";
 import {
+  ALL_VERSIONS_VALUE,
   MARKET_LOADER_SELECT_OPTIONS,
   MARKET_SORT_SELECT_OPTIONS,
+  marketLoaderLabel,
+  marketSortLabel,
   type MarketLoaderOption,
   type MarketSortOption,
   type MarketplaceStore,
@@ -29,13 +33,13 @@ export interface MarketActiveFilterChip {
 
 export function marketLoaderOptionIcon(opt: MarketLoaderOption): OreIconName {
   switch (opt) {
-    case "Fabric":
+    case "fabric":
       return "fabric";
-    case "NeoForge":
+    case "neoforge":
       return "neoforge";
-    case "Forge":
+    case "forge":
       return "forge";
-    case "Quilt":
+    case "quilt":
       return "quilt";
     default:
       return "layers";
@@ -52,25 +56,25 @@ export function buildActiveMarketFilterChips(
   hideLoaderAndVersion: boolean,
 ): MarketActiveFilterChip[] {
   const chips: MarketActiveFilterChip[] = [];
-  if (store.sortBy() !== "下载量优先") {
+  if (store.sortBy() !== "downloads") {
     chips.push({
       key: "sort",
-      label: store.sortBy(),
-      onClear: () => store.setSortBy("下载量优先"),
+      label: marketSortLabel(store.sortBy()),
+      onClear: () => store.setSortBy("downloads"),
     });
   }
-  if (!hideLoaderAndVersion && store.loaderFilter() !== "全部加载器") {
+  if (!hideLoaderAndVersion && store.loaderFilter() !== "all") {
     chips.push({
       key: "loader",
-      label: store.loaderFilter(),
-      onClear: () => store.setLoaderFilter("全部加载器"),
+      label: marketLoaderLabel(store.loaderFilter()),
+      onClear: () => store.setLoaderFilter("all"),
     });
   }
-  if (!hideLoaderAndVersion && store.versionFilter() !== "全部版本") {
+  if (!hideLoaderAndVersion && store.versionFilter() !== ALL_VERSIONS_VALUE) {
     chips.push({
       key: "version",
       label: `MC ${store.versionFilter()}`,
-      onClear: () => store.setVersionFilter("全部版本"),
+      onClear: () => store.setVersionFilter(ALL_VERSIONS_VALUE),
     });
   }
   const allCat = allCategoriesLabel(locale);
@@ -86,7 +90,7 @@ export function buildActiveMarketFilterChips(
   if (q.length > 0) {
     chips.push({
       key: "query",
-      label: `“${q}”`,
+      label: t("market.filter_drawer.query_chip", { query: q }),
       onClear: () => {
         store.setSearchQuery("");
         store.submitSearch();
@@ -103,9 +107,9 @@ export function countActiveDrawerFilters(
   hideLoaderAndVersion: boolean,
 ): number {
   let count = 0;
-  if (store.sortBy() !== "下载量优先") count += 1;
-  if (!hideLoaderAndVersion && store.loaderFilter() !== "全部加载器") count += 1;
-  if (!hideLoaderAndVersion && store.versionFilter() !== "全部版本") count += 1;
+  if (store.sortBy() !== "downloads") count += 1;
+  if (!hideLoaderAndVersion && store.loaderFilter() !== "all") count += 1;
+  if (!hideLoaderAndVersion && store.versionFilter() !== ALL_VERSIONS_VALUE) count += 1;
   if (store.selectedCategoryLabel() !== allCategoriesLabel(locale)) count += 1;
   return count;
 }
@@ -177,9 +181,9 @@ export function MarketFilterDrawer(props: {
       open={props.open()}
       scopeId={scopeId}
       defaultFocusId={defaultFocusId()}
-      title="筛选与排序"
-      accessibilityLabel="资源筛选抽屉"
-      scrollLabel="资源筛选条件列表"
+      title={t("market.filter_drawer.title")}
+      accessibilityLabel={t("market.filter_drawer.drawer_a11y")}
+      scrollLabel={t("market.filter_drawer.scroll_a11y")}
       width={drawerWidth()}
       onClose={props.onClose}
       footer={
@@ -199,7 +203,7 @@ export function MarketFilterDrawer(props: {
               fullWidth={true}
               onPress={() => props.store.resetFilters()}
             >
-              重置全部
+              {t("market.filter_drawer.reset_all")}
             </Button>
           </View>
           <View style={{ flex: 1 }}>
@@ -210,7 +214,7 @@ export function MarketFilterDrawer(props: {
               fullWidth={true}
               onPress={props.onClose}
             >
-              应用筛选
+              {t("market.filter_drawer.apply")}
             </Button>
           </View>
         </View>
@@ -219,7 +223,7 @@ export function MarketFilterDrawer(props: {
       {/* Provider switcher when multiple catalogs (Modrinth / CurseForge) are registered */}
       {props.store.availableProviders().length > 1 ? (
         <DrawerSectionCard>
-          <Text style={TYPO.caption}>来源平台</Text>
+          <Text style={TYPO.caption}>{t("market.filter_drawer.section_provider")}</Text>
           <View class="flex-row items-center gap-1.5 flex-wrap">
             {props.store.availableProviders().map((pid, idx) => (
               <DrawerChoiceButton
@@ -236,13 +240,13 @@ export function MarketFilterDrawer(props: {
 
       {/* Sort options (1-tap chips) */}
       <DrawerSectionCard>
-        <Text style={TYPO.caption}>排序方式</Text>
+        <Text style={TYPO.caption}>{t("market.filter_drawer.section_sort")}</Text>
         <View class="flex-row items-center gap-1.5 flex-wrap">
           {MARKET_SORT_SELECT_OPTIONS.map((opt, idx) => (
             <DrawerChoiceButton
               scopeId={scopeId}
               focusId={`${scopeId}.sort.${idx}`}
-              label={opt}
+              label={marketSortLabel(opt)}
               selected={props.store.sortBy() === opt}
               onPress={() => props.store.setSortBy(opt as MarketSortOption)}
             />
@@ -253,13 +257,13 @@ export function MarketFilterDrawer(props: {
       {/* Mod loader options (1-tap chips with loader icons; hidden in instance-scoped mode) */}
       {!hideLocked() ? (
         <DrawerSectionCard>
-          <Text style={TYPO.caption}>模组加载器</Text>
+          <Text style={TYPO.caption}>{t("market.filter_drawer.section_loader")}</Text>
           <View class="flex-row items-center gap-1.5 flex-wrap">
             {MARKET_LOADER_SELECT_OPTIONS.map((opt, idx) => (
               <DrawerChoiceButton
                 scopeId={scopeId}
                 focusId={`${scopeId}.loader.${idx}`}
-                label={opt}
+                label={marketLoaderLabel(opt)}
                 icon={marketLoaderOptionIcon(opt)}
                 selected={props.store.loaderFilter() === opt}
                 onPress={() => props.store.setLoaderFilter(opt as MarketLoaderOption)}
@@ -272,27 +276,27 @@ export function MarketFilterDrawer(props: {
       {/* Game version selector (searchable across all Mojang release versions) */}
       {!hideLocked() ? (
         <DrawerSectionCard>
-          <Text style={TYPO.caption}>游戏版本（仅正式版）</Text>
+          <Text style={TYPO.caption}>{t("market.filter_drawer.section_version")}</Text>
           <FocusableSelect
             scopeId={scopeId}
             focusId={`${scopeId}.version`}
             size="sm"
             searchable={true}
-            searchPlaceholder="搜索版本..."
+            searchPlaceholder={t("market.search_version_placeholder")}
             maxDropdownHeight={200}
-            value={() => props.store.versionFilter()}
+            value={() => props.store.selectedVersionLabel()}
             options={() =>
               props.store.releaseVersionOptions().map((ver) => ({ value: ver }))
             }
-            accessibilityLabel="筛选游戏版本"
-            onChange={(value) => props.store.setVersionFilter(value)}
+            accessibilityLabel={t("market.filter_drawer.version_a11y")}
+            onChange={(value) => props.store.selectVersionByLabel(value)}
           />
         </DrawerSectionCard>
       ) : null}
 
       {/* Dynamic localized category selector */}
       <DrawerSectionCard>
-        <Text style={TYPO.caption}>内容分类</Text>
+        <Text style={TYPO.caption}>{t("market.filter_drawer.section_category")}</Text>
         <FocusableSelect
           scopeId={scopeId}
           focusId={`${scopeId}.category`}
@@ -326,7 +330,7 @@ export function MarketFilterDrawer(props: {
               ),
             }))
           }
-          accessibilityLabel="筛选内容分类"
+          accessibilityLabel={t("market.filter_drawer.category_a11y")}
           onChange={(value) => props.store.selectCategoryByLabel(value)}
         />
       </DrawerSectionCard>
@@ -353,7 +357,9 @@ function ActiveFilterChipPill(props: {
     <View
       {...chipFocus}
       focusable={true}
-      accessibilityLabel={`清除筛选 ${props.label}`}
+      accessibilityLabel={t("market.filter_drawer.clear_chip_a11y", {
+        label: props.label,
+      })}
       onPress={props.onPress}
       style={{
         height: 24,
@@ -400,7 +406,7 @@ function ClearAllFiltersLink(props: {
     <View
       {...clearFocus}
       focusable={true}
-      accessibilityLabel="清空全部筛选条件"
+      accessibilityLabel={t("market.filter_drawer.clear_all_a11y")}
       onPress={props.onPress}
       style={{
         height: 24,
@@ -421,7 +427,7 @@ function ClearAllFiltersLink(props: {
           color: "#D0D1D4",
         }}
       >
-        清空
+        {t("market.filter_drawer.clear_all")}
       </Text>
     </View>
   );
@@ -438,7 +444,7 @@ export function MarketActiveFilterStrip(props: {
 }) {
   return (
     <View
-      accessibilityLabel="已激活筛选条件栏"
+      accessibilityLabel={t("market.filter_drawer.active_strip_a11y")}
       style={{
         width: "100%",
         flexDirection: "row",

@@ -24,7 +24,7 @@ pub fn wiki_thumb_url(encoded_filename: &str) -> String {
     format!("https://minecraft.wiki/images/thumb/{encoded_filename}/640px-{encoded_filename}")
 }
 
-/// Resolves localized display titles (without `"系列"`), bundled local filename,
+/// Resolves canonical English display titles (without `"系列"`), bundled local filename,
 /// and remote Minecraft Wiki Key Artwork URL for a group ID.
 pub fn resolve_group_meta(group_id: &str) -> GroupMetaInfo {
     let (short_title, title, bundled, encoded_file) = match group_id {
@@ -54,91 +54,96 @@ pub fn resolve_group_meta(group_id: &str) -> GroupMetaInfo {
         ),
         "1.21" => (
             "1.21",
-            "1.21 · 棘巧试炼",
+            "1.21 · Tricky Trials",
             "1.21.png",
             "Tricky_Trials_Key_Art.png",
         ),
         "1.20" => (
             "1.20",
-            "1.20 · 足迹与故事",
+            "1.20 · Trails & Tales",
             "1.20.png",
             "Trails_%26_Tales_key_art.png",
         ),
-        "1.19" => ("1.19", "1.19 · 荒野更新", "1.19.png", "Wild_key_art.png"),
+        "1.19" => (
+            "1.19",
+            "1.19 · The Wild Update",
+            "1.19.png",
+            "Wild_key_art.png",
+        ),
         "1.18" => (
             "1.18",
-            "1.18 · 洞穴与山崖 II",
+            "1.18 · Caves & Cliffs: Part II",
             "1.18.png",
             "Java_Edition_1.18.png",
         ),
         "1.17" => (
             "1.17",
-            "1.17 · 洞穴与山崖 I",
+            "1.17 · Caves & Cliffs: Part I",
             "1.17.jpg",
             "Java_Edition_1.17.jpg",
         ),
         "1.16" => (
             "1.16",
-            "1.16 · 下界更新",
+            "1.16 · Nether Update",
             "1.16.png",
             "NetherUpdateArtwork.png",
         ),
         "1.15" => (
             "1.15",
-            "1.15 · 嗡嗡蜂群",
+            "1.15 · Buzzy Bees",
             "1.15.jpg",
             "BuzzyBeesArtwork.jpg",
         ),
         "1.14" => (
             "1.14",
-            "1.14 · 村庄与掠夺",
+            "1.14 · Village & Pillage",
             "1.14.png",
             "Village_%26_Pillage_banner.png",
         ),
         "1.13" => (
             "1.13",
-            "1.13 · 水域更新",
+            "1.13 · Update Aquatic",
             "1.13.png",
             "Java_Edition_1.13_menu.png",
         ),
         "1.12" => (
             "1.12",
-            "1.12 · 多彩世界",
+            "1.12 · World of Color",
             "1.12.png",
             "World_of_Color_Update.png",
         ),
         "1.11" => (
             "1.11",
-            "1.11 · 探险更新",
+            "1.11 · Exploration Update",
             "1.11.png",
             "ExplorationUpdateJava.png",
         ),
         "1.10" => (
             "1.10",
-            "1.10 · 霜炙更新",
+            "1.10 · Frostburn Update",
             "1.10.png",
             "Frostburn_Update.png",
         ),
         "1.9" => (
             "1.9",
-            "1.9 · 战斗更新",
+            "1.9 · Combat Update",
             "1.9.png",
             "Java_Edition_1.9_features.png",
         ),
         "1.8" => (
             "1.8",
-            "1.8 · 缤纷更新",
+            "1.8 · The Bountiful Update",
             "1.8.png",
             "The_Bountiful_Update.png",
         ),
         "legacy" => (
-            "1.7 及更早",
-            "1.0 – 1.7 · 经典正式版",
+            "1.7 & Earlier",
+            "1.0 – 1.7 · Classic Releases",
             "classic.jpg",
             "Minecraft_Key_Art_2024.jpg",
         ),
         "old" => (
-            "远古测试版",
+            "Ancient Versions",
             "Beta / Alpha",
             "classic.jpg",
             "Minecraft_Key_Art_2024.jpg",

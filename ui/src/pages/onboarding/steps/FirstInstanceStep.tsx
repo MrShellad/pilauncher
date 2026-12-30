@@ -8,6 +8,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -107,7 +108,9 @@ export function FirstInstanceStep(props: {
             minWidth={compact() ? 84 : 100}
             onPress={() => store.selectPreset(preset)}
           >
-            {selected() ? "已选中" : "选择"}
+            {selected()
+              ? t("onboarding.first_instance.selected")
+              : t("onboarding.first_instance.select")}
           </Button>
         </View>
       </View>
@@ -117,12 +120,12 @@ export function FirstInstanceStep(props: {
   const finishLabel = () => {
     if (store.selectedPreset() === "skip") {
       return store.skipDestination() === "downloads"
-        ? "完成引导并前往整合包市场"
-        : "完成引导并进入首页";
+        ? t("onboarding.first_instance.finish_downloads")
+        : t("onboarding.first_instance.finish_home");
     }
     return store.storageSummary().restartRequired
-      ? "完成并创建实例（重启后部署）"
-      : "完成并后台部署实例";
+      ? t("onboarding.first_instance.finish_restart")
+      : t("onboarding.first_instance.finish_deploy");
   };
 
   return (
@@ -131,15 +134,15 @@ export function FirstInstanceStep(props: {
       leftWidthCompact="34%"
       leftWidthRegular="36%"
       leftMinWidth={250}
-      leftScrollLabel="首个实例概览区"
+      leftScrollLabel={t("onboarding.first_instance.left_scroll_a11y")}
       rightScrollable={true}
-      rightScrollLabel="首个实例方案选择"
+      rightScrollLabel={t("onboarding.first_instance.right_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="server" size={18} color="#7EE05A" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              创建首个实例
+              {t("onboarding.first_instance.title")}
             </Text>
           </View>
           <Tag tone="info" label={`MC ${latestVer()}`} />
@@ -165,20 +168,25 @@ export function FirstInstanceStep(props: {
           >
             <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
               {store.selectedPreset() === "skip"
-                ? "稍后按需创建"
+                ? t("onboarding.first_instance.skip_preview_title")
                 : store.customInstanceName() || `Minecraft ${latestVer()}`}
             </Text>
             <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
               {store.selectedPreset() === "vanilla_latest"
-                ? `原版 Vanilla · 自动匹配 Java ${neededJava()}`
+                ? t("onboarding.first_instance.preview_vanilla", {
+                    major: neededJava(),
+                  })
                 : store.selectedPreset() === "modded_latest"
-                  ? `${store.selectedModLoader().toUpperCase()} 模组环境 · 自动匹配 Java ${neededJava()}`
-                  : "不会自动发起任何大体积下载任务"}
+                  ? t("onboarding.first_instance.preview_modded", {
+                      loader: store.selectedModLoader().toUpperCase(),
+                      major: neededJava(),
+                    })
+                  : t("onboarding.first_instance.preview_skip")}
             </Text>
           </View>
 
           <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-            点击完成后将直接进入首页，后台部署进度实时显示在底部任务条，不遮挡操作。
+            {t("onboarding.first_instance.left_footer_hint")}
           </Text>
         </>
       }
@@ -186,17 +194,17 @@ export function FirstInstanceStep(props: {
         <>
           {renderPresetOption(
             "vanilla_latest",
-            `快速开玩最新原版（Minecraft ${latestVer()}）`,
-            "最稳妥的新手起点，自动下载核心资源与匹配 Java，装好即玩。",
-            "推荐",
+            t("onboarding.first_instance.vanilla_title", { version: latestVer() }),
+            t("onboarding.first_instance.vanilla_desc"),
+            t("onboarding.first_instance.vanilla_badge"),
             vanillaCardFocus,
           )}
 
           {renderPresetOption(
             "modded_latest",
-            `最新模组就绪版（Minecraft ${latestVer()}）`,
-            "内置主流模组加载器，进入启动器后可直接前往「下载」页安装 Mod 与光影。",
-            "模组玩家",
+            t("onboarding.first_instance.modded_title", { version: latestVer() }),
+            t("onboarding.first_instance.modded_desc"),
+            t("onboarding.first_instance.modded_badge"),
             moddedCardFocus,
           )}
 
@@ -212,7 +220,7 @@ export function FirstInstanceStep(props: {
               }}
             >
               <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-                选择模组加载器
+                {t("onboarding.first_instance.loader_select_label")}
               </Text>
               <FocusableSegmentedControl
                 scopeId={FIRST_INSTANCE_SCOPE_ID}
@@ -220,8 +228,11 @@ export function FirstInstanceStep(props: {
                 size={compact() ? "sm" : "md"}
                 value={store.selectedModLoader}
                 options={() => [
-                  { value: "fabric", label: "Fabric（轻量流畅）" },
-                  { value: "neoforge", label: "NeoForge（大型模组）" },
+                  { value: "fabric", label: t("onboarding.first_instance.loader_fabric") },
+                  {
+                    value: "neoforge",
+                    label: t("onboarding.first_instance.loader_neoforge"),
+                  },
                 ]}
                 onChange={(val) => {
                   if (val === "fabric" || val === "neoforge") {
@@ -234,9 +245,9 @@ export function FirstInstanceStep(props: {
 
           {renderPresetOption(
             "skip",
-            "暂不创建，稍后自定义或安装整合包",
-            "先进入启动器逛逛，或直接前往 Modrinth 市场挑选现成整合包。",
-            "可跳过",
+            t("onboarding.first_instance.skip_title"),
+            t("onboarding.first_instance.skip_desc"),
+            t("onboarding.first_instance.skip_badge"),
             skipCardFocus,
           )}
 
@@ -252,7 +263,7 @@ export function FirstInstanceStep(props: {
               }}
             >
               <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-                完成后前往
+                {t("onboarding.first_instance.skip_dest_label")}
               </Text>
               <FocusableSegmentedControl
                 scopeId={FIRST_INSTANCE_SCOPE_ID}
@@ -260,8 +271,11 @@ export function FirstInstanceStep(props: {
                 size={compact() ? "sm" : "md"}
                 value={store.skipDestination}
                 options={() => [
-                  { value: "home", label: "启动器首页" },
-                  { value: "downloads", label: "模组与整合包市场" },
+                  { value: "home", label: t("onboarding.first_instance.skip_dest_home") },
+                  {
+                    value: "downloads",
+                    label: t("onboarding.first_instance.skip_dest_downloads"),
+                  },
                 ]}
                 onChange={(val) => {
                   if (val === "home" || val === "downloads") {
@@ -273,7 +287,7 @@ export function FirstInstanceStep(props: {
           ) : (
             <TextField
               {...nameInputFocus}
-              label="实例名称（已自动预填，无需打字）"
+              label={t("onboarding.first_instance.instance_name_label")}
               value={store.customInstanceName()}
               onChange={({ value }) => {
                 store.nameTouched.set(true);
@@ -285,8 +299,8 @@ export function FirstInstanceStep(props: {
           {store.storageSummary().restartRequired && store.selectedPreset() !== "skip" ? (
             <CalloutBanner
               tone="warning"
-              title="检测到数据目录已更改（待重启）"
-              description="为避免向旧目录重复下载数 GB 资源，本次将仅保存实例配置，重启启动器生效新目录后再点部署。"
+              title={t("onboarding.first_instance.restart_warning_title")}
+              description={t("onboarding.first_instance.restart_warning_desc")}
             />
           ) : null}
         </>
@@ -300,7 +314,7 @@ export function FirstInstanceStep(props: {
             minWidth={compact() ? undefined : 130}
             onPress={store.goBack}
           >
-            上一步
+            {t("onboarding.back_prev")}
           </Button>
 
           <Button

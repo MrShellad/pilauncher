@@ -10,16 +10,18 @@ use async_trait::async_trait;
 use chrono::Utc;
 use ore_domain::{OreError, OreResult, StorageError};
 use ore_ports::{
-    GameExitOutcome, GameLogCallback, GameLogLine, GameLogStream, JavaProcessSpawner,
-    LaunchCommandSpec, RunningGameHandle,
+    GameExitOutcome, GameLogCallback, GameLogLine, GameLogStream, HeadlessJavaOutcome,
+    HeadlessJavaRequest, JavaHeadlessRunner, JavaProcessSpawner, LaunchCommandSpec,
+    RunningGameHandle,
 };
 use parking_lot::Mutex;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::core::crash::analyze_exit;
+use crate::core::crash::analyze_exit_localized;
 
 const TAIL_BUFFER_CAPACITY: usize = 160;
 
@@ -136,12 +138,14 @@ impl RunningGameHandle for DesktopRunningGameHandle {
         let duration_secs = self.started_at.elapsed().as_secs();
         let exit_code = status.code();
         let tail_snapshot: Vec<String> = self.tail.lock().iter().cloned().collect();
-        let crash_summary = analyze_exit(exit_code, &tail_snapshot);
+        let crash_summary_i18n = analyze_exit_localized(exit_code, &tail_snapshot);
+        let crash_summary = crash_summary_i18n.as_ref().map(|loc| loc.fallback.clone());
 
         Ok(GameExitOutcome {
             exit_code,
             duration_secs,
             crash_summary,
+            crash_summary_i18n,
         })
     }
 
@@ -202,4 +206,88 @@ fn sanitize_log_line(line: &str) -> String {
         }
     }
     words.join(" ")
+}
+
+/// Desktop implementation of [`JavaHeadlessRunner`] executing Forge / NeoForge installer
+/// processors directly via `tokio::process::Command` without flashing Windows console windows.
+#[derive(Debug, Default)]
+pub(crate) struct DesktopHeadlessJavaRunner;
+
+#[async_trait]
+impl JavaHeadlessRunner for DesktopHeadlessJavaRunner {
+    async fn run(
+        &self,
+        request: HeadlessJavaRequest,
+        cancel: CancellationToken,
+    ) -> OreResult<HeadlessJavaOutcome> {
+        if cancel.is_cancelled() {
+            return Err(OreError::Cancelled);
+        }
+
+        let mut cmd = Command::new(&request.java_binary);
+        cmd.arg("-cp")
+            .arg(&request.classpath)
+            .arg(&request.main_class)
+            .args(&request.args)
+            .current_dir(&request.working_dir)
+            .envs(&request.env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env_remove("_JAVA_OPTIONS");
+
+        super::configure_hidden_command(&mut cmd);
+
+        let mut child = cmd.spawn().map_err(|err| {
+            OreError::Launch(ore_domain::LaunchError::LoaderProcessorFailed {
+                processor: request.main_class.clone(),
+                detail: format!(
+                    "failed to spawn via {}: {err}",
+                    request.java_binary.display()
+                ),
+            })
+        })?;
+
+        let mut stdout_pipe = child.stdout.take();
+        let mut stderr_pipe = child.stderr.take();
+        let stdout_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(ref mut out) = stdout_pipe {
+                let _ = out.read_to_end(&mut buf).await;
+            }
+            buf
+        });
+        let stderr_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(ref mut err) = stderr_pipe {
+                let _ = err.read_to_end(&mut buf).await;
+            }
+            buf
+        });
+
+        let status = tokio::select! {
+            wait_res = child.wait() => {
+                wait_res.map_err(|err| {
+                    OreError::Launch(ore_domain::LaunchError::LoaderProcessorFailed {
+                        processor: request.main_class.clone(),
+                        detail: format!("process wait error: {err}"),
+                    })
+                })?
+            }
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(OreError::Cancelled);
+            }
+        };
+
+        let stdout_bytes = stdout_task.await.unwrap_or_default();
+        let stderr_bytes = stderr_task.await.unwrap_or_default();
+
+        Ok(HeadlessJavaOutcome {
+            exit_code: status.code(),
+            stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        })
+    }
 }

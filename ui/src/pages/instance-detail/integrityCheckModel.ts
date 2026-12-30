@@ -1,6 +1,7 @@
 import type { TagTone } from "nsh-oreui";
 import type { InstanceReadinessDto } from "ore/launcher";
 import type { OreIconName } from "../../components/OreIcon";
+import { t } from "../../i18n";
 import type { IntegrityCheckPhase } from "./instanceDetailState";
 
 export type StepVisualState = "pending" | "checking" | "ok" | "warn" | "fail";
@@ -14,24 +15,27 @@ export interface CheckItemRow {
   badgeTone: TagTone;
 }
 
-export const CHECK_STEP_TITLES = [
-  "版本元数据清单（version.json）",
-  "游戏客户端核心（client.jar）",
-  "依赖库与本地运行库（libraries / natives）",
-  "共享资源索引与对象池（assets）",
-  "Java 运行环境匹配",
-] as const;
+export function checkStepTitles(): readonly string[] {
+  return [
+    t("instanceDetail.integrity.steps.version_json"),
+    t("instanceDetail.integrity.steps.client_jar"),
+    t("instanceDetail.integrity.steps.libraries"),
+    t("instanceDetail.integrity.steps.assets"),
+    t("instanceDetail.integrity.steps.java_runtime"),
+  ];
+}
 
 export function buildCheckingRows(activeStep: number, isBedrock: boolean): CheckItemRow[] {
-  const titles = isBedrock ? CHECK_STEP_TITLES.slice(0, 4) : CHECK_STEP_TITLES;
+  const allTitles = checkStepTitles();
+  const titles = isBedrock ? allTitles.slice(0, 4) : allTitles;
   return titles.map((title, idx) => {
     if (idx < activeStep) {
       return {
         id: `step-${idx}`,
         title,
-        detail: "扫描完成，等待汇总校验结果...",
+        detail: t("instanceDetail.integrity.row.scanned_detail"),
         state: "ok",
-        badgeLabel: "已扫描",
+        badgeLabel: t("instanceDetail.integrity.row.scanned_badge"),
         badgeTone: "info",
       };
     }
@@ -39,24 +43,25 @@ export function buildCheckingRows(activeStep: number, isBedrock: boolean): Check
       return {
         id: `step-${idx}`,
         title,
-        detail: "正在核对本地文件与完整性元数据...",
+        detail: t("instanceDetail.integrity.row.checking_detail"),
         state: "checking",
-        badgeLabel: "检测中",
+        badgeLabel: t("instanceDetail.integrity.row.checking_badge"),
         badgeTone: "info",
       };
     }
     return {
       id: `step-${idx}`,
       title,
-      detail: "排队等待检测",
+      detail: t("instanceDetail.integrity.row.pending_detail"),
       state: "pending",
-      badgeLabel: "待检测",
+      badgeLabel: t("instanceDetail.integrity.row.pending_badge"),
       badgeTone: "neutral",
     };
   });
 }
 
 export function buildResultRows(rep: InstanceReadinessDto, isBedrock: boolean): CheckItemRow[] {
+  const titles = checkStepTitles();
   const libsOk =
     rep.librariesTotal > 0 && rep.librariesOk >= rep.librariesTotal && rep.nativesReady;
   const assetsOk =
@@ -65,43 +70,64 @@ export function buildResultRows(rep: InstanceReadinessDto, isBedrock: boolean): 
   const rows: CheckItemRow[] = [
     {
       id: "version-json",
-      title: CHECK_STEP_TITLES[0],
+      title: titles[0]!,
       detail: rep.versionJsonOk
-        ? `版本清单 ${rep.versionId}.json 完整可用`
-        : `缺失版本清单 ${rep.versionId}.json`,
+        ? t("instanceDetail.integrity.row.version_json_ok", { version: rep.versionId })
+        : t("instanceDetail.integrity.row.version_json_missing", {
+            version: rep.versionId,
+          }),
       state: rep.versionJsonOk ? "ok" : "fail",
-      badgeLabel: rep.versionJsonOk ? "正常" : "缺失",
+      badgeLabel: rep.versionJsonOk
+        ? t("instanceDetail.integrity.row.badge_ok")
+        : t("instanceDetail.integrity.row.badge_missing"),
       badgeTone: rep.versionJsonOk ? "primary" : "danger",
     },
     {
       id: "client-jar",
-      title: CHECK_STEP_TITLES[1],
+      title: titles[1]!,
       detail: rep.clientJarOk
-        ? `核心文件 ${rep.versionId}.jar 校验正常`
-        : `缺失或损坏客户端核心 ${rep.versionId}.jar`,
+        ? t("instanceDetail.integrity.row.client_jar_ok", { version: rep.versionId })
+        : t("instanceDetail.integrity.row.client_jar_missing", {
+            version: rep.versionId,
+          }),
       state: rep.clientJarOk ? "ok" : "fail",
-      badgeLabel: rep.clientJarOk ? "正常" : "缺失",
+      badgeLabel: rep.clientJarOk
+        ? t("instanceDetail.integrity.row.badge_ok")
+        : t("instanceDetail.integrity.row.badge_missing"),
       badgeTone: rep.clientJarOk ? "primary" : "danger",
     },
     {
       id: "libraries",
-      title: CHECK_STEP_TITLES[2],
+      title: titles[2]!,
       detail:
         rep.librariesTotal > 0
-          ? `已验证 ${rep.librariesOk} / ${rep.librariesTotal} 项依赖库 · Natives ${rep.nativesReady ? "就绪" : "待补全"}`
-          : "尚未部署依赖库清单",
+          ? t("instanceDetail.integrity.row.libraries_verified", {
+              ok: rep.librariesOk,
+              total: rep.librariesTotal,
+              natives: rep.nativesReady
+                ? t("instanceDetail.integrity.row.natives_ready")
+                : t("instanceDetail.integrity.row.natives_missing"),
+            })
+          : t("instanceDetail.integrity.row.libraries_not_deployed"),
       state: libsOk ? "ok" : "fail",
-      badgeLabel: libsOk ? "正常" : "需修复",
+      badgeLabel: libsOk
+        ? t("instanceDetail.integrity.row.badge_ok")
+        : t("instanceDetail.integrity.row.badge_repair"),
       badgeTone: libsOk ? "primary" : "danger",
     },
     {
       id: "assets",
-      title: CHECK_STEP_TITLES[3],
+      title: titles[3]!,
       detail: rep.assetIndexOk
-        ? `资源索引就绪 · 已验证 ${rep.assetsOk} / ${rep.assetsTotal} 个对象`
-        : "缺失资源索引或共享资源对象",
+        ? t("instanceDetail.integrity.row.assets_verified", {
+            ok: rep.assetsOk,
+            total: rep.assetsTotal,
+          })
+        : t("instanceDetail.integrity.row.assets_missing"),
       state: assetsOk ? "ok" : "fail",
-      badgeLabel: assetsOk ? "正常" : "需修复",
+      badgeLabel: assetsOk
+        ? t("instanceDetail.integrity.row.badge_ok")
+        : t("instanceDetail.integrity.row.badge_repair"),
       badgeTone: assetsOk ? "primary" : "danger",
     },
   ];
@@ -109,12 +135,20 @@ export function buildResultRows(rep: InstanceReadinessDto, isBedrock: boolean): 
   if (!isBedrock) {
     rows.push({
       id: "java-runtime",
-      title: CHECK_STEP_TITLES[4],
+      title: titles[4]!,
       detail: rep.javaReady
-        ? `已匹配 Java ${rep.requiredJavaMajor}（${rep.resolvedJavaVersion ?? "就绪"}）`
-        : `需要 Java ${rep.requiredJavaMajor}，当前未配置兼容运行时`,
+        ? t("instanceDetail.integrity.row.java_matched", {
+            major: rep.requiredJavaMajor,
+            version:
+              rep.resolvedJavaVersion ?? t("instanceDetail.integrity.row.badge_ready"),
+          })
+        : t("instanceDetail.integrity.row.java_missing", {
+            major: rep.requiredJavaMajor,
+          }),
       state: rep.javaReady ? "ok" : "warn",
-      badgeLabel: rep.javaReady ? "就绪" : "未配置",
+      badgeLabel: rep.javaReady
+        ? t("instanceDetail.integrity.row.badge_ready")
+        : t("instanceDetail.integrity.row.badge_unconfigured"),
       badgeTone: rep.javaReady ? "primary" : "warning",
     });
   }

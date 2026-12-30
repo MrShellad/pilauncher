@@ -12,6 +12,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { resolveLocalizedText, t, type LocalizedTextLike } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -24,13 +25,13 @@ export const NETWORK_STORAGE_SCOPE_ID = "onboarding.network_storage";
 function mirrorModeLabel(mode: string): string {
   switch (mode) {
     case "auto_fallback":
-      return "自动回退（BMCLAPI 优先）";
+      return t("onboarding.network_storage.mirror_auto_fallback_full");
     case "bmclapi":
-      return "BMCLAPI 镜像";
+      return t("onboarding.network_storage.mirror_bmclapi_full");
     case "custom":
-      return "自定义镜像";
+      return t("onboarding.network_storage.mirror_custom_full");
     default:
-      return "官方源";
+      return t("onboarding.network_storage.mirror_official");
   }
 }
 
@@ -99,15 +100,15 @@ export function NetworkStorageStep(props: {
       compact={compact}
       leftWidthCompact="35%"
       leftWidthRegular="38%"
-      leftScrollLabel="网络与存储概览列表"
+      leftScrollLabel={t("onboarding.network_storage.left_scroll_a11y")}
       rightScrollable={true}
-      rightScrollLabel="网络与目录配置项"
+      rightScrollLabel={t("onboarding.network_storage.right_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="download" size={18} color="#FFA94D" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              网络与存储概览
+              {t("onboarding.network_storage.overview_title")}
             </Text>
           </View>
           <Tag
@@ -129,11 +130,13 @@ export function NetworkStorageStep(props: {
             }}
           >
             <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-              节点连通性检测
+              {t("onboarding.network_storage.probe_section_title")}
             </Text>
             {store.probeError() ? (
               <Text style={{ ...TYPO.caption, color: "#FF8B8B" }}>
-                测速失败：{store.probeError()}
+                {t("onboarding.network_storage.probe_failed", {
+                  error: store.probeError() ?? "",
+                })}
               </Text>
             ) : store.probeReport() ? (
               <View style={{ flexDirection: "column", gap: rem(0.5) }}>
@@ -143,17 +146,32 @@ export function NetworkStorageStep(props: {
                       class="truncate"
                       style={{ ...TYPO.caption, color: pal().textSecondary, flex: 1 }}
                     >
-                      {entry.label}
+                      {resolveLocalizedText(
+                        (entry as typeof entry & { labelI18n?: LocalizedTextLike | null })
+                          .labelI18n,
+                        entry.label,
+                      )}
                     </Text>
                     <Tag
                       tone={entry.reachable ? "primary" : "danger"}
-                      label={entry.reachable ? `${entry.latencyMs} ms` : "不可达"}
+                      label={
+                        entry.reachable
+                          ? `${entry.latencyMs} ms`
+                          : t("onboarding.network_storage.unreachable")
+                      }
                     />
                   </View>
                 ))}
                 {store.probeReport()?.recommendationReason ? (
                   <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                    {store.probeReport()?.recommendationReason}
+                    {resolveLocalizedText(
+                      (
+                        store.probeReport() as NonNullable<
+                          ReturnType<typeof store.probeReport>
+                        > & { recommendationReasonI18n?: LocalizedTextLike | null }
+                      )?.recommendationReasonI18n,
+                      store.probeReport()?.recommendationReason,
+                    )}
                   </Text>
                 ) : null}
                 {store.probeReport()?.recommendedMirror &&
@@ -168,13 +186,15 @@ export function NetworkStorageStep(props: {
                       if (rec) store.setMirrorMode(rec);
                     }}
                   >
-                    一键切换推荐源（{mirrorModeLabel(store.probeReport()?.recommendedMirror ?? "")}）
+                    {t("onboarding.network_storage.apply_recommended", {
+                      mirror: mirrorModeLabel(store.probeReport()?.recommendedMirror ?? ""),
+                    })}
                   </Button>
                 ) : null}
               </View>
             ) : (
               <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                点击右侧「测试下载源连通性」可实测 Mojang、BMCLAPI 与 Modrinth 节点延迟，或直接使用当前推荐策略。
+                {t("onboarding.network_storage.probe_idle_hint")}
               </Text>
             )}
           </View>
@@ -190,7 +210,7 @@ export function NetworkStorageStep(props: {
             }}
           >
             <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-              当前数据目录
+              {t("onboarding.network_storage.current_root_title")}
             </Text>
             <View
               style={{
@@ -204,11 +224,11 @@ export function NetworkStorageStep(props: {
             >
               <Text style={{ ...TYPO.value, color: pal().textPrimary }}>
                 {(store.storageSummary().configuredRoot ?? store.storageSummary().activeRoot) ||
-                  "默认启动器数据目录"}
+                  t("onboarding.network_storage.default_root_fallback")}
               </Text>
             </View>
             <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-              用于存放游戏共享资源池（assets / libraries）、托管 Java 与隔离实例目录。
+              {t("onboarding.network_storage.current_root_desc")}
             </Text>
           </View>
         </>
@@ -219,14 +239,14 @@ export function NetworkStorageStep(props: {
           <View style={{ flexDirection: "column", gap: rem(0.6) }}>
             <View class="flex-row items-center justify-between gap-2">
               <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                下载源与镜像策略
+                {t("onboarding.network_storage.mirror_policy_title")}
               </Text>
               <Tag
                 tone="primary"
                 label={
                   store.effectiveLocale().toLowerCase().startsWith("zh")
-                    ? "推荐自动回退"
-                    : "推荐官方源"
+                    ? t("onboarding.network_storage.recommend_auto_fallback")
+                    : t("onboarding.network_storage.recommend_official")
                 }
               />
             </View>
@@ -236,14 +256,20 @@ export function NetworkStorageStep(props: {
               size={compact() ? "sm" : "md"}
               value={() => store.settings().mirrorMode || "official"}
               options={() => [
-                { value: "auto_fallback", label: "自动回退" },
-                { value: "official", label: "官方源" },
+                {
+                  value: "auto_fallback",
+                  label: t("onboarding.network_storage.mirror_auto_fallback"),
+                },
+                {
+                  value: "official",
+                  label: t("onboarding.network_storage.mirror_official"),
+                },
                 { value: "bmclapi", label: "BMCLAPI" },
               ]}
               onChange={store.setMirrorMode}
             />
             <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-              自动回退会优先使用国内高速镜像，遇到异常或哈希不一致时自动回退至 Mojang 官方源并执行全量校验。
+              {t("onboarding.network_storage.mirror_policy_desc")}
             </Text>
             <Button
               {...probeFocus}
@@ -253,12 +279,15 @@ export function NetworkStorageStep(props: {
               isLoading={store.probeLoading()}
               onPress={() => void store.runConnectivityProbe()}
             >
-              测试下载源连通性（DNS · 源 · CDN）
+              {t("onboarding.network_storage.probe_cta")}
             </Button>
           </View>
 
           {/* Collapsible Proxy Section */}
-          <Accordion title="需要配置 HTTP / SOCKS5 代理？（可选）" defaultExpanded={false}>
+          <Accordion
+            title={t("onboarding.network_storage.proxy_accordion_title")}
+            defaultExpanded={false}
+          >
             <View style={{ flexDirection: "column", gap: rem(1.0), width: "100%", paddingTop: rem(0.6) }}>
               <FocusableSegmentedControl
                 scopeId={NETWORK_STORAGE_SCOPE_ID}
@@ -266,8 +295,8 @@ export function NetworkStorageStep(props: {
                 size={compact() ? "sm" : "md"}
                 value={() => store.settings().proxyMode || "system"}
                 options={() => [
-                  { value: "system", label: "跟随系统" },
-                  { value: "direct", label: "直连" },
+                  { value: "system", label: t("common.system") },
+                  { value: "direct", label: t("onboarding.network_storage.proxy_direct") },
                   { value: "http", label: "HTTP" },
                   { value: "socks5", label: "SOCKS5" },
                 ]}
@@ -279,7 +308,7 @@ export function NetworkStorageStep(props: {
                   <View style={{ flex: 2 }}>
                     <TextField
                       {...proxyHostFocus}
-                      label="代理主机"
+                      label={t("onboarding.network_storage.proxy_host_label")}
                       value={store.proxyHostDraft()}
                       placeholder="127.0.0.1"
                       onChange={({ value }) => store.proxyHostDraft.set(value)}
@@ -289,7 +318,7 @@ export function NetworkStorageStep(props: {
                   <View style={{ flex: 1 }}>
                     <TextField
                       {...proxyPortFocus}
-                      label="端口"
+                      label={t("onboarding.network_storage.proxy_port_label")}
                       value={store.proxyPortDraft()}
                       placeholder="7890"
                       onChange={({ value }) => store.proxyPortDraft.set(value)}
@@ -305,10 +334,10 @@ export function NetworkStorageStep(props: {
           {!store.isAndroid ? (
             <View style={{ flexDirection: "column", gap: rem(0.7) }}>
               <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                启动器数据存储位置
+                {t("onboarding.network_storage.storage_section_title")}
               </Text>
               <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                在首次下载游戏前确认数据盘符可避免后续迁移大体积资源池；如无特殊需求保持默认即可。
+                {t("onboarding.network_storage.storage_section_desc")}
               </Text>
               <View class="flex-row items-center gap-3 w-full">
                 <View style={{ flex: 1 }}>
@@ -320,7 +349,7 @@ export function NetworkStorageStep(props: {
                     isLoading={store.changingDataRoot()}
                     onPress={() => void store.pickDataRoot()}
                   >
-                    更改数据目录
+                    {t("onboarding.network_storage.change_root_cta")}
                   </Button>
                 </View>
                 {store.storageSummary().configuredRoot ||
@@ -334,7 +363,7 @@ export function NetworkStorageStep(props: {
                       isDisabled={store.changingDataRoot()}
                       onPress={() => void store.resetDataRoot()}
                     >
-                      恢复默认目录
+                      {t("onboarding.network_storage.reset_root_cta")}
                     </Button>
                   </View>
                 ) : null}
@@ -345,12 +374,12 @@ export function NetworkStorageStep(props: {
                   tone={store.storageSummary().restartRequired ? "warning" : "info"}
                   title={
                     store.storageSummary().restartRequired
-                      ? "新数据目录将在重启后生效"
-                      : "存储目录已更新"
+                      ? t("onboarding.network_storage.root_restart_title")
+                      : t("onboarding.network_storage.root_updated_title")
                   }
                   description={
                     store.dataRootNotice() ??
-                    "您已指定新的数据目录，重启启动器后所有下载与实例都将写入新路径。"
+                    t("onboarding.network_storage.root_restart_default_desc")
                   }
                 />
               ) : null}
@@ -367,7 +396,7 @@ export function NetworkStorageStep(props: {
             minWidth={compact() ? undefined : 130}
             onPress={store.goBack}
           >
-            上一步
+            {t("onboarding.back_prev")}
           </Button>
 
           <Button
@@ -377,7 +406,7 @@ export function NetworkStorageStep(props: {
             minWidth={compact() ? undefined : 200}
             onPress={store.goNext}
           >
-            下一步：微软账号
+            {t("onboarding.network_storage.next_cta")}
           </Button>
         </>
       }

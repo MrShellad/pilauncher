@@ -31,20 +31,7 @@ impl PathLockTable {
     }
 }
 
-fn normalize_lock_key(path: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        PathBuf::from(
-            path.to_string_lossy()
-                .replace('/', "\\")
-                .to_ascii_lowercase(),
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        path.to_path_buf()
-    }
-}
+use crate::platform::normalize_lock_key;
 
 #[cfg(test)]
 mod tests {

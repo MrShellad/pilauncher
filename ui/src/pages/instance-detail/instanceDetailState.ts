@@ -1,12 +1,13 @@
 import { cleanup, effect, signal } from "nsh";
 import {
-  LauncherInstances,
+  instancesBridge,
   type HostMemoryBudgetDto,
   type InstanceReadinessDto,
   type PlaySessionDto,
-  type UpdateInstanceInputDto,
-} from "ore/launcher";
+  type UpdateJavaInstanceConfigDto,
+} from "../../bridge";
 import { formatLoaderLabel } from "../../data/gameVersions";
+import { t } from "../../i18n";
 import { readHostMemoryBudget } from "../../utils/memoryBudget";
 import { resolveInstanceCover } from "../../utils/versionCover";
 import type { MarketContentKind } from "../downloads/marketplaceData";
@@ -92,33 +93,35 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
   const nameError = signal<string | null>(null);
   const confirmDelete = signal(false);
 
+  const initialJava = initial.javaConfig;
   const hostMemory = signal<HostMemoryBudgetDto>(readHostMemoryBudget());
-  const useGlobalMemory = signal(initial.memoryMaxMb == null);
-  const customMemoryMb = signal(initial.memoryMaxMb ?? initialSettings.defaultMemoryMaxMb);
+  const useGlobalMemory = signal(initialJava?.memoryMaxMb == null);
+  const customMemoryMb = signal(initialJava?.memoryMaxMb ?? initialSettings.defaultMemoryMaxMb);
 
+  const initialExtraJvmArgs = initialJava?.extraJvmArgs ?? "";
   const initialJavaFollowsGlobal =
-    initial.javaOverridePath == null &&
-    initial.extraJvmArgs.trim().length === 0 &&
-    initial.wrapperCommand == null;
+    initialJava?.javaOverridePath == null &&
+    initialExtraJvmArgs.trim().length === 0 &&
+    initialJava?.wrapperCommand == null;
   const useGlobalJavaEnv = signal(initialJavaFollowsGlobal);
-  const javaPath = signal(initial.javaOverridePath ?? initialSettings.defaultJavaPath ?? "");
+  const javaPath = signal(initialJava?.javaOverridePath ?? initialSettings.defaultJavaPath ?? "");
   const extraJvmArgs = signal(
-    initial.extraJvmArgs.trim().length > 0
-      ? initial.extraJvmArgs
+    initialExtraJvmArgs.trim().length > 0
+      ? initialExtraJvmArgs
       : initialSettings.defaultJvmArgs,
   );
   const wrapperCommand = signal(
-    initial.wrapperCommand ?? initialSettings.defaultWrapperCommand ?? "",
+    initialJava?.wrapperCommand ?? initialSettings.defaultWrapperCommand ?? "",
   );
 
   const initialWindowFollowsGlobal =
-    initial.fullscreen == null &&
-    initial.windowWidth == null &&
-    initial.windowHeight == null;
-  const initialW = initial.windowWidth ?? initialSettings.defaultWindowWidth ?? 0;
-  const initialH = initial.windowHeight ?? initialSettings.defaultWindowHeight ?? 0;
+    initialJava?.fullscreen == null &&
+    initialJava?.windowWidth == null &&
+    initialJava?.windowHeight == null;
+  const initialW = initialJava?.windowWidth ?? initialSettings.defaultWindowWidth ?? 0;
+  const initialH = initialJava?.windowHeight ?? initialSettings.defaultWindowHeight ?? 0;
   const useGlobalWindow = signal(initialWindowFollowsGlobal);
-  const fullscreen = signal(initial.fullscreen ?? initialSettings.defaultFullscreen);
+  const fullscreen = signal(initialJava?.fullscreen ?? initialSettings.defaultFullscreen);
   const windowWidth = signal(initialW);
   const windowHeight = signal(initialH);
   const resolutionPreset = signal<ResolutionPresetId>(
@@ -284,7 +287,7 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
 
   const safeFetchPlaySessions = (id: string): PlaySessionDto[] => {
     try {
-      return LauncherInstances.playSessions(id, 365);
+      return instancesBridge.playSessions(id, 365);
     } catch {
       return [];
     }
@@ -299,11 +302,13 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
     const selected = props.isSelectedForHome();
     props.onHeaderChange({
       title,
-      backLabel: "返回实例列表",
+      backLabel: t("instances.list.back_to_list"),
       onBack: props.onBack,
       steps: null,
       action: {
-        label: selected ? "返回首页启动" : "设为首页实例",
+        label: selected
+          ? t("instances.list.header_launch_from_home")
+          : t("instances.list.header_pin_home"),
         accent: true,
         onPress: () => props.onSelectForHome(inst.id),
       },
@@ -313,10 +318,22 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
   const syncAddContentHeader = (kind: MarketContentKind) => {
     const inst = props.instance();
     const labelMap: Record<MarketContentKind, { title: string; back: string }> = {
-      mod: { title: `添加模组 · ${inst.name}`, back: "返回模组管理" },
-      resourcepack: { title: `添加资源包 · ${inst.name}`, back: "返回资源包" },
-      shader: { title: `添加光影包 · ${inst.name}`, back: "返回光影管理" },
-      modpack: { title: `添加整合包 · ${inst.name}`, back: "返回实例详情" },
+      mod: {
+        title: t("instanceDetail.add_content.mod_title", { name: inst.name }),
+        back: t("instanceDetail.add_content.mod_back"),
+      },
+      resourcepack: {
+        title: t("instanceDetail.add_content.resourcepack_title", { name: inst.name }),
+        back: t("instanceDetail.add_content.resourcepack_back"),
+      },
+      shader: {
+        title: t("instanceDetail.add_content.shader_title", { name: inst.name }),
+        back: t("instanceDetail.add_content.shader_back"),
+      },
+      modpack: {
+        title: t("instanceDetail.add_content.modpack_title", { name: inst.name }),
+        back: t("instanceDetail.add_content.modpack_back"),
+      },
     };
     const meta = labelMap[kind];
     props.onHeaderChange({
@@ -368,9 +385,9 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
     }
   };
 
-  const commitEnvPatch = (patch: Omit<UpdateInstanceInputDto, "id">) => {
+  const commitEnvPatch = (patch: UpdateJavaInstanceConfigDto) => {
     try {
-      props.onUpdate({ id: props.instance().id, ...patch });
+      props.onUpdate({ id: props.instance().id, javaConfig: patch });
       envError.set(null);
     } catch (err) {
       envError.set(err instanceof Error ? err.message : String(err));
@@ -426,7 +443,7 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       h < 240 ||
       h > 4320
     ) {
-      windowDimError.set("请输入有效像素尺寸（宽度 320–7680，高度 240–4320）。");
+      windowDimError.set(t("instanceDetail.state.invalid_resolution"));
       return;
     }
     windowDimError.set(null);
@@ -439,7 +456,7 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
     draftName.set(value);
     const trimmed = value.trim();
     if (trimmed.length === 0) {
-      nameError.set("实例名称不能为空。");
+      nameError.set(t("createInstance.validation.name_empty"));
       return;
     }
     try {
@@ -503,7 +520,7 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       }
     }, 65);
 
-    void LauncherInstances.verify(inst.id)
+    void instancesBridge.verify(inst.id)
       .then((rep) => {
         if (seq !== integritySeq) return;
         resolvedReport = rep;
@@ -522,19 +539,25 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
     props.onDeploy(inst.id);
     showLaunchToast(
       "info",
-      inst.status === "draft" ? `开始部署并修复：${inst.name}` : `开始修复实例：${inst.name}`,
-      `正在后台补全 Minecraft ${inst.gameVersion} 缺失的核心、依赖库与共享资源。`,
+      inst.status === "draft"
+        ? t("instanceDetail.state.repair_deploy_title", { name: inst.name })
+        : t("instanceDetail.state.repair_title", { name: inst.name }),
+      t("instanceDetail.state.repair_desc", { version: inst.gameVersion }),
     );
   };
 
   const handleOpenInstanceDir = () => {
     const inst = props.instance();
-    void LauncherInstances.openDir(inst.id)
+    void instancesBridge.openDir(inst.id)
       .then((openedPath) => {
-        deployFeedback.set(`已打开实例目录：${openedPath}`);
+        deployFeedback.set(
+          t("instanceDetail.state.dir_opened", { path: openedPath }),
+        );
       })
       .catch((err) => {
-        deployFeedback.set(`打开目录失败：${String(err)}`);
+        deployFeedback.set(
+          t("instanceDetail.state.dir_open_failed", { error: String(err) }),
+        );
       });
   };
 
@@ -548,8 +571,8 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       props.onStop(inst.id);
       showLaunchToast(
         "warning",
-        `正在停止游戏：${inst.name}`,
-        "已向运行中的 Minecraft 进程发送终止信号。",
+        t("home.toast.stopping_title", { name: inst.name }),
+        t("home.toast.stopping_desc"),
       );
       return;
     }
@@ -557,8 +580,11 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       props.onDeploy(inst.id);
       showLaunchToast(
         "info",
-        `开始部署：${inst.name}`,
-        `正在后台下载并部署 Minecraft ${inst.gameVersion}（${formatLoaderLabel(inst.loaderKind, inst.loaderVersion)}）核心、依赖库与共享资源池。`,
+        t("home.toast.deploying_title", { name: inst.name }),
+        t("instanceDetail.state.deploy_desc", {
+          version: inst.gameVersion,
+          loader: formatLoaderLabel(inst.loaderKind, inst.loaderVersion),
+        }),
       );
       return;
     }
@@ -566,8 +592,8 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       props.onRequireLogin();
       showLaunchToast(
         "info",
-        "请先登录微软正版账号",
-        "启动游戏前需要先登录已拥有 Minecraft: Java Edition 的微软账号。",
+        t("home.toast.login_required_title"),
+        t("home.toast.login_required_desc"),
       );
       return;
     }
@@ -576,11 +602,16 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
     void props
       .onLaunch(inst.id)
       .then((res) => {
-        const pidLabel = res.pid != null ? ` · PID ${res.pid}` : "";
+        const pidLabel =
+          res.pid != null ? t("home.toast.launched_desc_pid", { pid: res.pid }) : "";
         showLaunchToast(
           "success",
-          `已启动游戏：${inst.name}`,
-          `账号 ${res.username} · Java ${res.javaVersion}${pidLabel}`,
+          t("home.toast.launched_title", { name: inst.name }),
+          t("home.toast.launched_desc", {
+            username: res.username,
+            java: res.javaVersion,
+            pid: pidLabel,
+          }),
         );
         refreshPlaySessions();
         activeSection.set("logs");
@@ -588,7 +619,7 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       .catch((err) => {
         showLaunchToast(
           "danger",
-          `启动失败：${inst.name}`,
+          t("home.toast.launch_failed_title", { name: inst.name }),
           err instanceof Error ? err.message : String(err),
         );
       })

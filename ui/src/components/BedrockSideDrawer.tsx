@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Drawer, ScrollArea } from "nsh-oreui";
 import { useFocusScope } from "../focus";
+import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
 import { resolveChromeInsets } from "../layout/windowChrome";
 import { SettingsDivider } from "./BedrockSettingsSheet";
@@ -50,8 +51,8 @@ export function BedrockSideDrawer(props: BedrockSideDrawerProps) {
       },
       onBack: props.onClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭抽屉" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("legend.close_drawer") },
       ],
     },
     () => props.open,

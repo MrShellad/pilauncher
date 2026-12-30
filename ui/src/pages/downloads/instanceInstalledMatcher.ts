@@ -1,9 +1,9 @@
 import {
-  LauncherMods,
-  LauncherPacks,
+  modsBridge,
+  packsBridge,
   type InstanceDto,
   type MarketProjectSummaryDto,
-} from "ore/launcher";
+} from "../../bridge";
 import type { MarketContentKind } from "./marketplaceData";
 import type { MarketLoaderOption } from "./marketplaceState";
 
@@ -37,26 +37,26 @@ export function loaderOptionForInstance(
   kind: MarketContentKind,
 ): MarketLoaderOption {
   if (kind !== "mod" && kind !== "modpack") {
-    return "全部加载器";
+    return "all";
   }
   switch (inst.loaderKind.trim().toLowerCase()) {
     case "fabric":
-      return "Fabric";
+      return "fabric";
     case "neoforge":
-      return "NeoForge";
+      return "neoforge";
     case "forge":
-      return "Forge";
+      return "forge";
     case "quilt":
-      return "Quilt";
+      return "quilt";
     default:
-      return "全部加载器";
+      return "all";
   }
 }
 
 /**
  * Loads all already-installed mods / resourcepacks / shaderpacks in `inst` by combining:
  * 1. SQLite marketplace records (`projectId`, `projectSlug`, `projectTitle`);
- * 2. Local directory scans (`LauncherMods.list` or `LauncherPacks.list`) so manually
+ * 2. Local directory scans (`modsBridge.list` or `packsBridge.list`) so manually
  *    dropped `.jar`/`.zip` files are accurately marked as installed too.
  */
 export async function loadInstalledIndexForInstance(
@@ -66,11 +66,11 @@ export async function loadInstalledIndexForInstance(
   const index = emptyInstalledIndex();
 
   const [graphRes, localItemsRes] = await Promise.allSettled([
-    LauncherMods.dependencyGraph(inst.id),
+    modsBridge.dependencyGraph(inst.id),
     kind === "mod"
-      ? LauncherMods.list(inst.id)
+      ? modsBridge.list(inst.id)
       : kind === "resourcepack" || kind === "shader"
-        ? LauncherPacks.list(inst.id, kind)
+        ? packsBridge.list(inst.id, kind)
         : Promise.resolve([]),
   ]);
 

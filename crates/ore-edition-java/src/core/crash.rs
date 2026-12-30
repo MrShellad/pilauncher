@@ -1,11 +1,16 @@
 //! Pure crash-exit analyzer turning trailing Minecraft stdout/stderr lines into
-//! concise, actionable troubleshooting hints.
+//! concise, structured, actionable troubleshooting hints.
 
-/// Analyzes a game process exit code and its trailing log lines.
+use ore_domain::LocalizedText;
+
+/// Analyzes a game process exit code and its trailing log lines into a structured
+/// [`LocalizedText`] carrying a canonical diagnostic rule key, parameters, and English fallback.
 ///
-/// Returns `None` on a clean exit (`exit_code == Some(0)`), or a concise sanitized
-/// Chinese diagnostic summary with likely root cause hints on abnormal exit.
-pub fn analyze_exit(exit_code: Option<i32>, tail_lines: &[String]) -> Option<String> {
+/// Returns `None` on a clean exit (`exit_code == Some(0)`).
+pub fn analyze_exit_localized(
+    exit_code: Option<i32>,
+    tail_lines: &[String],
+) -> Option<LocalizedText> {
     if exit_code == Some(0) {
         return None;
     }
@@ -13,28 +18,51 @@ pub fn analyze_exit(exit_code: Option<i32>, tail_lines: &[String]) -> Option<Str
     let combined = tail_lines.join("\n");
     let lower = combined.to_ascii_lowercase();
 
-    let hint = if lower.contains("outofmemoryerror") || lower.contains("java heap space") {
-        "JVM 堆内存不足（OutOfMemoryError），建议在「实例详情 → 环境」或「设置 → 默认游戏配置」中调高最大内存（-Xmx）。"
+    let (rule_key, hint_en) = if lower.contains("outofmemoryerror")
+        || lower.contains("java heap space")
+    {
+        (
+            "oom",
+            "JVM heap out of memory (OutOfMemoryError). Increase maximum memory (-Xmx) in Instance Detail -> Environment or Settings -> Game Defaults.",
+        )
     } else if lower.contains("unsupportedclassversionerror")
         || lower.contains("has been compiled by a more recent version of the java runtime")
     {
-        "Java 版本过低或不匹配（UnsupportedClassVersionError），请在「设置 → Java 运行时」安装或绑定对应主版本的 Java。"
+        (
+            "java_version",
+            "Java version is too old or mismatched (UnsupportedClassVersionError). Install or bind the matching Java major version in Settings -> Java Runtime.",
+        )
     } else if lower.contains("glfw error")
         || lower.contains("pixel format not accelerated")
         || lower.contains("wgl:")
         || lower.contains("opengl")
     {
-        "图形驱动 / OpenGL 上下文初始化失败（GLFW Error），请更新显卡驱动或检查窗口/显示设置。"
+        (
+            "graphics_driver",
+            "Graphics driver / OpenGL context initialization failed (GLFW Error). Update your GPU drivers or check display settings.",
+        )
     } else if lower.contains("unsatisfiedlinkerror") {
-        "缺少或无法加载原生动态库（UnsatisfiedLinkError），请点击「校验并修复原版」重新解压 Natives。"
+        (
+            "missing_natives",
+            "Missing or unloadable native library (UnsatisfiedLinkError). Run Verify & Repair to re-extract natives.",
+        )
     } else if lower.contains("could not find or load main class")
         || lower.contains("classnotfoundexception")
     {
-        "核心 JAR 或依赖库缺失（ClassNotFound），请点击「校验并修复原版」补全文件。"
+        (
+            "missing_classes",
+            "Core JAR or library dependency missing (ClassNotFound). Run Verify & Repair to restore missing files.",
+        )
     } else if lower.contains("exception_access_violation") || lower.contains("sigsegv") {
-        "JVM 底层发生本机崩溃（Access Violation / SIGSEGV），常见于显卡驱动不兼容或额外 JVM 参数异常。"
+        (
+            "native_jvm_crash",
+            "Native JVM crash (Access Violation / SIGSEGV), commonly caused by incompatible GPU drivers or invalid extra JVM arguments.",
+        )
     } else {
-        "游戏进程异常退出，请查看「运行日志」排查最后输出的错误堆栈。"
+        (
+            "generic_exit",
+            "Game process exited abnormally. Check Live Logs for the trailing error stack trace.",
+        )
     };
 
     let last_error_line = tail_lines
@@ -48,20 +76,35 @@ pub fn analyze_exit(exit_code: Option<i32>, tail_lines: &[String]) -> Option<Str
                 || l.contains("caused by")
         })
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(180).collect::<String>());
 
     let code_text = match exit_code {
-        Some(code) => format!("退出码 {code}"),
-        None => "进程被系统终止".to_owned(),
+        Some(code) => format!("Exit code {code}"),
+        None => "Process terminated by OS".to_owned(),
     };
 
-    match last_error_line {
-        Some(line) => {
-            let truncated: String = line.chars().take(180).collect();
-            Some(format!("{code_text}：{hint}（最后报错：{truncated}）"))
-        }
-        None => Some(format!("{code_text}：{hint}")),
+    let fallback = match &last_error_line {
+        Some(err) => format!("{code_text}: {hint_en} (Last error: {err})"),
+        None => format!("{code_text}: {hint_en}"),
+    };
+
+    let mut loc = LocalizedText::new(format!("crash.hints.{rule_key}"), fallback);
+    if let Some(code) = exit_code {
+        loc = loc.with_param("code", code);
     }
+    if let Some(err) = last_error_line {
+        loc = loc.with_param("error", err);
+    }
+    Some(loc)
+}
+
+/// Analyzes a game process exit code and its trailing log lines.
+///
+/// Returns `None` on a clean exit (`exit_code == Some(0)`), or a concise sanitized
+/// English diagnostic summary with likely root cause hints on abnormal exit.
+pub fn analyze_exit(exit_code: Option<i32>, tail_lines: &[String]) -> Option<String> {
+    analyze_exit_localized(exit_code, tail_lines).map(|loc| loc.fallback)
 }
 
 #[cfg(test)]

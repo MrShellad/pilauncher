@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ore_domain::{
-    OreError, OreResult, ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot, TaskRunState,
-    TaskStage, TaskStepSnapshot, TaskStepState,
+    LocalizedText, OreError, OreResult, ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot,
+    TaskRunState, TaskStage, TaskStepSnapshot, TaskStepState,
 };
 use ore_event::{EventBus, OreEvent};
 use ore_ports::{
@@ -37,8 +37,10 @@ use steps::{
 pub struct TaskStepSpec {
     /// Stable identifier within the parent task (e.g., `"resolve"`, `"download"`, `"extract"`).
     pub id: String,
-    /// Concise user-facing step label (e.g., `"解析源"`, `"下载"`, `"校验与解压"`, `"探测注册"`).
+    /// Concise user-facing step label (English fallback when `label_i18n` is set).
     pub label: String,
+    /// Optional structured localization payload for [`Self::label`].
+    pub label_i18n: Option<LocalizedText>,
     /// Coarse phase driving UI telemetry rendering for this step.
     pub phase: TaskPhase,
 }
@@ -49,6 +51,23 @@ impl TaskStepSpec {
         Self {
             id: id.into(),
             label: label.into(),
+            label_i18n: None,
+            phase,
+        }
+    }
+
+    /// Creates a localized [`TaskStepSpec`] backed by `ui/locales/*.json` with an English fallback.
+    pub fn localized(
+        id: impl Into<String>,
+        i18n_key: impl Into<String>,
+        fallback: impl Into<String>,
+        phase: TaskPhase,
+    ) -> Self {
+        let fallback_str = fallback.into();
+        Self {
+            id: id.into(),
+            label_i18n: Some(LocalizedText::new(i18n_key, fallback_str.clone())),
+            label: fallback_str,
             phase,
         }
     }
@@ -63,6 +82,8 @@ pub struct TaskSpec {
     pub instance_id: Option<Uuid>,
     /// Human-readable task title shown in the Task Manager drawer.
     pub title: String,
+    /// Optional structured localization payload for [`Self::title`].
+    pub title_i18n: Option<LocalizedText>,
     /// Semantic business category of this task.
     pub task_kind: TaskKind,
     /// Primary resource category associated with this task.
@@ -88,6 +109,28 @@ impl TaskSpec {
             task_id: None,
             instance_id: None,
             title: title.into(),
+            title_i18n: None,
+            task_kind,
+            resource_kind,
+            initial_stage,
+            steps,
+            cancellable: true,
+        }
+    }
+
+    /// Creates a new [`TaskSpec`] carrying a structured [`LocalizedText`] title.
+    pub fn new_localized(
+        title_i18n: LocalizedText,
+        task_kind: TaskKind,
+        resource_kind: ResourceKind,
+        initial_stage: TaskStage,
+        steps: Vec<TaskStepSpec>,
+    ) -> Self {
+        Self {
+            task_id: None,
+            instance_id: None,
+            title: title_i18n.fallback.clone(),
+            title_i18n: Some(title_i18n),
             task_kind,
             resource_kind,
             initial_stage,
@@ -173,6 +216,7 @@ impl TaskService {
             .map(|(idx, step)| TaskStepSnapshot {
                 id: step.id,
                 label: step.label,
+                label_i18n: step.label_i18n,
                 phase: step.phase,
                 state: if idx == 0 {
                     TaskStepState::Running
@@ -182,6 +226,7 @@ impl TaskService {
                 completed_units: 0,
                 total_units: 0,
                 detail: None,
+                detail_i18n: None,
             })
             .collect();
 
@@ -194,6 +239,7 @@ impl TaskService {
             task_id,
             instance_id: spec.instance_id,
             title: spec.title.clone(),
+            title_i18n: spec.title_i18n,
             task_kind: spec.task_kind,
             resource_kind: spec.resource_kind,
             phase: initial_phase,
@@ -201,6 +247,7 @@ impl TaskService {
             current_step_index: 0,
             steps,
             status_message: None,
+            status_i18n: None,
             completed_items: 0,
             total_items: 0,
             failed_items: 0,
@@ -258,17 +305,21 @@ impl TaskService {
             .unwrap_or(plan.options.stage);
         let task_kind = infer_task_kind(plan.options.resource_kind);
         let steps = build_download_plan_steps(plan);
+        let waiting_loc =
+            LocalizedText::new("tasks.msg.waiting_slot", "Waiting for worker slot...");
         let snapshot = TaskProgressSnapshot {
             task_id: plan.options.task_id,
             instance_id: plan.options.instance_id,
             title: plan.options.title.clone(),
+            title_i18n: plan.options.title_i18n.clone(),
             task_kind,
             resource_kind: plan.options.resource_kind,
             phase: TaskPhase::Queued,
             stage: TaskStage::Queued,
             current_step_index: 0,
             steps,
-            status_message: Some("等待分配执行槽位...".to_owned()),
+            status_message: Some(waiting_loc.fallback.clone()),
+            status_i18n: Some(waiting_loc),
             completed_items: 0,
             total_items: plan.total_jobs(),
             failed_items: 0,
@@ -329,13 +380,22 @@ impl TaskService {
                         entry.snapshot.phase = TaskPhase::Completed;
                         mark_all_steps_completed(&mut entry.snapshot.steps);
                     } else {
-                        let msg = format!("{} 项文件下载失败", report.failed_jobs.len());
+                        let failed_count = report.failed_jobs.len();
+                        let msg_loc = LocalizedText::new(
+                            "tasks.msg.download_failed_count",
+                            format!("{failed_count} file(s) failed to download"),
+                        )
+                        .with_param("count", failed_count);
+                        let msg = msg_loc.fallback.clone();
                         entry.snapshot.state = TaskRunState::Failed(msg.clone());
                         entry.snapshot.phase = TaskPhase::Failed;
+                        entry.snapshot.status_message = Some(msg.clone());
+                        entry.snapshot.status_i18n = Some(msg_loc.clone());
                         mark_current_step_failed(
                             &mut entry.snapshot.steps,
                             entry.snapshot.current_step_index as usize,
                             msg,
+                            Some(msg_loc),
                         );
                     }
                     entry.snapshot.cancellable = false;
@@ -369,6 +429,7 @@ impl TaskService {
                         &mut entry.snapshot.steps,
                         entry.snapshot.current_step_index as usize,
                         msg,
+                        None,
                     );
                     self.events
                         .publish(OreEvent::TaskProgress(Box::new(entry.snapshot.clone())));
@@ -394,10 +455,16 @@ impl TaskService {
             .iter()
             .map(|item| item.job.clone())
             .collect();
+        let retry_title_loc = LocalizedText::new(
+            "tasks.title.retry_failed",
+            format!("{} (Retry Failed)", entry.original_title),
+        )
+        .with_param("title", entry.original_title.clone());
         let options = DownloadOptions {
             task_id: Uuid::new_v4(),
             instance_id: entry.instance_id,
-            title: format!("{}（重试失败项）", entry.original_title),
+            title: retry_title_loc.fallback.clone(),
+            title_i18n: Some(retry_title_loc),
             resource_kind: entry.resource_kind,
             stage: entry.retry_stage,
             ..DownloadOptions::default()

@@ -1,10 +1,11 @@
 import { signal } from "nsh";
 import {
-  LauncherMods,
+  modsBridge,
   type InstalledModDto,
   type InstanceDto,
   type ModDependencyDto,
-} from "ore/launcher";
+} from "../../../bridge";
+import { t } from "../../../i18n";
 
 export type ModFilterTab = "all" | "enabled" | "disabled" | "updates" | "issues";
 
@@ -36,7 +37,7 @@ export function metadataKindLabel(kind: string): string {
     case "quilt":
       return "Quilt";
     default:
-      return "本地 JAR";
+      return t("instanceDetail.mods.metadata_local_jar");
   }
 }
 
@@ -45,15 +46,6 @@ function normalizeMatchKey(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, "");
-}
-
-function computeToggledFileName(fileName: string, nextEnabled: boolean): string {
-  const base = fileName.endsWith(".jar.disabled")
-    ? fileName.slice(0, -".jar.disabled".length)
-    : fileName.endsWith(".jar")
-      ? fileName.slice(0, -".jar".length)
-      : fileName;
-  return nextEnabled ? `${base}.jar` : `${base}.jar.disabled`;
 }
 
 function sortModEntries(list: readonly InstalledModDto[]): InstalledModDto[] {
@@ -108,7 +100,7 @@ export function computeMissingDeps(
  * Isolated reactive store for the `模组管理` tab of `InstanceDetailPage`.
  *
  * Modrinth-inspired state flow:
- * - Cached backend stat scanning (`LauncherMods.list`) eliminates repeat JAR hashing;
+ * - Cached backend stat scanning (`modsBridge.list`) eliminates repeat JAR hashing;
  * - Optimistic in-place toggling (`toggleMod`) & in-place deletion/import eliminate
  *   full-directory rescans and preserve zero-flicker responsiveness;
  * - Batch Modrinth update detection (`checkUpdates`) + single/bulk update (`updateMod` / `updateAllMods`).
@@ -184,7 +176,7 @@ export function createModsStore(
     loading.set(true);
     error.set(null);
     try {
-      const list = await LauncherMods.list(inst.id);
+      const list = await modsBridge.list(inst.id);
       if (seq !== loadSeq) return;
       mods.set(list);
       const currentSelected = selectedModFile();
@@ -272,19 +264,17 @@ export function createModsStore(
     const originalFile = mod.fileName;
     if (isFileBusy(originalFile) || isFileUpdating(originalFile)) return;
     const inst = instance();
-    const optimisticFile = computeToggledFileName(originalFile, nextEnabled);
     const optimisticEntry: InstalledModDto = {
       ...mod,
-      fileName: optimisticFile,
       enabled: nextEnabled,
     };
 
     setFileBusy(originalFile, true);
-    setFileBusy(optimisticFile, true);
     error.set(null);
     notice.set(null);
 
-    // Apply optimistic state immediately so Switch, filter counts, and Shader tab react in 0ms.
+    // Apply optimistic state immediately so Switch, filter counts, and Shader tab react in 0ms;
+    // the authoritative renamed fileName is supplied by the backend DTO upon completion.
     mods.set(
       sortModEntries(
         mods().map((item) =>
@@ -292,12 +282,9 @@ export function createModsStore(
         ),
       ),
     );
-    if (selectedModFile() === originalFile) {
-      selectedModFile.set(optimisticFile);
-    }
 
     try {
-      const authoritative = await LauncherMods.setEnabled(
+      const authoritative = await modsBridge.setEnabled(
         inst.id,
         originalFile,
         nextEnabled,
@@ -305,13 +292,11 @@ export function createModsStore(
       mods.set(
         sortModEntries(
           mods().map((item) =>
-            item.fileName === optimisticFile || item.fileName === originalFile
-              ? authoritative
-              : item,
+            item.fileName === originalFile ? authoritative : item,
           ),
         ),
       );
-      if (selectedModFile() === optimisticFile || selectedModFile() === originalFile) {
+      if (selectedModFile() === originalFile) {
         selectedModFile.set(authoritative.fileName);
       }
     } catch (err) {
@@ -319,17 +304,13 @@ export function createModsStore(
       mods.set(
         sortModEntries(
           mods().map((item) =>
-            item.fileName === optimisticFile ? mod : item,
+            item.fileName === originalFile ? mod : item,
           ),
         ),
       );
-      if (selectedModFile() === optimisticFile) {
-        selectedModFile.set(originalFile);
-      }
       emitNotice("danger", err instanceof Error ? err.message : String(err));
     } finally {
       setFileBusy(originalFile, false);
-      setFileBusy(optimisticFile, false);
     }
   };
 
@@ -341,23 +322,32 @@ export function createModsStore(
     error.set(null);
     notice.set(null);
     try {
-      const res = await LauncherMods.checkUpdates(inst.id, forceRefresh);
+      const res = await modsBridge.checkUpdates(inst.id, forceRefresh);
       mods.set(res.mods);
       if (res.checkedCount === 0) {
-        emitNotice("info", "当前实例暂无已安装模组。");
+        emitNotice("info", t("instanceDetail.mods.check_empty"));
       } else if (res.updatableCount > 0) {
         emitNotice(
           "info",
-          `已完成 ${res.checkedCount} 个模组检测，发现 ${res.updatableCount} 个模组有可用更新。`,
+          t("instanceDetail.mods.check_found_updates", {
+            checked: res.checkedCount,
+            updatable: res.updatableCount,
+          }),
         );
       } else {
         emitNotice(
           "success",
-          `已检测 ${res.checkedCount} 个模组，当前全部为最新兼容版本。`,
+          t("instanceDetail.mods.check_all_latest", {
+            checked: res.checkedCount,
+          }),
         );
       }
     } catch (err) {
-      emitNotice("danger", "检查模组更新失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.check_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       checkingUpdates.set(false);
     }
@@ -371,7 +361,7 @@ export function createModsStore(
     error.set(null);
     notice.set(null);
     try {
-      const upgraded = await LauncherMods.updateMod(inst.id, oldFile);
+      const upgraded = await modsBridge.updateMod(inst.id, oldFile);
       mods.set(
         sortModEntries(
           mods().map((item) => (item.fileName === oldFile ? upgraded : item)),
@@ -380,9 +370,19 @@ export function createModsStore(
       if (selectedModFile() === oldFile) {
         selectedModFile.set(upgraded.fileName);
       }
-      emitNotice("success", `已将模组「${upgraded.name}」更新至 v${upgraded.version}。`);
+      emitNotice(
+        "success",
+        t("instanceDetail.mods.updated_one", {
+          name: upgraded.name,
+          version: upgraded.version,
+        }),
+      );
     } catch (err) {
-      emitNotice("danger", "更新模组失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.update_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       setFileUpdating(oldFile, false);
     }
@@ -396,8 +396,8 @@ export function createModsStore(
     error.set(null);
     notice.set(null);
     try {
-      const res = await LauncherMods.updateAll(inst.id);
-      const refreshed = await LauncherMods.list(inst.id);
+      const res = await modsBridge.updateAll(inst.id);
+      const refreshed = await modsBridge.list(inst.id);
       mods.set(refreshed);
       const curSel = selectedModFile();
       if (curSel !== null && !refreshed.some((m) => m.fileName === curSel)) {
@@ -406,16 +406,26 @@ export function createModsStore(
       if (res.failedCount > 0) {
         emitNotice(
           "danger",
-          `已更新 ${res.updatedCount} 个模组，另有 ${res.failedCount} 个失败`,
-          res.errors.join("；"),
+          t("instanceDetail.mods.update_all_partial", {
+            updated: res.updatedCount,
+            failed: res.failedCount,
+          }),
+          res.errors.join(t("instanceDetail.mods.update_all_error_sep")),
         );
       } else if (res.updatedCount > 0) {
-        emitNotice("success", `已成功批量更新 ${res.updatedCount} 个模组。`);
+        emitNotice(
+          "success",
+          t("instanceDetail.mods.update_all_success", { updated: res.updatedCount }),
+        );
       } else {
-        emitNotice("info", "所有模组均已是最新兼容版本。");
+        emitNotice("info", t("instanceDetail.mods.update_all_none"));
       }
     } catch (err) {
-      emitNotice("danger", "批量更新模组失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.update_all_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       updatingAll.set(false);
     }
@@ -428,7 +438,7 @@ export function createModsStore(
     error.set(null);
     notice.set(null);
     try {
-      const imported = await LauncherMods.pickAndImport(inst.id);
+      const imported = await modsBridge.pickAndImport(inst.id);
       if (imported.length > 0) {
         const importedNames = new Set(imported.map((m) => m.fileName));
         const merged = [
@@ -440,12 +450,19 @@ export function createModsStore(
         emitNotice(
           "success",
           imported.length === 1
-            ? `已导入模组「${first.name}」（${first.fileName}）。`
-            : `已导入 ${imported.length} 个本地模组文件。`,
+            ? t("instanceDetail.mods.imported_one", {
+                name: first.name,
+                fileName: first.fileName,
+              })
+            : t("instanceDetail.mods.imported_many", { count: imported.length }),
         );
       }
     } catch (err) {
-      emitNotice("danger", "导入模组失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.import_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       importing.set(false);
     }
@@ -455,10 +472,14 @@ export function createModsStore(
     const inst = instance();
     error.set(null);
     try {
-      const opened = await LauncherMods.openDir(inst.id);
-      emitNotice("info", "已打开模组目录", opened);
+      const opened = await modsBridge.openDir(inst.id);
+      emitNotice("info", t("instanceDetail.mods.dir_opened"), opened);
     } catch (err) {
-      emitNotice("danger", "打开模组目录失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.dir_open_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     }
   };
 
@@ -469,15 +490,19 @@ export function createModsStore(
     deleting.set(true);
     error.set(null);
     try {
-      await LauncherMods.deleteMod(inst.id, target.fileName);
+      await modsBridge.deleteMod(inst.id, target.fileName);
       mods.set(mods().filter((m) => m.fileName !== target.fileName));
       if (selectedModFile() === target.fileName) {
         selectedModFile.set(null);
       }
       pendingDeleteMod.set(null);
-      emitNotice("info", `已删除模组「${target.name}」。`);
+      emitNotice("info", t("instanceDetail.mods.deleted_one", { name: target.name }));
     } catch (err) {
-      emitNotice("danger", "删除模组失败", err instanceof Error ? err.message : String(err));
+      emitNotice(
+        "danger",
+        t("instanceDetail.mods.delete_failed"),
+        err instanceof Error ? err.message : String(err),
+      );
     } finally {
       deleting.set(false);
     }

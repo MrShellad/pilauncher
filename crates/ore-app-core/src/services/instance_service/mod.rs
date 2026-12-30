@@ -16,7 +16,8 @@ use std::sync::Arc;
 use ore_domain::{GameEdition, InstanceStatus, OreError, OreResult};
 use ore_event::{EventBus, OreEvent};
 use ore_ports::{
-    EditionRuntime, GameExitOutcome, GameLogLine, InstanceRepository, PlaySessionRepository,
+    EditionRuntime, GameExitOutcome, GameLogLine, InstanceFilesystemGuard, InstanceRepository,
+    PlaySessionRepository,
 };
 use parking_lot::RwLock;
 use uuid::Uuid;
@@ -42,6 +43,7 @@ pub struct InstanceService {
     sessions: Arc<dyn PlaySessionRepository>,
     java: Arc<JavaService>,
     tasks: Arc<TaskService>,
+    fs_guard: Arc<dyn InstanceFilesystemGuard>,
     paths: AppPaths,
     events: EventBus,
     active_deploys: Arc<RwLock<HashMap<Uuid, Uuid>>>,
@@ -61,6 +63,7 @@ impl InstanceService {
         sessions: Arc<dyn PlaySessionRepository>,
         java: Arc<JavaService>,
         tasks: Arc<TaskService>,
+        fs_guard: Arc<dyn InstanceFilesystemGuard>,
         paths: AppPaths,
         events: EventBus,
     ) -> Self {
@@ -72,6 +75,7 @@ impl InstanceService {
             sessions,
             java,
             tasks,
+            fs_guard,
             paths,
             events,
             active_deploys: Arc::new(RwLock::new(HashMap::new())),
@@ -79,6 +83,11 @@ impl InstanceService {
             instance_logs: Arc::new(RwLock::new(HashMap::new())),
             last_exits: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    /// Returns the injected edition-scoped filesystem lifecycle guard.
+    pub(crate) fn fs_guard(&self) -> &Arc<dyn InstanceFilesystemGuard> {
+        &self.fs_guard
     }
 
     /// Returns whether a runtime engine is currently registered for `edition`.

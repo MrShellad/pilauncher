@@ -1,7 +1,9 @@
 //! Local storage inspection, custom data-root bootstrap pointer, safe directory
 //! preparation, and combined temporary-file + metadata cache cleanup (**L3**).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+use crate::platform::clean_lexical_path;
 use std::sync::Arc;
 
 use ore_domain::{OreError, OreResult, StorageError};
@@ -280,7 +282,7 @@ impl StorageService {
     pub async fn ensure_directory(&self, kind: StorageDirectoryKind) -> OreResult<PathBuf> {
         if self.is_ephemeral {
             return Err(OreError::Validation(
-                "当前处于内存预览模式，无本地磁盘目录可打开。".to_owned(),
+                "In-memory preview mode has no local disk directory to open.".to_owned(),
             ));
         }
         let target = kind.resolve_path(&self.paths).to_path_buf();
@@ -302,7 +304,7 @@ impl StorageService {
     ) -> OreResult<StorageStatsSnapshot> {
         if self.is_ephemeral {
             return Err(OreError::Validation(
-                "当前处于内存预览模式，无法持久化自定义数据目录。".to_owned(),
+                "Cannot persist a custom data root in in-memory preview mode.".to_owned(),
             ));
         }
         let default_root = self.default_root.clone();
@@ -415,7 +417,7 @@ fn stage_data_root_override(
     let cleaned = clean_lexical_path(Path::new(&trimmed));
     if !cleaned.is_absolute() {
         return Err(OreError::Validation(
-            "数据根目录必须为绝对路径（例如 D:\\Games\\OreLauncher）。".to_owned(),
+            "Data root must be an absolute path (e.g. D:\\Games\\OreLauncher).".to_owned(),
         ));
     }
 
@@ -426,13 +428,14 @@ fn stage_data_root_override(
 
     if !paths_equivalent(&cleaned, active_root) && is_strict_subpath(&cleaned, active_root) {
         return Err(OreError::Validation(
-            "新数据根目录不能位于当前数据目录内部，请选择独立路径。".to_owned(),
+            "New data root cannot be inside the current data directory; choose an independent path."
+                .to_owned(),
         ));
     }
 
     if cleaned.exists() && !cleaned.is_dir() {
         return Err(OreError::Validation(
-            "所选路径是一个文件而非文件夹，请重新选择目录。".to_owned(),
+            "Selected path is a file rather than a folder; please choose a directory.".to_owned(),
         ));
     }
 
@@ -440,14 +443,14 @@ fn stage_data_root_override(
     std::fs::create_dir_all(&cleaned).map_err(|err| {
         OreError::Storage(StorageError::Io {
             path: cleaned.clone(),
-            message: format!("无法创建目标数据目录: {err}"),
+            message: format!("failed to create target data directory: {err}"),
         })
     })?;
     let probe = cleaned.join(WRITE_PROBE_FILE);
     std::fs::write(&probe, b"ok").map_err(|err| {
         OreError::Storage(StorageError::Io {
             path: cleaned.clone(),
-            message: format!("目标目录不可写，请检查权限: {err}"),
+            message: format!("target directory is not writable (check permissions): {err}"),
         })
     })?;
     let _ = std::fs::remove_file(&probe);
@@ -607,56 +610,17 @@ fn clear_dir_contents_safe(dir: &Path) -> OreResult<(u64, u64)> {
     Ok((freed_bytes, removed_files))
 }
 
-fn clean_lexical_path(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-fn normalize_compare_key(path: &Path) -> String {
-    let cleaned = clean_lexical_path(path);
-    let raw = cleaned.to_string_lossy();
-    #[cfg(windows)]
-    {
-        raw.replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        let trimmed = raw.trim_end_matches('/');
-        if trimmed.is_empty() && raw.starts_with('/') {
-            "/".to_owned()
-        } else {
-            trimmed.to_owned()
-        }
-    }
-}
-
 fn paths_equivalent(a: &Path, b: &Path) -> bool {
-    normalize_compare_key(a) == normalize_compare_key(b)
+    crate::platform::normalize_compare_key(a) == crate::platform::normalize_compare_key(b)
 }
 
 fn is_strict_subpath(candidate: &Path, parent: &Path) -> bool {
-    let cand = normalize_compare_key(candidate);
-    let base = normalize_compare_key(parent);
+    let cand = crate::platform::normalize_compare_key(candidate);
+    let base = crate::platform::normalize_compare_key(parent);
     if cand == base || base.is_empty() {
         return false;
     }
-    #[cfg(windows)]
-    let sep = '\\';
-    #[cfg(not(windows))]
-    let sep = '/';
+    let sep = crate::platform::PATH_COMPARE_SEP;
 
     if base.ends_with(sep) {
         cand.starts_with(&base)

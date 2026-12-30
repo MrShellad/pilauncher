@@ -1,10 +1,11 @@
 import { signal } from "nsh";
 import {
-  LauncherInstances,
-  LauncherStorage,
+  instancesBridge,
+  storageBridge,
   type InstanceRuntimeStateDto,
   type LogBundleExportDto,
-} from "ore/launcher";
+} from "../../../bridge";
+import { t } from "../../../i18n";
 import {
   formatCapturedLogs,
   formatExportBytes,
@@ -34,7 +35,7 @@ function runtimeStateFingerprint(snap: InstanceRuntimeStateDto): string {
 
 function safeFetchRuntimeState(instanceId: string): InstanceRuntimeStateDto {
   try {
-    return LauncherInstances.runtimeState(instanceId, MAX_LOG_BUFFER_LINES);
+    return instancesBridge.runtimeState(instanceId, MAX_LOG_BUFFER_LINES);
   } catch {
     return {
       instanceId,
@@ -198,7 +199,7 @@ export function createLogsStore(
 
   const clearLogs = () => {
     try {
-      LauncherInstances.clearLogs(instanceId());
+      instancesBridge.clearLogs(instanceId());
     } catch {
       // Fall back to clearing local view cleanly.
     }
@@ -207,8 +208,8 @@ export function createLogsStore(
     pollLogs(true);
     const msg = {
       tone: "info" as const,
-      title: "已清空实时控制台缓冲区",
-      description: "磁盘上的游戏日志文件不会被删除，仍可通过「导出日志包」打包。",
+      title: t("instanceDetail.logs.cleared_title"),
+      description: t("instanceDetail.logs.cleared_desc"),
     };
     exportNotice.set(msg);
     onNotify?.(msg.tone, msg.title, msg.description);
@@ -219,12 +220,15 @@ export function createLogsStore(
     exporting.set(true);
     exportNotice.set(null);
     try {
-      const res: LogBundleExportDto = await LauncherInstances.exportLogBundle(
+      const res: LogBundleExportDto = await instancesBridge.exportLogBundle(
         instanceId(),
       );
       const okNotice = {
         tone: "success" as const,
-        title: `已导出脱敏日志包到桌面（${res.includedFiles} 个文件 · ${formatExportBytes(res.sizeBytes)}）`,
+        title: t("instanceDetail.logs.exported_title", {
+          files: res.includedFiles,
+          size: formatExportBytes(res.sizeBytes),
+        }),
         description: res.archivePath,
       };
       exportNotice.set(okNotice);
@@ -233,10 +237,10 @@ export function createLogsStore(
       const desc = err instanceof Error ? err.message : String(err);
       exportNotice.set({
         tone: "danger",
-        title: "导出日志包失败",
+        title: t("instanceDetail.logs.export_failed_title"),
         description: desc,
       });
-      onNotify?.("danger", "导出日志包失败", desc);
+      onNotify?.("danger", t("instanceDetail.logs.export_failed_title"), desc);
     } finally {
       exporting.set(false);
     }
@@ -247,11 +251,11 @@ export function createLogsStore(
     if (items.length === 0) return;
     const text = items.map((e) => e.raw).join("\n");
     try {
-      await LauncherStorage.copyPath(text);
+      await storageBridge.copyPath(text);
       const copied = {
         tone: "info" as const,
-        title: `已复制 ${items.length} 行格式化日志到剪贴板`,
-        description: "已自动脱敏，可直接粘贴用于排查问题。",
+        title: t("instanceDetail.logs.copied_title", { count: items.length }),
+        description: t("instanceDetail.logs.copied_desc"),
       };
       exportNotice.set(copied);
       onNotify?.(copied.tone, copied.title, copied.description);
@@ -259,10 +263,10 @@ export function createLogsStore(
       const desc = err instanceof Error ? err.message : String(err);
       exportNotice.set({
         tone: "danger",
-        title: "复制日志失败",
+        title: t("instanceDetail.logs.copy_failed_title"),
         description: desc,
       });
-      onNotify?.("danger", "复制日志失败", desc);
+      onNotify?.("danger", t("instanceDetail.logs.copy_failed_title"), desc);
     }
   };
 

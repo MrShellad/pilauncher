@@ -1,9 +1,15 @@
 import { signal } from "nsh";
-import { LauncherVersions, type InstanceDto, type TaskDto, type VersionGroupDto } from "ore/launcher";
+import {
+  versionsBridge,
+  type InstanceDto,
+  type TaskDto,
+  type VersionGroupDto,
+} from "../bridge";
 import { requiredJavaMajorForVersion } from "../components/InstanceRequirementsDialog";
 import type { OreIconName } from "../components/OreIcon";
 import { formatLoaderLabel } from "../data/gameVersions";
-import { formatSpeed, stageLabel, taskPercent } from "./tasks";
+import { t } from "../i18n";
+import { formatSpeed, stageLabel, taskPercent, taskStatusMessage } from "./tasks";
 
 export interface InstanceStatusVisual {
   text: string;
@@ -18,7 +24,7 @@ export function editionShortLabel(edition: string): string {
 export function shortLoaderLabel(loaderKind: string): string {
   switch (loaderKind) {
     case "vanilla":
-      return "原版";
+      return t("loaders.vanilla_short");
     case "neoforge":
       return "NeoForge";
     case "fabric":
@@ -34,15 +40,19 @@ export function shortLoaderLabel(loaderKind: string): string {
 
 export function formatCardPlayTime(totalSecs: number): string {
   if (!Number.isFinite(totalSecs) || totalSecs <= 0) {
-    return "尚未游玩";
+    return t("instances.playtime.never");
   }
   if (totalSecs < 60) {
-    return "游玩 < 1 分钟";
+    return t("instances.playtime.under_minute");
   }
   if (totalSecs < 3600) {
-    return `游玩 ${Math.max(1, Math.floor(totalSecs / 60))} 分钟`;
+    return t("instances.playtime.minutes", {
+      count: Math.max(1, Math.floor(totalSecs / 60)),
+    });
   }
-  return `游玩 ${(totalSecs / 3600).toFixed(1)} 小时`;
+  return t("instances.playtime.hours", {
+    count: (totalSecs / 3600).toFixed(1),
+  });
 }
 
 export function buildCoverTagLabel(inst: InstanceDto): string {
@@ -57,30 +67,32 @@ export function resolveStatusVisual(inst: InstanceDto): InstanceStatusVisual {
   switch (inst.status) {
     case "running":
       return {
-        text: "运行中 · 正在游戏",
+        text: t("instances.status.running"),
         color: "#7EE05A",
         icon: "play",
       };
     case "broken": {
       const runtimeHint =
         inst.edition === "java"
-          ? `校验核心与 Java ${requiredJavaMajorForVersion(inst.gameVersion)}`
-          : "点击修复部署";
+          ? t("instances.status.broken_java_hint", {
+              major: requiredJavaMajorForVersion(inst.gameVersion),
+            })
+          : t("instances.status.broken_repair_hint");
       return {
-        text: `需修复 · ${runtimeHint}`,
+        text: t("instances.status.broken", { hint: runtimeHint }),
         color: "#FFB74D",
         icon: "alert-triangle",
       };
     }
     case "draft":
       return {
-        text: "待部署 · 点击下载核心",
+        text: t("instances.status.draft"),
         color: "#FFB74D",
         icon: "download",
       };
     case "installing":
       return {
-        text: "正在下载与部署...",
+        text: t("instances.status.installing"),
         color: "#7EE05A",
         icon: "download",
       };
@@ -114,8 +126,8 @@ export function formatInstallingSubline(task: TaskDto | null): {
   if (!task) {
     return {
       pct: 0,
-      headline: "正在下载",
-      detail: "正在准备下载与部署环境...",
+      headline: t("instances.installing.headline"),
+      detail: t("instances.installing.preparing_detail"),
     };
   }
   const pct = taskPercent(task);
@@ -127,14 +139,17 @@ export function formatInstallingSubline(task: TaskDto | null): {
       task.totalItems > 0 ? ` (${task.completedItems}/${task.totalItems})` : "";
     return {
       pct,
-      headline: `正在下载 · ${pct}%`,
+      headline: t("instances.installing.headline_pct", { pct }),
       detail: `${stage}${count}${speed}`,
     };
   }
   return {
     pct,
-    headline: pct > 0 ? `正在下载 · ${pct}%` : "正在下载",
-    detail: task.statusMessage || stage,
+    headline:
+      pct > 0
+        ? t("instances.installing.headline_pct", { pct })
+        : t("instances.installing.headline"),
+    detail: taskStatusMessage(task) || stage,
   };
 }
 
@@ -146,7 +161,7 @@ let cachedGroups: VersionGroupDto[] | null = null;
 
 export function getCachedVersionGroups(): VersionGroupDto[] {
   if (cachedGroups === null) {
-    cachedGroups = LauncherVersions.cachedCatalog().groups;
+    cachedGroups = versionsBridge.cachedCatalog().groups;
   }
   return cachedGroups;
 }
@@ -158,7 +173,7 @@ export function sharedVersionArtworkUris(): Record<string, string> {
 export function ensureVersionGroupArtwork(groupId: string): void {
   if (!groupId || requestedArtworkGroups.has(groupId)) return;
   requestedArtworkGroups.add(groupId);
-  void LauncherVersions.artworkUri(groupId)
+  void versionsBridge.artworkUri(groupId)
     .then((uri) => {
       if (!uri) return;
       const prev = sharedArtworkUris();

@@ -20,10 +20,9 @@ use ore_domain::{
     InstalledMod, InstalledModDependencyEdge, InstalledModRecord, Instance, OreError, OreResult,
     StorageError,
 };
-use ore_edition_java::inspect_mod_jar_blocking;
 use ore_ports::{
-    Downloader, InstanceRepository, MarketplaceProvider, MetaCacheRepository,
-    ModDependencyRepository,
+    ContentArchiveInspector, Downloader, InstanceRepository, MarketplaceProvider,
+    MetaCacheRepository, ModDependencyRepository,
 };
 use parking_lot::{Mutex as SyncMutex, RwLock};
 use uuid::Uuid;
@@ -44,11 +43,13 @@ pub fn validate_mod_file_name(file_name: &str) -> OreResult<()> {
         || trimmed.contains("..")
         || trimmed.starts_with('.')
     {
-        return Err(OreError::Validation(format!("非法模组文件名：{file_name}")));
+        return Err(OreError::Validation(format!(
+            "Invalid mod file name: {file_name}"
+        )));
     }
     if !(trimmed.ends_with(".jar") || trimmed.ends_with(".jar.disabled")) {
         return Err(OreError::Validation(format!(
-            "仅支持 .jar 或 .jar.disabled 模组文件：{file_name}"
+            "Only .jar or .jar.disabled mod files are supported: {file_name}"
         )));
     }
     Ok(())
@@ -60,7 +61,7 @@ pub fn toggled_mod_file_name(file_name: &str, enabled: bool) -> OreResult<String
     let base = file_name
         .strip_suffix(".jar.disabled")
         .or_else(|| file_name.strip_suffix(".jar"))
-        .ok_or_else(|| OreError::Validation(format!("非法模组文件名：{file_name}")))?;
+        .ok_or_else(|| OreError::Validation(format!("Invalid mod file name: {file_name}")))?;
     if enabled {
         Ok(format!("{base}.jar"))
     } else {
@@ -78,6 +79,7 @@ pub struct ModService {
     meta_cache: Arc<dyn MetaCacheRepository>,
     markets: MarketProviderList,
     downloader: Arc<dyn Downloader>,
+    inspector: Arc<dyn ContentArchiveInspector>,
     icons: ModIconResolver,
     paths: AppPaths,
     allow_platform_network: bool,
@@ -89,12 +91,14 @@ pub struct ModService {
 impl ModService {
     /// Creates a new [`ModService`] backed by the given repositories, ordered marketplace providers,
     /// universal downloader, and directory layout.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         instances: Arc<dyn InstanceRepository>,
         mod_deps: Arc<dyn ModDependencyRepository>,
         meta_cache: Arc<dyn MetaCacheRepository>,
         markets: Vec<Arc<dyn MarketplaceProvider>>,
         downloader: Arc<dyn Downloader>,
+        inspector: Arc<dyn ContentArchiveInspector>,
         paths: AppPaths,
         allow_platform_network: bool,
     ) -> Self {
@@ -103,6 +107,7 @@ impl ModService {
             meta_cache.clone(),
             markets.clone(),
             downloader.clone(),
+            inspector.clone(),
             paths.cache_dir.join("mod-icons"),
             allow_platform_network,
         );
@@ -112,6 +117,7 @@ impl ModService {
             meta_cache,
             markets,
             downloader,
+            inspector,
             icons,
             paths,
             allow_platform_network,
@@ -262,8 +268,9 @@ impl ModService {
         let mods_dir_scan = mods_dir.clone();
         let mods_dir_err = mods_dir.clone();
 
+        let inspector = self.inspector.clone();
         let scan = tokio::task::spawn_blocking(move || {
-            scan_mods_dir_cached_blocking(&mods_dir_scan, &existing_cache)
+            scan_mods_dir_cached_blocking(&mods_dir_scan, &existing_cache, inspector.as_ref())
         })
         .await
         .map_err(|err| {
@@ -323,7 +330,7 @@ impl ModService {
         if src != dst {
             if tokio::fs::try_exists(&dst).await.unwrap_or(false) {
                 return Err(OreError::Validation(format!(
-                    "目标文件已存在，无法切换状态：{target_name}"
+                    "Target file already exists; cannot toggle state: {target_name}"
                 )));
             }
             tokio::fs::rename(&src, &dst).await.map_err(|err| {
@@ -358,8 +365,9 @@ impl ModService {
         if entry.is_none() {
             let dst_err = dst.clone();
             let dst_parse = dst.clone();
+            let inspector = self.inspector.clone();
             let parsed =
-                tokio::task::spawn_blocking(move || inspect_mod_jar_blocking(&dst_parse, None))
+                tokio::task::spawn_blocking(move || inspector.inspect_mod_jar(&dst_parse, None))
                     .await
                     .map_err(|err| {
                         OreError::Storage(StorageError::Io {
@@ -439,7 +447,7 @@ impl ModService {
 
         for source in source_paths {
             let raw_name = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-                OreError::Validation(format!("无效的源文件路径：{}", source.display()))
+                OreError::Validation(format!("Invalid source file path: {}", source.display()))
             })?;
             validate_mod_file_name(raw_name)?;
 
@@ -460,8 +468,9 @@ impl ModService {
 
             let target_clone = target.clone();
             let target_err = target.clone();
+            let inspector = self.inspector.clone();
             let entry =
-                tokio::task::spawn_blocking(move || inspect_mod_jar_blocking(&target_clone, None))
+                tokio::task::spawn_blocking(move || inspector.inspect_mod_jar(&target_clone, None))
                     .await
                     .map_err(|err| {
                         OreError::Storage(StorageError::Io {
@@ -535,20 +544,21 @@ mod tests {
         let jar_path = dir.join("sodium-0.6.5.jar");
         write_test_jar(&jar_path, "sodium", "0.6.5")?;
 
-        let first = scan_mods_dir_cached_blocking(&dir, &HashMap::new())?;
+        let inspector = ore_edition_java::JavaContentArchiveInspector;
+        let first = scan_mods_dir_cached_blocking(&dir, &HashMap::new(), &inspector)?;
         assert_eq!(first.parsed_count, 1);
         assert_eq!(first.mods.len(), 1);
         assert!(first.mods[0].enabled);
 
         // Repeat scan must hit 100% cache with zero JAR parses.
-        let second = scan_mods_dir_cached_blocking(&dir, &first.next_cache)?;
+        let second = scan_mods_dir_cached_blocking(&dir, &first.next_cache, &inspector)?;
         assert_eq!(second.parsed_count, 0);
         assert_eq!(second.mods[0].sha1, first.mods[0].sha1);
 
         // Renaming `.jar -> .jar.disabled` must still hit 100% cache with zero JAR parses!
         let disabled_path = dir.join("sodium-0.6.5.jar.disabled");
         std::fs::rename(&jar_path, &disabled_path)?;
-        let third = scan_mods_dir_cached_blocking(&dir, &second.next_cache)?;
+        let third = scan_mods_dir_cached_blocking(&dir, &second.next_cache, &inspector)?;
         assert_eq!(third.parsed_count, 0);
         assert!(!third.mods[0].enabled);
         assert_eq!(third.mods[0].file_name, "sodium-0.6.5.jar.disabled");

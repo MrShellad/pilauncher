@@ -501,7 +501,11 @@ fn assert_environment_follow_global_and_roundtrip(app: &mut Headless) -> TestRes
     assert!(
         ore_nsh_bridge::LauncherInstances::list()?
             .iter()
-            .any(|inst| inst.window_width == Some(1280) && inst.window_height == Some(800)),
+            .any(|inst| {
+                inst.java_config.as_ref().is_some_and(|cfg| {
+                    cfg.window_width == Some(1280) && cfg.window_height == Some(800)
+                })
+            }),
         "Window resolution 1280×800 must persist in SQLite"
     );
     Ok(())
@@ -560,6 +564,7 @@ fn assert_logs_and_content_tabs(app: &mut Headless) -> TestResult {
     let content_tabs = [
         ("资源包", "暂无已安装的资源包"),
         ("截图管理", "还没有游戏截图"),
+        ("导出整合包", ".pipack 专属主题与首页布局"),
     ];
     for (tab, empty_copy) in content_tabs {
         app.press(&format!("label:{tab}"))?;
@@ -567,6 +572,19 @@ fn assert_logs_and_content_tabs(app: &mut Headless) -> TestResult {
         assert!(
             app.screen().texts().iter().any(|t| t.contains(empty_copy)),
             "{tab} tab must render `{empty_copy}`"
+        );
+    }
+    // Verify Checkbox children & DescriptionList StatItem labels render visibly in ExportSection.
+    let export_texts = app.screen().texts();
+    for expected in [
+        "已索引模组",
+        "反查 Modrinth / CurseForge 远程链接",
+        "在 Logo 下方显示 Minecraft 版本与引导器徽标",
+        "在该整合包首页隐藏右下角 3D 皮肤展示",
+    ] {
+        assert!(
+            export_texts.iter().any(|t| t.contains(expected)),
+            "ExportSection must visibly render `{expected}`; got {export_texts:?}"
         );
     }
     Ok(())

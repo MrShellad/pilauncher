@@ -105,6 +105,12 @@ async fn create_verify_and_delete_instance_via_app_context()
                 window_height: Some(Some(800)),
                 fullscreen: Some(Some(true)),
                 wrapper_command: Some(Some("gamemoderun".to_owned())),
+                android_override: Some(Some(ore_domain::AndroidInstanceOverride {
+                    renderer_id: Some(ore_domain::AndroidRendererId::gl4es()),
+                    resolution_scale_pct: Some(25),
+                    touch_control_mode: Some(ore_domain::AndroidTouchControlMode::TouchController),
+                    gamepad_in_game_mode: Some(ore_domain::AndroidGamepadInGameMode::NativeGamepad),
+                })),
             },
         )
         .await?;
@@ -115,6 +121,23 @@ async fn create_verify_and_delete_instance_via_app_context()
             assert_eq!(cfg.window_width, Some(1280));
             assert_eq!(cfg.fullscreen, Some(true));
             assert_eq!(cfg.wrapper_command.as_deref(), Some("gamemoderun"));
+            let android_ov = cfg
+                .android_override
+                .as_ref()
+                .ok_or("expected android_override to persist")?;
+            assert_eq!(
+                android_ov.renderer_id.as_ref().map(|r| r.as_str()),
+                Some("gl4es")
+            );
+            assert_eq!(android_ov.resolution_scale_pct, Some(50));
+            assert_eq!(
+                android_ov.touch_control_mode,
+                Some(ore_domain::AndroidTouchControlMode::TouchController)
+            );
+            assert_eq!(
+                android_ov.gamepad_in_game_mode,
+                Some(ore_domain::AndroidGamepadInGameMode::NativeGamepad)
+            );
         }
         other => return Err(format!("expected Java config, got {other:?}").into()),
     }
@@ -166,6 +189,7 @@ async fn deploy_and_wait_drives_five_step_pipeline_and_transitions_status()
                         task_id: Uuid::nil(),
                         instance_id: Some(instance.id),
                         title: instance.name.clone(),
+                        title_i18n: None,
                         task_kind: TaskKind::InstallInstance,
                         resource_kind: ResourceKind::MinecraftClient,
                         phase,
@@ -173,6 +197,7 @@ async fn deploy_and_wait_drives_five_step_pipeline_and_transitions_status()
                         current_step_index: 0,
                         steps: Vec::new(),
                         status_message: None,
+                        status_i18n: None,
                         completed_items: 1,
                         total_items: 1,
                         failed_items: 0,
@@ -238,6 +263,7 @@ async fn deploy_and_wait_drives_five_step_pipeline_and_transitions_status()
         db,
         ctx.java.clone(),
         ctx.tasks.clone(),
+        Arc::new(ore_edition_java::JavaInstanceFilesystemGuard),
         ctx.paths.clone(),
         ctx.events.clone(),
     );
@@ -379,6 +405,7 @@ async fn cancelling_initial_deploy_safely_removes_instance_and_residual_files()
         db,
         ctx.java.clone(),
         ctx.tasks.clone(),
+        Arc::new(ore_edition_java::JavaInstanceFilesystemGuard),
         paths.clone(),
         ctx.events.clone(),
     );
@@ -466,6 +493,7 @@ async fn launch_requires_account_and_supervises_process_logs_playtime_and_crash_
                 exit_code: Some(0),
                 duration_secs: 0,
                 crash_summary: None,
+                crash_summary_i18n: None,
             })
         }
 
@@ -475,6 +503,7 @@ async fn launch_requires_account_and_supervises_process_logs_playtime_and_crash_
                     exit_code: Some(-1),
                     duration_secs: 7,
                     crash_summary: Some("进程已被用户终止".to_owned()),
+                    crash_summary_i18n: None,
                 });
             }
             Ok(())
@@ -640,6 +669,7 @@ async fn launch_requires_account_and_supervises_process_logs_playtime_and_crash_
         db.clone(),
         java_svc,
         ctx.tasks.clone(),
+        Arc::new(ore_edition_java::JavaInstanceFilesystemGuard),
         ctx.paths.clone(),
         ctx.events.clone(),
     );
@@ -705,6 +735,7 @@ async fn launch_requires_account_and_supervises_process_logs_playtime_and_crash_
         exit_code: Some(1),
         duration_secs: 42,
         crash_summary: Some("检测到内存不足 (OutOfMemoryError)".to_owned()),
+        crash_summary_i18n: None,
     });
 
     for _ in 0..30 {

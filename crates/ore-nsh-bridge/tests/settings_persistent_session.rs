@@ -58,6 +58,7 @@ fn persistent_session_settings_and_account_updates_never_bounce_back_to_home() -
     // Pre-seed an onboarded `settings.json` inside `temp_root` so the launcher starts
     // directly into the main shell with `isEphemeral === false` (matching desktop-runner).
     let mut initial = AppSettings::default();
+    initial.appearance.locale = "zh-CN".to_owned();
     initial.general.onboarding_completed = true;
     initial.general.onboarding_version = 1;
     initial.general.legal_accepted_version = 1;

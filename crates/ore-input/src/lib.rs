@@ -10,5 +10,8 @@ pub mod platform;
 pub mod service;
 
 pub use config::InputConfig;
-pub use core::{detect_glyph_style, detect_steam_os_env, detect_steam_os_env_from};
+pub use core::{
+    GyroParallaxFilter, GyroParallaxSample, detect_glyph_style, detect_steam_os_env,
+    detect_steam_os_env_from,
+};
 pub use service::OreInputService;

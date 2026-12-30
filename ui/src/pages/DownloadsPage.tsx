@@ -19,6 +19,7 @@ import {
   useFocusScope,
   useFocusable,
 } from "../focus";
+import { t } from "../i18n";
 import type { SubpageHeaderConfig } from "../layout/AppShell";
 import { TYPO } from "../layout/typography";
 import { resolveChromeInsets } from "../layout/windowChrome";
@@ -45,8 +46,10 @@ import {
   MARKET_LOADER_SELECT_OPTIONS,
   MARKET_SORT_SELECT_OPTIONS,
   createMarketplaceStore,
-  type MarketLoaderOption,
-  type MarketSortOption,
+  marketLoaderFromLabel,
+  marketLoaderLabel,
+  marketSortFromLabel,
+  marketSortLabel,
 } from "./downloads/marketplaceState";
 
 export interface DownloadsPageProps {
@@ -97,14 +100,14 @@ function FocusableMarketActionButton(props: {
 function detailHeaderTitleForKind(kind: string): string {
   switch (kind) {
     case "shader":
-      return "光影包详情";
+      return t("market.detail_header.shader");
     case "resourcepack":
-      return "材质包详情";
+      return t("market.detail_header.resourcepack");
     case "modpack":
-      return "整合包详情";
+      return t("market.detail_header.modpack");
     case "mod":
     default:
-      return "模组详情";
+      return t("market.detail_header.mod");
   }
 }
 
@@ -120,7 +123,7 @@ function detailHeaderTitleForKind(kind: string): string {
  */
 export function DownloadsPage(props: DownloadsPageProps) {
   const targetInst = props.targetInstance;
-  const activeLocale = () => props.locale?.() || "zh-CN";
+  const activeLocale = () => props.locale?.() || "system";
   const isMobile = () => !isDesktopAvailable;
   const chrome = () => resolveChromeInsets(false);
   const filterDrawerOpen = signal(false);
@@ -151,7 +154,9 @@ export function DownloadsPage(props: DownloadsPageProps) {
     store.openDetail(item);
     props.onSubpageHeaderChange({
       title: detailHeaderTitleForKind(item.kind),
-      backLabel: targetInst ? "返回列表" : "返回市场",
+      backLabel: targetInst
+        ? t("market.back_to_list")
+        : t("market.back_to_market"),
       onBack: closeDetail,
       action: null,
       flushEdgeToEdge: true,
@@ -228,13 +233,16 @@ export function DownloadsPage(props: DownloadsPageProps) {
     },
     legend: () => {
       const hints = [
-        { action: "confirm" as const, label: "确认" },
-        { action: "context_action" as const, label: "搜索资源" },
+        { action: "confirm" as const, label: t("legend.confirm") },
+        { action: "context_action" as const, label: t("market.legend.search") },
       ];
       if (targetInst) {
-        hints.push({ action: "back" as const, label: "返回实例详情" });
+        hints.push({
+          action: "back" as const,
+          label: t("market.legend.back_to_instance"),
+        });
       } else {
-        hints.push({ action: "tab_next" as const, label: "切换页面" });
+        hints.push({ action: "tab_next" as const, label: t("legend.switch_page") });
       }
       return hints;
     },
@@ -276,7 +284,9 @@ export function DownloadsPage(props: DownloadsPageProps) {
           store={store}
           scale={scale()}
           locale={activeLocale()}
-          backLabel={targetInst ? "返回列表" : "返回市场"}
+          backLabel={
+            targetInst ? t("market.back_to_list") : t("market.back_to_market")
+          }
           onBack={closeDetail}
         />
       ) : (
@@ -295,7 +305,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
               - Desktop / Steam Deck: Full exposed 5-select filter bar (zero regression). */}
           {isMobile() ? (
             <View
-              accessibilityLabel="移动端资源市场工具栏"
+              accessibilityLabel={t("market.mobile_toolbar_a11y")}
               style={{
                 width: "100%",
                 flexShrink: 0,
@@ -354,7 +364,9 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     {store.installedCount() > 0 ? (
                       <Tag
                         tone="primary"
-                        label={`已装 ${store.installedCount()}`}
+                        label={t("market.installed_short", {
+                          count: store.installedCount(),
+                        })}
                       />
                     ) : null}
                   </View>
@@ -371,7 +383,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       groupId={`${LIST_SCOPE_ID}.tab`}
                       size="sm"
                       value={store.activeCategory}
-                      accessibilityLabel="选择市场内容分类"
+                      accessibilityLabel={t("market.content_tabs_a11y")}
                       options={() =>
                         MARKET_CONTENT_TABS.map((tab) => ({
                           value: tab.id,
@@ -405,7 +417,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       {...providerQuickFocus}
                       variant="secondary"
                       size="sm"
-                      accessibilityLabel="切换资源平台"
+                      accessibilityLabel={t("market.switch_provider_a11y")}
                       onPress={cycleProvider}
                     >
                       {formatProviderLabel(store.providerId())}
@@ -417,12 +429,12 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     variant={activeFilterCount() > 0 ? "primary" : "neutral"}
                     size="sm"
                     prefix={<OreIcon name="sliders" size={14} color="#FFFFFF" />}
-                    accessibilityLabel="打开资源筛选"
+                    accessibilityLabel={t("market.open_filter_a11y")}
                     onPress={() => filterDrawerOpen.set(true)}
                   >
                     {activeFilterCount() > 0
-                      ? `筛选 (${activeFilterCount()})`
-                      : "筛选"}
+                      ? t("market.filter_count", { count: activeFilterCount() })
+                      : t("market.filter")}
                   </Button>
 
                   <IconButton
@@ -431,7 +443,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       store.searchQuery().trim().length > 0 ? "primary" : "neutral"
                     }
                     size="sm"
-                    accessibilityLabel="搜索模组与资源"
+                    accessibilityLabel={t("market.search_a11y")}
                     onPress={() => store.setSearchDialogOpen(true)}
                   >
                     <OreIcon name="search" size={16} color="#FFFFFF" />
@@ -502,7 +514,9 @@ export function DownloadsPage(props: DownloadsPageProps) {
                   {store.installedCount() > 0 ? (
                     <Tag
                       tone="primary"
-                      label={`已安装 ${store.installedCount()}`}
+                      label={t("market.installed_count", {
+                        count: store.installedCount(),
+                      })}
                     />
                   ) : null}
                 </View>
@@ -519,7 +533,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     groupId={`${LIST_SCOPE_ID}.tab`}
                     size="sm"
                     value={store.activeCategory}
-                    accessibilityLabel="选择市场内容分类"
+                    accessibilityLabel={t("market.content_tabs_a11y")}
                     options={() =>
                       MARKET_CONTENT_TABS.map((tab) => ({
                         value: tab.id,
@@ -553,7 +567,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                           value: formatProviderLabel(pid),
                         }))
                       }
-                      accessibilityLabel="资源平台"
+                      accessibilityLabel={t("market.provider_a11y")}
                       onChange={(label) => {
                         const matched = store
                           .availableProviders()
@@ -569,12 +583,14 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     scopeId={LIST_SCOPE_ID}
                     focusId={`${LIST_SCOPE_ID}.filter.sort`}
                     size="sm"
-                    value={() => store.sortBy()}
+                    value={() => marketSortLabel(store.sortBy())}
                     options={() =>
-                      MARKET_SORT_SELECT_OPTIONS.map((opt) => ({ value: opt }))
+                      MARKET_SORT_SELECT_OPTIONS.map((opt) => ({
+                        value: marketSortLabel(opt),
+                      }))
                     }
-                    accessibilityLabel="排序方式"
-                    onChange={(value) => store.setSortBy(value as MarketSortOption)}
+                    accessibilityLabel={t("market.sort_a11y")}
+                    onChange={(label) => store.setSortBy(marketSortFromLabel(label))}
                   />
                 </View>
 
@@ -584,34 +600,37 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       scopeId={LIST_SCOPE_ID}
                       focusId={`${LIST_SCOPE_ID}.filter.loader`}
                       size="sm"
-                      value={() => store.loaderFilter()}
+                      value={() => marketLoaderLabel(store.loaderFilter())}
                       options={() =>
-                        MARKET_LOADER_SELECT_OPTIONS.map((opt) => ({
-                          value: opt,
-                          render: () => (
-                            <View class="flex-row items-center gap-2">
-                              <OreIcon
-                                name={marketLoaderOptionIcon(opt)}
-                                size={14}
-                                color="#FFFFFF"
-                              />
-                              <Text
-                                style={{
-                                  fontSize: Math.round(14 * scale()),
-                                  lineHeight: Math.round(18 * scale()),
-                                  fontWeight: "400",
-                                  color: "#FFFFFF",
-                                }}
-                              >
-                                {opt}
-                              </Text>
-                            </View>
-                          ),
-                        }))
+                        MARKET_LOADER_SELECT_OPTIONS.map((opt) => {
+                          const label = marketLoaderLabel(opt);
+                          return {
+                            value: label,
+                            render: () => (
+                              <View class="flex-row items-center gap-2">
+                                <OreIcon
+                                  name={marketLoaderOptionIcon(opt)}
+                                  size={14}
+                                  color="#FFFFFF"
+                                />
+                                <Text
+                                  style={{
+                                    fontSize: Math.round(14 * scale()),
+                                    lineHeight: Math.round(18 * scale()),
+                                    fontWeight: "400",
+                                    color: "#FFFFFF",
+                                  }}
+                                >
+                                  {label}
+                                </Text>
+                              </View>
+                            ),
+                          };
+                        })
                       }
-                      accessibilityLabel="模组加载器"
-                      onChange={(value) =>
-                        store.setLoaderFilter(value as MarketLoaderOption)
+                      accessibilityLabel={t("market.loader_a11y")}
+                      onChange={(label) =>
+                        store.setLoaderFilter(marketLoaderFromLabel(label))
                       }
                     />
                   </View>
@@ -624,14 +643,14 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       focusId={`${LIST_SCOPE_ID}.filter.version`}
                       size="sm"
                       searchable={true}
-                      searchPlaceholder="搜索版本..."
+                      searchPlaceholder={t("market.search_version_placeholder")}
                       maxDropdownHeight={288}
-                      value={() => store.versionFilter()}
+                      value={() => store.selectedVersionLabel()}
                       options={() =>
                         store.releaseVersionOptions().map((ver) => ({ value: ver }))
                       }
-                      accessibilityLabel="游戏版本（仅正式版）"
-                      onChange={(value) => store.setVersionFilter(value)}
+                      accessibilityLabel={t("market.version_a11y")}
+                      onChange={(value) => store.selectVersionByLabel(value)}
                     />
                   </View>
                 ) : null}
@@ -670,7 +689,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                         ),
                       }))
                     }
-                    accessibilityLabel="内容分类"
+                    accessibilityLabel={t("market.category_a11y")}
                     onChange={(value) => store.selectCategoryByLabel(value)}
                   />
                 </View>
@@ -681,7 +700,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     store.searchQuery().trim().length > 0 ? "primary" : "neutral"
                   }
                   size="sm"
-                  accessibilityLabel="搜索模组与资源"
+                  accessibilityLabel={t("market.search_a11y")}
                   onPress={() => store.setSearchDialogOpen(true)}
                 >
                   <OreIcon name="search" size={16} color="#FFFFFF" />
@@ -702,7 +721,9 @@ export function DownloadsPage(props: DownloadsPageProps) {
             >
               <CalloutBanner
                 tone="danger"
-                title={`无法连接 ${formatProviderLabel(store.providerId())} 模组市场`}
+                title={t("market.connect_error_title", {
+                  provider: formatProviderLabel(store.providerId()),
+                })}
                 description={store.listError() ?? ""}
                 action={
                   <FocusableMarketActionButton
@@ -712,7 +733,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                     size="sm"
                     onPress={() => store.refreshList()}
                   >
-                    重试
+                    {t("common.retry")}
                   </FocusableMarketActionButton>
                 }
               />
@@ -721,7 +742,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
 
           {/* Row 2: Live Horizontal List Rows */}
           <ScrollArea
-            accessibilityLabel="模组市场列表"
+            accessibilityLabel={t("market.list_a11y")}
             scrollY={store.listScrollY()}
             scrollSeq={store.listScrollSeq()}
             onScroll={(e) => store.recordListScrollY(e.offsetY)}
@@ -746,8 +767,10 @@ export function DownloadsPage(props: DownloadsPageProps) {
                 />
               ) : store.items().length === 0 ? (
                 <EmptyState
-                  title="没有找到匹配的模组或资源"
-                  description={`当前筛选条件或搜索关键字在 ${formatProviderLabel(store.providerId())} 上暂无匹配项，可以重置筛选条件或切换其他分类。`}
+                  title={t("market.empty_title")}
+                  description={t("market.empty_desc", {
+                    provider: formatProviderLabel(store.providerId()),
+                  })}
                   bordered={true}
                   action={
                     <View style={{ width: "70%", maxWidth: 320 }}>
@@ -759,7 +782,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                         fullWidth={true}
                         onPress={() => store.resetFilters()}
                       >
-                        重置筛选条件
+                        {t("market.reset_filters")}
                       </FocusableMarketActionButton>
                     </View>
                   }
@@ -815,7 +838,10 @@ export function DownloadsPage(props: DownloadsPageProps) {
                           isLoading={store.loadingMore()}
                           onPress={() => store.loadMore()}
                         >
-                          {`加载更多 (${store.items().length} / ${store.totalHits()})`}
+                          {t("market.load_more", {
+                            loaded: store.items().length,
+                            total: store.totalHits(),
+                          })}
                         </FocusableMarketActionButton>
                       </View>
                     </View>
@@ -861,7 +887,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
                       props.onOpenTaskDrawer?.();
                     }}
                   >
-                    查看任务
+                    {t("market.view_tasks")}
                   </Button>
                 ) : undefined
               }

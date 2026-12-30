@@ -8,6 +8,7 @@ import {
   type CompositeAnimation,
 } from "nsh";
 import { type FocusableRefLike, type SpatialRect, normalizeRect } from "../focus";
+import { t } from "../i18n";
 import { VersionCoverArt } from "./VersionCoverArt";
 
 const HERO_FLIGHT_DURATION_MS = 280;
@@ -257,7 +258,7 @@ export function CoverHeroOverlay(props: { snapshot: CoverHeroSnapshot }) {
   const snap = props.snapshot;
   return (
     <Overlay
-      accessibilityLabel="实例封面过渡层"
+      accessibilityLabel={t("instances.cover_transition_a11y")}
       style={{
         position: "fixed",
         top: 0,

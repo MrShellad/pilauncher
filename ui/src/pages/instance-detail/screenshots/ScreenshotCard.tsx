@@ -3,6 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import type { InstanceScreenshotDto } from "ore/launcher";
 import { OreIcon } from "../../../components/OreIcon";
 import { effectiveInputMode, useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import {
   formatRelativeCaptureTime,
@@ -49,7 +50,9 @@ export function ScreenshotCard(props: ScreenshotCardProps) {
     <BaseButton
       {...cardFocus}
       class="cursor-pointer bg-[#313233] hover:bg-[#3A3B3D] active:bg-[#242526]"
-      accessibilityLabel={`截图 ${shot.displayName}`}
+      accessibilityLabel={t("instanceDetail.screenshots.card_a11y", {
+        name: shot.displayName,
+      })}
       onPress={() => props.onPress()}
       style={{
         flex: 1,
@@ -83,7 +86,9 @@ export function ScreenshotCard(props: ScreenshotCardProps) {
             height: "100%",
             objectFit: "cover",
           }}
-          accessibilityLabel={`${shot.displayName} 缩略图`}
+          accessibilityLabel={t("instanceDetail.screenshots.thumb_a11y", {
+            name: shot.displayName,
+          })}
         />
 
         {resolution ? (

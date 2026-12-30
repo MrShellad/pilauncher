@@ -115,6 +115,8 @@ pub struct GameExitOutcome {
     pub duration_secs: u64,
     /// Optional sanitized crash summary when `exit_code != Some(0)`.
     pub crash_summary: Option<String>,
+    /// Optional structured localization payload for [`Self::crash_summary`].
+    pub crash_summary_i18n: Option<ore_domain::LocalizedText>,
 }
 
 /// Live handle to a launched game session (desktop child process or Android runtime bridge).
@@ -168,4 +170,101 @@ pub trait JavaProcessSpawner: Send + Sync {
         spec: LaunchCommandSpec,
         log_sink: Option<GameLogCallback>,
     ) -> OreResult<Box<dyn RunningGameHandle>>;
+}
+
+/// Pure request payload for running a short-lived headless Java utility (such as Forge / NeoForge
+/// installer processors) without coupling callers to `tokio::process::Command`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadlessJavaRequest {
+    /// Resolved Java executable or Android JRE root binary path.
+    pub java_binary: PathBuf,
+    /// Pre-joined JVM `-cp` classpath string.
+    pub classpath: String,
+    /// Fully qualified Java `Main-Class` name.
+    pub main_class: String,
+    /// Arguments passed after `main_class`.
+    pub args: Vec<String>,
+    /// Environment variables passed to the headless JVM invocation.
+    pub env: BTreeMap<String, String>,
+    /// Working directory for execution.
+    pub working_dir: PathBuf,
+    /// Optional execution timeout in seconds.
+    pub timeout_secs: Option<u64>,
+}
+
+/// Execution output returned by [`JavaHeadlessRunner::run`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadlessJavaOutcome {
+    /// Exit status code (`Some(0)` indicates clean completion).
+    pub exit_code: Option<i32>,
+    /// Captured stdout text (or tail summary on bridged Android workers).
+    pub stdout: String,
+    /// Captured stderr text (or tail summary on bridged Android workers).
+    pub stderr: String,
+}
+
+impl HeadlessJavaOutcome {
+    /// Returns `true` when the headless Java invocation completed with exit code `0`.
+    pub const fn is_success(&self) -> bool {
+        matches!(self.exit_code, Some(0))
+    }
+}
+
+/// Platform boundary for executing headless Java tools (Forge / NeoForge installer processors).
+///
+/// Desktop platforms execute `java -cp ...` directly via `tokio::process::Command`; Android
+/// delegates execution over the private UDS bridge to the isolated `:worker` process.
+#[async_trait]
+pub trait JavaHeadlessRunner: Send + Sync {
+    /// Executes a headless Java tool until completion or cancellation.
+    async fn run(
+        &self,
+        request: HeadlessJavaRequest,
+        cancel: CancellationToken,
+    ) -> OreResult<HeadlessJavaOutcome>;
+}
+
+/// Metadata describing an available Android OpenGL-to-GLES renderer (built-in or external plugin).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AndroidRendererDescriptor {
+    /// Stable renderer identifier (e.g. `"mobileglues"`, `"gl4es"`, or plugin ID).
+    pub id: String,
+    /// Human-readable renderer name shown in Settings and Instance Environment.
+    pub display_name: String,
+    /// `true` when shipped inside OreLauncher's APK; `false` for external plugin APKs.
+    pub is_builtin: bool,
+    /// Minimum OpenGL ES major version required (e.g. `3` for MobileGlues, `2` for GL4ES).
+    pub min_gles_major: u8,
+    /// Optional compatibility note (e.g. recommended Minecraft versions or GPU caveats).
+    pub notes: Option<String>,
+}
+
+/// Platform boundary for discovering built-in and external plugin Android renderers.
+#[async_trait]
+pub trait AndroidRendererCatalog: Send + Sync {
+    /// Lists all renderers available on the active Android device.
+    async fn list_renderers(&self) -> OreResult<Vec<AndroidRendererDescriptor>>;
+}
+
+/// Edition-scoped filesystem lifecycle guard decoupling `ore-app-core` instance/version cleanup
+/// from edition-specific deployment stamps, save directories, and version-pool conventions.
+#[async_trait]
+pub trait InstanceFilesystemGuard: Send + Sync {
+    /// Safely removes an incomplete instance directory strictly confined beneath `instances_root`.
+    async fn remove_instance_dir_safely(
+        &self,
+        instances_root: &std::path::Path,
+        instance_dir: &std::path::Path,
+    ) -> OreResult<()>;
+
+    /// Removes an incomplete `versions/<profile_id>/` directory when its descriptor was not committed.
+    async fn cleanup_incomplete_version_dir(
+        &self,
+        versions_root: &std::path::Path,
+        profile_id: &str,
+    ) -> OreResult<()>;
+
+    /// Returns `true` when `instance_dir` holds user data or a completed deployment stamp that
+    /// must not be wiped during rollback or recovery.
+    async fn instance_has_preserved_user_data(&self, instance_dir: &std::path::Path) -> bool;
 }

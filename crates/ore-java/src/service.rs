@@ -16,10 +16,12 @@ use tracing::{debug, info};
 use uuid::Uuid;
 
 use crate::core::matcher::{select_best_runtime, sort_runtimes};
+#[allow(unused_imports)]
 use crate::core::parser::{parse_java_properties_output, parse_release_file};
 use crate::download::download_managed_java;
 use crate::platform::{
-    configure_hidden_command, discover_candidate_paths, resolve_launch_and_probe_paths,
+    configure_hidden_command, default_download_provider, discover_candidate_paths, probe_runtime,
+    resolve_launch_and_probe_paths,
 };
 
 /// Cross-platform Java runtime manager backed by OS probing and the universal [`Downloader`].
@@ -91,7 +93,7 @@ impl JavaManager for DefaultJavaManager {
         let mut runtimes: Vec<JavaRuntime> = stream::iter(unique_targets)
             .map(|(launch_path, probe_path)| async move {
                 let is_managed = self.is_under_managed_root(&launch_path);
-                probe_resolved_pair(&launch_path, &probe_path, is_managed)
+                probe_runtime(&launch_path, &probe_path, is_managed)
                     .await
                     .ok()
             })
@@ -119,7 +121,7 @@ impl JavaManager for DefaultJavaManager {
             })?;
 
         let is_managed = self.is_under_managed_root(&resolved.0);
-        probe_resolved_pair(&resolved.0, &resolved.1, is_managed).await
+        probe_runtime(&resolved.0, &resolved.1, is_managed).await
     }
 
     async fn download_runtime(
@@ -156,7 +158,7 @@ impl JavaManager for DefaultJavaManager {
         }
         self.download_runtime(
             required_major,
-            JavaDownloadProvider::Adoptium,
+            default_download_provider(),
             cancel,
             on_progress,
         )
@@ -164,7 +166,8 @@ impl JavaManager for DefaultJavaManager {
     }
 }
 
-async fn probe_resolved_pair(
+#[allow(dead_code)]
+pub(crate) async fn probe_desktop_pair(
     launch_path: &Path,
     probe_path: &Path,
     is_managed: bool,
@@ -230,6 +233,7 @@ async fn probe_resolved_pair(
     })
 }
 
+#[allow(dead_code)]
 async fn read_release_hint(java_bin: &Path) -> Option<crate::ParsedJavaInfo> {
     let release_path = java_bin.parent()?.parent()?.join("release");
     let content = tokio::fs::read_to_string(release_path).await.ok()?;

@@ -4,11 +4,13 @@
 //! or custom self-hosted mirrors).
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use ore_domain::{
     MarketCategory, MarketContentKind, MarketProjectDetail, MarketProjectSummary,
-    MarketProjectVersion, MarketSearchQuery, MarketSearchResult, MarketVersionFile, OreResult,
+    MarketProjectVersion, MarketSearchQuery, MarketSearchResult, MarketVersionFile, ModLoaderKind,
+    OreResult,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -140,4 +142,75 @@ pub trait MarketplaceProvider: Send + Sync {
     ) -> OreResult<HashMap<u64, MarketBatchFileInfo>> {
         Ok(HashMap::new())
     }
+}
+
+/// Direct downloadable client file parsed from a modpack manifest (e.g. Modrinth `.mrpack`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModpackFileSpec {
+    /// Sanitized instance-relative destination path (e.g. `mods/sodium.jar`).
+    pub relative_path: PathBuf,
+    /// Candidate download URLs (first is primary, remainder are fallbacks).
+    pub downloads: Vec<String>,
+    /// Expected file size in bytes (`0` when unspecified).
+    pub file_size: u64,
+    /// Optional SHA-1 hex digest.
+    pub sha1: Option<String>,
+    /// Optional SHA-512 hex digest.
+    pub sha512: Option<String>,
+}
+
+/// Deferred numeric file reference requiring upstream hydration via
+/// [`MarketplaceProvider::get_files_batch`] (e.g. CurseForge `manifest.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModpackDeferredFileRef {
+    /// Upstream project ID.
+    pub project_id: u64,
+    /// Upstream file ID.
+    pub file_id: u64,
+    /// Whether this entry is required for installation.
+    pub required: bool,
+}
+
+/// Normalized modpack archive descriptor produced by a [`ModpackFormatAdapter`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedModpackArchive {
+    /// Stable format identifier matching [`ModpackFormatAdapter::format_id`].
+    pub format_id: &'static str,
+    /// Display name declared inside the modpack manifest.
+    pub name: String,
+    /// Required Minecraft version ID (e.g. `"1.21.4"`).
+    pub game_version: String,
+    /// Required mod loader family.
+    pub loader_kind: ModLoaderKind,
+    /// Optional exact mod loader version string.
+    pub loader_version: Option<String>,
+    /// Optional overrides subdirectory name inside the archive (e.g. `"overrides"`).
+    pub overrides_dir: Option<String>,
+    /// Direct downloadable client files (already carrying URLs and hashes).
+    pub direct_files: Vec<ModpackFileSpec>,
+    /// Deferred file IDs needing batch resolution through the active [`MarketplaceProvider`].
+    pub deferred_files: Vec<ModpackDeferredFileRef>,
+}
+
+/// Pluggable modpack archive format handler (**L1**), implemented independently by
+/// `ore-market-modrinth` (`.mrpack`) and `ore-market-curseforge` (`.zip`) and injected
+/// as a registry list into `ore-app-core` at bootstrap.
+pub trait ModpackFormatAdapter: Send + Sync {
+    /// Stable lowercase format identifier (e.g. `"mrpack"`, `"curseforge_zip"`).
+    fn format_id(&self) -> &'static str;
+
+    /// Returns `true` when `archive_path` contains this format's manifest (blocking IO).
+    fn matches_archive(&self, archive_path: &Path) -> bool;
+
+    /// Parses the archive's manifest into a normalized [`ParsedModpackArchive`] (blocking IO).
+    fn parse_archive(&self, archive_path: &Path) -> OreResult<ParsedModpackArchive>;
+
+    /// Safely extracts override files into `dest_dir`, checking `cancel` per entry (blocking IO).
+    fn extract_overrides(
+        &self,
+        archive_path: &Path,
+        overrides_dir: Option<&str>,
+        dest_dir: &Path,
+        cancel: &CancellationToken,
+    ) -> OreResult<u64>;
 }

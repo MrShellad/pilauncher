@@ -13,4 +13,7 @@ pub mod catalog;
 
 pub use backend_null::NullAudioBackend;
 pub use backend_rodio::RodioAudioBackend;
-pub use catalog::{CustomFolderMusicSource, LocalJavaMenuMusicSource, humanize_track_title};
+pub use catalog::{
+    CustomFolderMusicSource, DefaultMusicCatalogScanner, LocalJavaMenuMusicSource,
+    humanize_track_title,
+};

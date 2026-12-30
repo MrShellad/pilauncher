@@ -2,6 +2,7 @@ import { Canvas, Text, View, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { CalloutBanner, ScrollArea } from "nsh-oreui";
 import { effectiveInputMode, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import { logicalViewport, pxBorder, rem, scaled } from "../../layout/uiScale";
 import { OreIcon, type OreIconName } from "../OreIcon";
@@ -22,7 +23,13 @@ export interface ChooseSourceStepProps {
 }
 
 const LOADER_CHIPS: readonly { label: string; icon: OreIconName; color: string }[] = [
-  { label: "原版", icon: "vanilla", color: "#7EE05A" },
+  {
+    get label() {
+      return t("loaders.vanilla_short");
+    },
+    icon: "vanilla",
+    color: "#7EE05A",
+  },
   { label: "NeoForge", icon: "neoforge", color: "#FFA94D" },
   { label: "Fabric", icon: "fabric", color: "#E8D5B7" },
   { label: "Forge", icon: "forge", color: "#74C0FC" },
@@ -30,10 +37,34 @@ const LOADER_CHIPS: readonly { label: string; icon: OreIconName; color: string }
 ];
 
 const MODPACK_CHIPS: readonly { label: string; icon: OreIconName; color: string }[] = [
-  { label: "性能优化", icon: "cat-optimization", color: "#74C0FC" },
-  { label: "冒险探索", icon: "cat-adventure", color: "#7EE05A" },
-  { label: "科技魔法", icon: "cat-magic", color: "#C4B5FD" },
-  { label: "轻量原版风", icon: "cat-lightweight", color: "#FFE066" },
+  {
+    get label() {
+      return t("createInstance.choose.chip_optimization");
+    },
+    icon: "cat-optimization",
+    color: "#74C0FC",
+  },
+  {
+    get label() {
+      return t("createInstance.choose.chip_adventure");
+    },
+    icon: "cat-adventure",
+    color: "#7EE05A",
+  },
+  {
+    get label() {
+      return t("createInstance.choose.chip_tech_magic");
+    },
+    icon: "cat-magic",
+    color: "#C4B5FD",
+  },
+  {
+    get label() {
+      return t("createInstance.choose.chip_lightweight");
+    },
+    icon: "cat-lightweight",
+    color: "#FFE066",
+  },
 ];
 
 function PixelChip(props: { label: string; icon: OreIconName; color: string }) {
@@ -240,7 +271,7 @@ function ModpackMosaicBanner(props: { height: () => number }) {
             color: "#74C0FC",
           }}
         >
-          一键自动部署
+          {t("createInstance.choose.modpack_banner_tag")}
         </Text>
       </View>
     </View>
@@ -310,7 +341,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
         <BaseButton
           {...customFocus}
           class="cursor-pointer bg-[#313233] hover:bg-[#38393B] active:bg-[#262729]"
-          accessibilityLabel="自定义实例"
+          accessibilityLabel={t("createInstance.choose.custom_title")}
           onPress={props.onSelectCustom}
           style={{
             flex: stackCards() ? undefined : 1,
@@ -369,7 +400,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
                   color: "#FFFFFF",
                 }}
               >
-                推荐
+                {t("createInstance.choose.recommended_tag")}
               </Text>
             </View>
             <View
@@ -391,7 +422,9 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
                   color: "#FFFFFF",
                 }}
               >
-                {`最新正式版 ${props.latestRelease()}`}
+                {t("createInstance.choose.latest_release_tag", {
+                  version: props.latestRelease(),
+                })}
               </Text>
             </View>
           </View>
@@ -421,9 +454,11 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
                   gap: rem(0.4),
                 }}
               >
-                <Text style={TYPO.header5}>自定义实例</Text>
+                <Text style={TYPO.header5}>
+                  {t("createInstance.choose.custom_title")}
+                </Text>
                 <Text style={TYPO.meta}>
-                  自由组合游戏版本、模组加载器与独立目录
+                  {t("createInstance.choose.custom_desc")}
                 </Text>
               </View>
               <View
@@ -447,7 +482,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
             <CardActionStrip
               variant="primary"
               icon="sliders"
-              label="开始自定义配置"
+              label={t("createInstance.choose.custom_cta")}
             />
           </View>
         </BaseButton>
@@ -456,7 +491,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
         <BaseButton
           {...modpackFocus}
           class="cursor-pointer bg-[#313233] hover:bg-[#38393B] active:bg-[#262729]"
-          accessibilityLabel="浏览整合包"
+          accessibilityLabel={t("createInstance.choose.modpack_title")}
           onPress={props.onSelectModpack}
           style={{
             flex: stackCards() ? undefined : 1,
@@ -506,9 +541,11 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
                   gap: rem(0.4),
                 }}
               >
-                <Text style={TYPO.header5}>浏览整合包</Text>
+                <Text style={TYPO.header5}>
+                  {t("createInstance.choose.modpack_title")}
+                </Text>
                 <Text style={TYPO.meta}>
-                  在线搜索并安装社区精选整合包为独立实例
+                  {t("createInstance.choose.modpack_desc")}
                 </Text>
               </View>
               <View
@@ -532,7 +569,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
             <CardActionStrip
               variant="secondary"
               icon="search"
-              label="浏览整合包市场"
+              label={t("createInstance.choose.modpack_cta")}
             />
           </View>
         </BaseButton>
@@ -542,7 +579,7 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
       <BaseButton
         {...importFocus}
         class="cursor-pointer bg-[#2B2C2E] hover:bg-[#343537] active:bg-[#242526]"
-        accessibilityLabel="从外部导入实例"
+        accessibilityLabel={t("createInstance.choose.import_title")}
         onPress={props.onSelectImport}
         style={{
           width: "100%",
@@ -588,9 +625,11 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
               gap: rem(0.2),
             }}
           >
-            <Text style={TYPO.bodyActive}>从外部导入实例</Text>
+            <Text style={TYPO.bodyActive}>
+              {t("createInstance.choose.import_title")}
+            </Text>
             <Text class="truncate" style={TYPO.meta}>
-              支持导入本地 .mrpack、MultiMC / Prism 整合包与现有 .minecraft 目录
+              {t("createInstance.choose.import_desc")}
             </Text>
           </View>
         </View>
@@ -600,29 +639,23 @@ export function ChooseSourceStep(props: ChooseSourceStepProps) {
             flexShrink: 0,
             paddingHorizontal: rem(1.2),
             paddingVertical: rem(0.6),
-            backgroundColor: "#222325",
+            backgroundColor: "#3C8527",
             borderWidth: border(),
-            borderColor: "#48494A",
+            borderColor: "#1E1E1F",
           }}
         >
-          <Text style={TYPO.meta}>即将推出</Text>
+          <Text style={{ ...TYPO.meta, color: "#FFFFFF" }}>
+            {t("createInstance.choose.import_cta")}
+          </Text>
         </View>
       </BaseButton>
-
-      {props.selectedSource() === "import" ? (
-        <CalloutBanner
-          tone="info"
-          title="外部导入将在后续里程碑开放"
-          description="后续将支持导入 .mrpack、MultiMC / Prism 及 .minecraft 目录。"
-        />
-      ) : null}
     </View>
   );
 
   return (
     <View class="flex-1 min-h-0 w-full">
       {useScrollFallback() ? (
-        <ScrollArea accessibilityLabel="新建实例向导内容">
+        <ScrollArea accessibilityLabel={t("createInstance.choose.scroll_a11y")}>
           <View
             style={{
               width: "100%",

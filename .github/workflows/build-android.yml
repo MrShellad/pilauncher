@@ -1,0 +1,399 @@
+name: Build Android APK (Manual)
+
+# Manual trigger only — never runs automatically on push, pull_request, or schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "Target Android ABI(s)"
+        required: true
+        default: "arm64-v8a"
+        type: choice
+        options:
+          - arm64-v8a
+          - arm64-v8a,armeabi-v7a
+          - arm64-v8a,x86_64
+      profile:
+        description: "Rust link optimization (fast-test = Thin LTO; release = Fat LTO)"
+        required: true
+        default: "fast-test"
+        type: choice
+        options:
+          - fast-test
+          - release
+      inject_credentials:
+        description: "Inject Microsoft Client ID & CurseForge API Key from repository Secrets"
+        required: true
+        default: true
+        type: boolean
+      signing:
+        description: "APK signing mode (release requires ANDROID_KEYSTORE_* secrets)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+      format:
+        description: "Output package format"
+        required: true
+        default: "apk"
+        type: choice
+        options:
+          - apk
+          - aab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-manual-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build-android:
+    name: Build Android (${{ inputs.abi }} / ${{ inputs.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve pinned toolchain, NSH revision, and Rust targets
+        id: meta
+        env:
+          INPUT_ABI: ${{ inputs.abi }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, pathlib, re
+
+          cargo_toml = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m_rev = re.search(
+              r'https://github\.com/longbridge/nsh["\']\s*,\s*rev\s*=\s*["\']([0-9a-f]{7,40})["\']',
+              cargo_toml,
+          )
+          if not m_rev:
+              raise SystemExit("Failed to parse longbridge/nsh rev from Cargo.toml")
+          nsh_rev = m_rev.group(1)
+
+          toolchain_toml = pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8")
+          m_tc = re.search(r'channel\s*=\s*["\']([^"\']+)["\']', toolchain_toml)
+          rust_version = m_tc.group(1) if m_tc else "stable"
+
+          nsh_json = json.loads(pathlib.Path("ui/nsh.json").read_text(encoding="utf-8"))
+          app_version = nsh_json.get("version", "0.1.0")
+          app_name = nsh_json.get("name", "OreLauncher")
+
+          abi_to_target = {
+              "arm64-v8a": "aarch64-linux-android",
+              "armeabi-v7a": "armv7-linux-androideabi",
+              "x86_64": "x86_64-linux-android",
+          }
+          abis = [a.strip() for a in os.environ["INPUT_ABI"].split(",") if a.strip()]
+          targets = []
+          for abi in abis:
+              if abi not in abi_to_target:
+                  raise SystemExit(f"Unsupported Android ABI: {abi}")
+              targets.append(abi_to_target[abi])
+
+          print(f"nsh_rev={nsh_rev}")
+          print(f"rust_version={rust_version}")
+          print(f"app_version={app_version}")
+          print(f"app_name={app_name}")
+          print(f"rust_targets={','.join(targets)}")
+          print(f"abi_slug={'-'.join(abis)}")
+          PY
+
+      - name: Install native build dependencies (clang / libclang for quickjs-jit-sys)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev pkg-config
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Rust toolchain and Android targets
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.meta.outputs.rust_version }}
+          targets: ${{ steps.meta.outputs.rust_targets }}
+
+      - name: Ensure Android SDK (platform 36, build-tools, NDK)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK root not found at $SDK_ROOT" >&2
+            exit 1
+          fi
+
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -r | head -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+
+          PACKAGES=()
+          if [ ! -f "$SDK_ROOT/platforms/android-36/android.jar" ]; then
+            PACKAGES+=("platforms;android-36")
+          fi
+          if [ ! -d "$SDK_ROOT/build-tools" ] || [ -z "$(ls -A "$SDK_ROOT/build-tools" 2>/dev/null)" ]; then
+            PACKAGES+=("build-tools;36.0.0")
+          fi
+          if [ ! -d "$SDK_ROOT/ndk" ] || [ -z "$(ls -A "$SDK_ROOT/ndk" 2>/dev/null)" ]; then
+            PACKAGES+=("ndk;27.3.13750724")
+          fi
+          if [ "${#PACKAGES[@]}" -gt 0 ]; then
+            echo "Installing Android SDK packages: ${PACKAGES[*]}"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "${PACKAGES[@]}" >/dev/null
+          fi
+
+          NDK_DIR="${ANDROID_NDK_HOME:-}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR="$(find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          fi
+          BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$BUILD_TOOLS_DIR" >> "$GITHUB_ENV"
+          echo "Resolved SDK=$SDK_ROOT, NDK=$NDK_DIR, build-tools=$BUILD_TOOLS_DIR"
+
+      - name: Cache Cargo registry and git checkouts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+          key: cargo-android-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'ui/nsh.json') }}
+          restore-keys: |
+            cargo-android-${{ runner.os }}-
+
+      - name: Cache NSH CLI and Android Java runtime (classes.dex)
+        id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/nsh-ci/src
+            ~/.cache/nsh-ci/bin/nsh
+            ~/.cache/nsh-ci/runtime/android/release/classes.dex
+          key: nsh-cli-android-v1-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.nsh_rev }}
+
+      - name: Build NSH CLI and compile Android Java runtime (on cache miss)
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
+        env:
+          NSH_REV: ${{ steps.meta.outputs.nsh_rev }}
+        run: |
+          set -euo pipefail
+          NSH_ROOT="$HOME/.cache/nsh-ci"
+          NSH_SRC="$NSH_ROOT/src"
+          NSH_BIN="$NSH_ROOT/bin"
+          NSH_RT_OUT="$NSH_ROOT/runtime/android/release"
+
+          rm -rf "$NSH_SRC" "$NSH_ROOT/cli-target"
+          mkdir -p "$NSH_SRC" "$NSH_BIN" "$NSH_RT_OUT"
+
+          git init "$NSH_SRC"
+          git -C "$NSH_SRC" remote add origin https://github.com/longbridge/nsh.git
+          git -C "$NSH_SRC" fetch --depth 1 origin "$NSH_REV"
+          git -C "$NSH_SRC" checkout --detach FETCH_HEAD
+
+          # 1. Build nsh CLI binary
+          cargo build \
+            --manifest-path "$NSH_SRC/Cargo.toml" \
+            -p nsh-cli \
+            --release \
+            --target-dir "$NSH_ROOT/cli-target"
+          cp "$NSH_ROOT/cli-target/release/nsh" "$NSH_BIN/nsh"
+          chmod +x "$NSH_BIN/nsh"
+          rm -rf "$NSH_ROOT/cli-target"
+
+          # 2. Compile nsh-platform-android Java runtime -> classes.dex
+          CLASSES_DIR="$RUNNER_TEMP/nsh-java-classes"
+          SRC_LIST="$RUNNER_TEMP/nsh-java-sources.txt"
+          rm -rf "$CLASSES_DIR"
+          mkdir -p "$CLASSES_DIR"
+          find "$NSH_SRC/crates/nsh-platform-android/java" -name '*.java' | sort > "$SRC_LIST"
+
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          javac --release 17 -Xlint:-options -encoding UTF-8 \
+            -classpath "$ANDROID_JAR" \
+            -d "$CLASSES_DIR" \
+            "@$SRC_LIST"
+          jar cf "$RUNNER_TEMP/nsh-classes.jar" -C "$CLASSES_DIR" .
+          "$ANDROID_BUILD_TOOLS/d8" \
+            --min-api 26 \
+            --lib "$ANDROID_JAR" \
+            --output "$NSH_RT_OUT" \
+            "$RUNNER_TEMP/nsh-classes.jar"
+
+          rm -rf "$CLASSES_DIR" "$SRC_LIST" "$RUNNER_TEMP/nsh-classes.jar"
+          ls -lh "$NSH_BIN/nsh" "$NSH_RT_OUT/classes.dex"
+
+      - name: Cache Android Rust build artifacts
+        uses: actions/cache@v4
+        with:
+          path: target/nsh-android-rust
+          key: android-rust-v1-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.abi_slug }}-${{ inputs.profile }}-${{ hashFiles('Cargo.lock', 'ui/nsh.json') }}
+          restore-keys: |
+            android-rust-v1-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.abi_slug }}-${{ inputs.profile }}-
+
+      - name: Package Android artifact
+        env:
+          INPUT_ABI: ${{ inputs.abi }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_FORMAT: ${{ inputs.format }}
+          INPUT_INJECT_CREDS: ${{ inputs.inject_credentials }}
+          INPUT_SIGNING: ${{ inputs.signing }}
+          SECRET_ORE_MSA_CLIENT_ID: ${{ secrets.ORE_MSA_CLIENT_ID }}
+          SECRET_MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+          SECRET_ORE_CF_API_KEY: ${{ secrets.ORE_CURSEFORGE_API_KEY }}
+          SECRET_VITE_CF_API_KEY: ${{ secrets.VITE_CURSEFORGE_API_KEY }}
+          SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          export NSH_RUNTIME="$HOME/.cache/nsh-ci/runtime"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/nsh-android-rust"
+
+          if [ "$INPUT_PROFILE" = "fast-test" ]; then
+            export CARGO_PROFILE_RUNNER_LTO="thin"
+            export CARGO_PROFILE_RUNNER_CODEGEN_UNITS="16"
+            echo "[profile] fast-test enabled (Thin LTO, 16 codegen units)"
+          else
+            echo "[profile] release enabled (Fat LTO, 1 codegen unit)"
+          fi
+
+          if [ "$INPUT_INJECT_CREDS" = "true" ]; then
+            MSA_ID="${SECRET_ORE_MSA_CLIENT_ID:-$SECRET_MICROSOFT_CLIENT_ID}"
+            RAW_CF_KEY="${SECRET_ORE_CF_API_KEY:-$SECRET_VITE_CF_API_KEY}"
+            # Normalize optional surrounding quotes and escaped \$ if copied from .env.
+            CF_KEY="$(RAW_CF_KEY="$RAW_CF_KEY" python3 -c 'import os; v = os.environ.get("RAW_CF_KEY", "").strip(); v = v[1:-1].strip() if len(v) >= 2 and v[0] == v[-1] and v[0] in (chr(34), chr(39)) else v; print(v.replace(r"\$", "$"), end="")')"
+
+            if [ -n "$MSA_ID" ]; then
+              echo "::add-mask::$MSA_ID"
+              export ORE_MSA_CLIENT_ID="$MSA_ID"
+              export MICROSOFT_CLIENT_ID="$MSA_ID"
+              echo "[credentials] Microsoft Client ID injected (len=${#MSA_ID}, redacted)"
+            else
+              echo "::warning::inject_credentials=true, but neither ORE_MSA_CLIENT_ID nor MICROSOFT_CLIENT_ID secret is set."
+            fi
+
+            if [ -n "$CF_KEY" ]; then
+              echo "::add-mask::$CF_KEY"
+              export ORE_CURSEFORGE_API_KEY="$CF_KEY"
+              export VITE_CURSEFORGE_API_KEY="$CF_KEY"
+              echo "[credentials] CurseForge API Key injected (len=${#CF_KEY}, redacted)"
+            else
+              echo "::warning::inject_credentials=true, but neither ORE_CURSEFORGE_API_KEY nor VITE_CURSEFORGE_API_KEY secret is set."
+            fi
+          else
+            echo "[credentials] Skipped credential injection (inject_credentials=false)"
+          fi
+
+          SIGN_ARGS=()
+          KEYSTORE_PATH=""
+          cleanup_keystore() {
+            if [ -n "$KEYSTORE_PATH" ] && [ -f "$KEYSTORE_PATH" ]; then
+              rm -f "$KEYSTORE_PATH"
+            fi
+          }
+          trap cleanup_keystore EXIT
+
+          if [ "$INPUT_SIGNING" = "release" ]; then
+            if [ -z "$SECRET_KEYSTORE_B64" ] || [ -z "$SECRET_KEYSTORE_ALIAS" ] || [ -z "$SECRET_KEYSTORE_PASSWORD" ]; then
+              echo "::error::signing=release requires ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_ALIAS, and ANDROID_KEYSTORE_PASSWORD secrets."
+              exit 1
+            fi
+            KEYSTORE_PATH="$RUNNER_TEMP/orelauncher-release.keystore"
+            printf '%s' "$SECRET_KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
+            export NSH_KEYSTORE_PASSWORD="$SECRET_KEYSTORE_PASSWORD"
+            SIGN_ARGS=(--keystore "$KEYSTORE_PATH" --key-alias "$SECRET_KEYSTORE_ALIAS")
+            echo "[signing] Using release keystore (alias redacted)"
+          else
+            echo "[signing] Using debug keystore"
+          fi
+
+          "$HOME/.cache/nsh-ci/bin/nsh" package ui \
+            --target android \
+            --abi "$INPUT_ABI" \
+            --format "$INPUT_FORMAT" \
+            --out dist/android \
+            "${SIGN_ARGS[@]}" \
+            --verbose
+
+      - name: Verify package, compute SHA-256, and publish summary
+        id: verify
+        env:
+          APP_NAME: ${{ steps.meta.outputs.app_name }}
+          APP_VERSION: ${{ steps.meta.outputs.app_version }}
+          ABI_SLUG: ${{ steps.meta.outputs.abi_slug }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_SIGNING: ${{ inputs.signing }}
+          INPUT_FORMAT: ${{ inputs.format }}
+          INPUT_INJECT_CREDS: ${{ inputs.inject_credentials }}
+        run: |
+          set -euo pipefail
+          SRC_FILE="dist/android/${APP_NAME}.${INPUT_FORMAT}"
+          if [ ! -f "$SRC_FILE" ]; then
+            echo "Expected output package not found: $SRC_FILE" >&2
+            ls -la dist/android || true
+            exit 1
+          fi
+
+          if [ "$INPUT_FORMAT" = "apk" ]; then
+            "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose "$SRC_FILE"
+            "$ANDROID_BUILD_TOOLS/aapt2" dump badging "$SRC_FILE" | head -n 20
+          fi
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          OUT_NAME="${APP_NAME}-${APP_VERSION}-${ABI_SLUG}-${INPUT_SIGNING}-${SHORT_SHA}.${INPUT_FORMAT}"
+          OUT_FILE="dist/android/${OUT_NAME}"
+          mv "$SRC_FILE" "$OUT_FILE"
+
+          (cd dist/android && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")
+          SHA256="$(awk '{print $1}' "dist/android/${OUT_NAME}.sha256")"
+          SIZE_HUMAN="$(du -h "$OUT_FILE" | awk '{print $1}')"
+
+          echo "artifact_name=${APP_NAME}-android-${ABI_SLUG}-${INPUT_SIGNING}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Android Build Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **File** | \`${OUT_NAME}\` |"
+            echo "| **Size** | \`${SIZE_HUMAN}\` |"
+            echo "| **ABI(s)** | \`${ABI_SLUG}\` |"
+            echo "| **Profile** | \`${INPUT_PROFILE}\` |"
+            echo "| **Signing** | \`${INPUT_SIGNING}\` |"
+            echo "| **Credentials Injected** | \`${INPUT_INJECT_CREDS}\` |"
+            echo "| **SHA-256** | \`${SHA256}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.verify.outputs.artifact_name }}
+          path: |
+            dist/android/*.apk
+            dist/android/*.aab
+            dist/android/*.sha256
+          retention-days: 14
+          if-no-files-found: error

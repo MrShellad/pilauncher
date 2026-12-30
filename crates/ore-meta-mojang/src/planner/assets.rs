@@ -61,8 +61,12 @@ pub(super) fn build_assets_artifacts(
         });
     }
 
-    let plan = DownloadPlan::new(
-        format!("Minecraft {version_id} 资源文件"),
+    let plan = DownloadPlan::new_localized(
+        ore_domain::LocalizedText::new(
+            "tasks.title.mc_assets",
+            format!("Minecraft {version_id} Assets"),
+        )
+        .with_param("version", version_id),
         ResourceKind::MinecraftAsset,
     )
     .add_stage(TaskStage::DownloadingAssets, jobs);

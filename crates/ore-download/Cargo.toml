@@ -17,6 +17,7 @@ flate2.workspace = true
 futures.workspace = true
 hex.workspace = true
 httpdate.workspace = true
+lzma-rust2.workspace = true
 ore-domain.workspace = true
 ore-event.workspace = true
 ore-ports.workspace = true

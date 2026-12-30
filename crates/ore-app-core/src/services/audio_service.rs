@@ -8,14 +8,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use ore_audio::{CustomFolderMusicSource, LocalJavaMenuMusicSource};
 use ore_domain::{
     AudioBlockReason, AudioError, AudioRuntimeSnapshot, AudioSettings, AuthProviderKind,
     CURRENT_GAME_MUSIC_CONSENT_VERSION, InstanceStatus, MusicPlaybackStatus, MusicSourceKind,
     OreResult,
 };
 use ore_event::{EventBus, OreEvent};
-use ore_ports::{AccountRepository, AudioPlaybackBackend, AudioTrackEntry, MusicCatalogSource};
+use ore_ports::{AccountRepository, AudioPlaybackBackend, AudioTrackEntry, MusicCatalogScanner};
 use parking_lot::Mutex;
 use tokio::sync::broadcast::error::RecvError;
 use tracing::{info, warn};
@@ -101,9 +100,9 @@ fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
     }
 }
 
-/// Orchestrates launcher background music playback with strict正版 & consent gates.
+/// Orchestrates launcher background music playback with strict official-account & consent gates.
 pub struct AudioService {
-    assets_dir: PathBuf,
+    scanner: Arc<dyn MusicCatalogScanner>,
     accounts: Arc<dyn AccountRepository>,
     settings: Arc<SettingsService>,
     backend: Arc<dyn AudioPlaybackBackend>,
@@ -115,14 +114,14 @@ impl AudioService {
     /// Creates an [`AudioService`] and starts its lightweight EventBus watcher when a Tokio
     /// runtime is active.
     pub fn new(
-        assets_dir: PathBuf,
+        scanner: Arc<dyn MusicCatalogScanner>,
         accounts: Arc<dyn AccountRepository>,
         settings: Arc<SettingsService>,
         backend: Arc<dyn AudioPlaybackBackend>,
         events: EventBus,
     ) -> Arc<Self> {
         let svc = Arc::new(Self {
-            assets_dir,
+            scanner,
             accounts,
             settings,
             backend,
@@ -199,7 +198,9 @@ impl AudioService {
         let has_msa = self.has_microsoft_account().await?;
         if !has_msa {
             return Err(AudioError::Blocked {
-                reason: "需先登录微软正版账号后，方可授权读取本机游戏音乐。".to_owned(),
+                reason:
+                    "Sign in with a Microsoft account before authorizing local game music playback."
+                        .to_owned(),
             }
             .into());
         }
@@ -251,13 +252,15 @@ impl AudioService {
             if target_source == MusicSourceKind::LocalGameMenu {
                 if !has_msa {
                     return Err(AudioError::Blocked {
-                        reason: "需先登录微软正版账号后，方可启用本机游戏主菜单音乐。".to_owned(),
+                        reason: "Sign in with a Microsoft account before enabling local game menu music."
+                            .to_owned(),
                     }
                     .into());
                 }
                 if !app_settings.audio.has_valid_game_music_consent() {
                     return Err(AudioError::Blocked {
-                        reason: "启用本机游戏主菜单音乐前，请先阅读并同意知情授权声明。".to_owned(),
+                        reason: "Please review and accept the read-only access notice before enabling local game menu music."
+                            .to_owned(),
                     }
                     .into());
                 }
@@ -328,7 +331,7 @@ impl AudioService {
         if let Some(reason) = self.evaluate_block_reason(&app_settings.audio, has_msa) {
             self.stop_internal();
             return Err(AudioError::Blocked {
-                reason: format!("音频当前不可播放（{}）", reason.as_str()),
+                reason: format!("Audio playback is currently blocked ({}).", reason.as_str()),
             }
             .into());
         }
@@ -531,11 +534,10 @@ impl AudioService {
     }
 
     fn scan_catalogs_into_state(&self, audio: &AudioSettings) -> OreResult<()> {
-        let menu_source = LocalJavaMenuMusicSource::new(&self.assets_dir);
-        let custom_source = CustomFolderMusicSource::new(audio.custom_folder_path.clone());
-
-        let local_menu_tracks = menu_source.scan()?;
-        let custom_tracks = custom_source.scan()?;
+        let local_menu_tracks = self.scanner.scan_local_game_menu()?;
+        let custom_tracks = self
+            .scanner
+            .scan_custom_folder(audio.custom_folder_path.as_deref())?;
 
         let mut st = self.state.lock();
         st.local_menu_tracks = local_menu_tracks;
@@ -814,8 +816,10 @@ mod tests {
             events.clone(),
         ));
         let backend = Arc::new(NullAudioBackend::new(true));
+        let scanner: Arc<dyn MusicCatalogScanner> =
+            Arc::new(ore_audio::DefaultMusicCatalogScanner::new(&assets_dir));
         let svc = AudioService::new(
-            assets_dir.clone(),
+            scanner,
             account_repo.clone(),
             settings.clone(),
             backend.clone(),

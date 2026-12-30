@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use ore_domain::{InstalledMod, OreError, OreResult, StorageError};
-use ore_edition_java::inspect_mod_jar_blocking;
+use ore_ports::ContentArchiveInspector;
 
 const MAX_PARSE_THREADS: usize = 8;
 
@@ -57,6 +57,7 @@ struct ScannedFileCandidate {
 pub(crate) fn scan_mods_dir_cached_blocking(
     mods_dir: &Path,
     existing_cache: &HashMap<String, InstalledMod>,
+    inspector: &dyn ContentArchiveInspector,
 ) -> OreResult<ModScanOutcome> {
     if !mods_dir.is_dir() {
         return Ok(ModScanOutcome {
@@ -112,7 +113,7 @@ pub(crate) fn scan_mods_dir_cached_blocking(
     }
 
     let parsed_count = misses.len();
-    let parsed_misses = parse_misses_parallel(misses);
+    let parsed_misses = parse_misses_parallel(misses, inspector);
     for (key, parsed) in parsed_misses {
         next_cache.insert(key, parsed.clone());
         hits.push(parsed);
@@ -129,7 +130,10 @@ pub(crate) fn scan_mods_dir_cached_blocking(
     })
 }
 
-fn parse_misses_parallel(misses: Vec<ScannedFileCandidate>) -> Vec<(String, InstalledMod)> {
+fn parse_misses_parallel(
+    misses: Vec<ScannedFileCandidate>,
+    inspector: &dyn ContentArchiveInspector,
+) -> Vec<(String, InstalledMod)> {
     if misses.is_empty() {
         return Vec::new();
     }
@@ -137,7 +141,7 @@ fn parse_misses_parallel(misses: Vec<ScannedFileCandidate>) -> Vec<(String, Inst
         return misses
             .into_iter()
             .filter_map(|cand| {
-                let mut item = inspect_mod_jar_blocking(&cand.path, None).ok()?;
+                let mut item = inspector.inspect_mod_jar(&cand.path, None).ok()?;
                 item.file_name = cand.file_name;
                 item.enabled = cand.enabled;
                 Some((cand.cache_key, item))
@@ -156,7 +160,7 @@ fn parse_misses_parallel(misses: Vec<ScannedFileCandidate>) -> Vec<(String, Inst
                 chunk
                     .iter()
                     .filter_map(|cand| {
-                        let mut item = inspect_mod_jar_blocking(&cand.path, None).ok()?;
+                        let mut item = inspector.inspect_mod_jar(&cand.path, None).ok()?;
                         item.file_name = cand.file_name.clone();
                         item.enabled = cand.enabled;
                         Some((cand.cache_key.clone(), item))

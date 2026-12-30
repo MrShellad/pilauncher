@@ -14,11 +14,9 @@ use ore_domain::{
     InstalledContentPack, InstalledMod, InstalledModDependencyEdge, InstalledModRecord,
     MarketDependencyKind, ModPlatformDependency, ResourceKind,
 };
-use ore_edition_java::{
-    cache_icon_bytes_to_dir, extract_mod_jar_icon_blocking, extract_pack_icon_blocking,
-};
 use ore_ports::{
-    Downloader, FetchRequest, MarketplaceProvider, MetaCacheRepository, ModDependencyRepository,
+    ContentArchiveInspector, Downloader, FetchRequest, MarketplaceProvider, MetaCacheRepository,
+    ModDependencyRepository,
 };
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -58,6 +56,7 @@ pub struct ModIconResolver {
     meta_cache: Arc<dyn MetaCacheRepository>,
     providers: Vec<Arc<dyn MarketplaceProvider>>,
     downloader: Arc<dyn Downloader>,
+    inspector: Arc<dyn ContentArchiveInspector>,
     icon_cache_dir: PathBuf,
     allow_platform_network: bool,
 }
@@ -69,6 +68,7 @@ impl ModIconResolver {
         meta_cache: Arc<dyn MetaCacheRepository>,
         providers: Vec<Arc<dyn MarketplaceProvider>>,
         downloader: Arc<dyn Downloader>,
+        inspector: Arc<dyn ContentArchiveInspector>,
         icon_cache_dir: PathBuf,
         allow_platform_network: bool,
     ) -> Self {
@@ -77,6 +77,7 @@ impl ModIconResolver {
             meta_cache,
             providers,
             downloader,
+            inspector,
             icon_cache_dir,
             allow_platform_network,
         }
@@ -198,7 +199,7 @@ impl ModIconResolver {
                 if outcome.version_id.is_some() {
                     mods[idx].version_id = outcome.version_id;
                 }
-                if mods[idx].version == "未知版本"
+                if (mods[idx].version == "unknown" || mods[idx].version.is_empty())
                     && let Some(ver_num) = outcome.version_number
                     && !ver_num.trim().is_empty()
                 {
@@ -224,8 +225,9 @@ impl ModIconResolver {
             }
             let jar_path = mods_dir.join(&mods[idx].file_name);
             let cache_dir = self.icon_cache_dir.clone();
+            let inspector = self.inspector.clone();
             let extracted = tokio::task::spawn_blocking(move || {
-                extract_mod_jar_icon_blocking(&jar_path, &cache_dir)
+                inspector.extract_mod_jar_icon(&jar_path, &cache_dir)
             })
             .await
             .ok()
@@ -370,8 +372,9 @@ impl ModIconResolver {
             }
             let pack_path = packs_dir.join(&pack.file_name);
             let cache_dir = self.icon_cache_dir.clone();
+            let inspector = self.inspector.clone();
             let extracted = tokio::task::spawn_blocking(move || {
-                extract_pack_icon_blocking(&pack_path, &cache_dir)
+                inspector.extract_pack_icon(&pack_path, &cache_dir)
             })
             .await
             .ok()
@@ -837,6 +840,7 @@ impl ModIconResolver {
         for url in urls_to_fetch {
             let downloader = self.downloader.clone();
             let cache_dir = self.icon_cache_dir.clone();
+            let inspector = self.inspector.clone();
             let sem = sem.clone();
             let cancel = cancel.clone();
             handles.push(tokio::spawn(async move {
@@ -852,7 +856,7 @@ impl ModIconResolver {
                 }
                 let bytes = resp.body;
                 let saved = tokio::task::spawn_blocking(move || {
-                    cache_icon_bytes_to_dir(&cache_dir, &bytes)
+                    inspector.cache_icon_bytes(&cache_dir, &bytes)
                 })
                 .await
                 .ok()

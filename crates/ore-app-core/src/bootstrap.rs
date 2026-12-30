@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ore_audio::{NullAudioBackend, RodioAudioBackend};
+use ore_audio::{DefaultMusicCatalogScanner, NullAudioBackend, RodioAudioBackend};
 use ore_auth::{MicrosoftAuthProvider, resolve_msa_client_id};
 use ore_diagnostics::{
     DiagnosticContext, LogEntry, LogRingBuffer, build_diagnostic_report, clear_global_logs,
@@ -14,21 +14,34 @@ use ore_diagnostics::{
 use ore_domain::{AppSettings, GameEdition, JavaRuntime, OreError, OreResult, StorageError};
 use ore_download::UniversalDownloader;
 use ore_edition_bedrock::BedrockEditionStub;
-use ore_edition_java::{JavaEditionPaths, JavaEditionRuntime};
+use ore_edition_java::{
+    JavaContentArchiveInspector, JavaEditionPaths, JavaEditionRuntime, JavaInstanceFilesystemGuard,
+    LocalPanoramaCatalog, default_renderer_catalog,
+};
 use ore_event::EventBus;
 use ore_java::DefaultJavaManager;
-use ore_market_curseforge::{CurseForgeMarketClient, resolve_curseforge_api_key};
-use ore_market_modrinth::ModrinthMarketClient;
+use ore_market_curseforge::{
+    CurseForgeMarketClient, CurseForgeModpackAdapter, resolve_curseforge_api_key,
+};
+use ore_market_modrinth::{ModrinthMarketClient, MrpackModpackAdapter};
 use ore_meta_mojang::{MojangMetaClient, MojangMetadataSource, MojangPoolPaths};
+use ore_pack_transfer::{DefaultPackArchiveCodec, default_external_launcher_adapters};
 use ore_ports::{
-    AccountRepository, AppSecretStore, AudioPlaybackBackend, AuthProvider, ConnectivityProbeReport,
-    ConnectivityProbeRequest, Downloader, EditionRuntime, InstanceRepository, JavaBinaryResolver,
-    JavaManager, JavaMetadataSource, JavaRepository, MarketplaceProvider, MetaCacheRepository,
-    ModDependencyRepository, PlaySessionRepository, ProgressCallback, SecretStore,
-    SettingsRepository,
+    AccountRepository, AndroidRendererCatalog, AndroidRendererDescriptor, AppSecretStore,
+    AudioPlaybackBackend, AuthProvider, ConnectivityProbeReport, ConnectivityProbeRequest,
+    ContentArchiveInspector, Downloader, EditionRuntime, InstanceFilesystemGuard,
+    InstanceRepository, JavaBinaryResolver, JavaManager, JavaMetadataSource, JavaRepository,
+    MarketplaceProvider, MetaCacheRepository, ModDependencyRepository, ModpackFormatAdapter,
+    MusicCatalogScanner, PackArchiveReader, PackArchiveWriter, PlaySessionRepository,
+    ProgressCallback, SecretStore, SettingsRepository, VersionCatalogSource,
 };
 use ore_storage_sqlite::SqliteDatabase;
 use tokio_util::sync::CancellationToken;
+
+/// Returns whether an Azure App Registration Client ID (`ORE_MSA_CLIENT_ID`) is configured.
+pub fn is_msa_client_configured() -> bool {
+    resolve_msa_client_id().is_some()
+}
 
 struct JavaServiceBinaryResolver {
     java: Arc<JavaService>,
@@ -53,9 +66,9 @@ use crate::paths::AppPaths;
 use crate::services::instance_service::logs_export::resolve_user_desktop_dir;
 use crate::services::{
     AccountService, AudioService, BackdropService, ContentPackService, DiagnosticsSettingsPatch,
-    DownloadService, DownloadSettingsPatch, InstanceService, JavaService, LocalPanoramaCatalog,
-    MarketplaceService, ModService, ScreenshotService, SettingsService, StorageService,
-    TaskService, VersionService,
+    DownloadService, DownloadSettingsPatch, InstanceService, InstanceThemeService, JavaService,
+    MarketplaceService, ModService, PackTransferService, ScreenshotService, SettingsService,
+    StorageService, TaskService, VersionService,
 };
 
 /// Summary returned after atomically writing a redacted diagnostic report text file to disk.
@@ -89,6 +102,10 @@ pub struct AppContext {
     pub screenshots: Arc<ScreenshotService>,
     /// Live content marketplace discovery & installation service (Modrinth v2).
     pub market: Arc<MarketplaceService>,
+    /// Bidirectional modpack import/export & third-party launcher migration service.
+    pub pack_transfer: Arc<PackTransferService>,
+    /// Instance-scoped `.pipack` visual theme loader & cache service.
+    pub instance_themes: Arc<InstanceThemeService>,
     /// Account management use-case service.
     pub accounts: Arc<AccountService>,
     /// Settings management use-case service (with encrypted proxy vault hydration).
@@ -115,6 +132,8 @@ pub struct AppContext {
     pub meta_cache_repo: Arc<dyn MetaCacheRepository>,
     /// Registered game edition runtimes (extensible plug-in map).
     pub editions: Arc<HashMap<GameEdition, Arc<dyn EditionRuntime>>>,
+    /// Platform Android OpenGL-to-GLES renderer catalog (built-in + external plugin APKs).
+    pub android_renderers: Arc<dyn AndroidRendererCatalog>,
 }
 
 impl AppContext {
@@ -220,15 +239,21 @@ impl AppContext {
         } else {
             Arc::new(RodioAudioBackend::new())
         };
+        let music_scanner: Arc<dyn MusicCatalogScanner> =
+            Arc::new(DefaultMusicCatalogScanner::new(&paths.assets_dir));
         let audio = AudioService::new(
-            paths.assets_dir.clone(),
+            music_scanner,
             account_repo.clone(),
             settings.clone(),
             audio_backend,
             events.clone(),
         );
         let panorama_catalog: Arc<dyn ore_ports::PanoramaCatalogSource> =
-            Arc::new(LocalPanoramaCatalog::new(&paths));
+            Arc::new(LocalPanoramaCatalog::new(
+                paths.versions_dir.clone(),
+                paths.assets_dir.clone(),
+                paths.instances_dir.clone(),
+            ));
         let backdrop = Arc::new(BackdropService::new(
             panorama_catalog,
             account_repo,
@@ -259,8 +284,8 @@ impl AppContext {
             meta_cache_repo.clone(),
             downloader.clone(),
         )?);
-        let java_metadata: Arc<dyn JavaMetadataSource> = Arc::new(MojangMetadataSource::new(
-            mojang_client.clone(),
+        let mojang_metadata = Arc::new(MojangMetadataSource::new(
+            mojang_client,
             meta_cache_repo.clone(),
             downloader.clone(),
             MojangPoolPaths {
@@ -269,6 +294,8 @@ impl AppContext {
                 assets_dir: paths.assets_dir.clone(),
             },
         ));
+        let java_metadata: Arc<dyn JavaMetadataSource> = mojang_metadata.clone();
+        let version_catalog: Arc<dyn VersionCatalogSource> = mojang_metadata;
         let java_binary_resolver: Arc<dyn JavaBinaryResolver> =
             Arc::new(JavaServiceBinaryResolver { java: java.clone() });
         let java_edition_runtime: Arc<dyn EditionRuntime> = Arc::new(
@@ -290,6 +317,10 @@ impl AppContext {
         edition_map.insert(GameEdition::Bedrock, Arc::new(BedrockEditionStub));
         let editions = Arc::new(edition_map);
 
+        let fs_guard: Arc<dyn InstanceFilesystemGuard> = Arc::new(JavaInstanceFilesystemGuard);
+        let content_inspector: Arc<dyn ContentArchiveInspector> =
+            Arc::new(JavaContentArchiveInspector);
+
         let instances = Arc::new(InstanceService::new(
             instance_repo.clone(),
             editions.clone(),
@@ -298,6 +329,7 @@ impl AppContext {
             sessions_repo.clone(),
             java.clone(),
             tasks.clone(),
+            fs_guard.clone(),
             paths.clone(),
             events.clone(),
         ));
@@ -306,10 +338,11 @@ impl AppContext {
         }
 
         let versions = Arc::new(VersionService::new(
-            mojang_client,
+            version_catalog,
             java_metadata,
             downloads.clone(),
             tasks.clone(),
+            fs_guard,
             paths.clone(),
         ));
         let storage = Arc::new(StorageService::new(
@@ -338,6 +371,7 @@ impl AppContext {
             meta_cache_repo.clone(),
             market_providers.clone(),
             downloader.clone(),
+            content_inspector.clone(),
             paths.clone(),
             !is_ephemeral,
         ));
@@ -347,6 +381,7 @@ impl AppContext {
             meta_cache_repo.clone(),
             market_providers.clone(),
             downloader.clone(),
+            content_inspector,
             paths.clone(),
             !is_ephemeral,
         ));
@@ -355,8 +390,36 @@ impl AppContext {
             backdrop.clone(),
             paths.clone(),
         ));
+        let modpack_adapters: Vec<Arc<dyn ModpackFormatAdapter>> = vec![
+            Arc::new(MrpackModpackAdapter),
+            Arc::new(CurseForgeModpackAdapter),
+        ];
+        let pack_codec = Arc::new(DefaultPackArchiveCodec);
+        let pack_reader: Arc<dyn PackArchiveReader> = pack_codec.clone();
+        let pack_writer: Arc<dyn PackArchiveWriter> = pack_codec;
+        let pack_transfer = Arc::new(PackTransferService::new(
+            pack_reader,
+            pack_writer,
+            default_external_launcher_adapters(),
+            market_providers.clone(),
+            instance_repo.clone(),
+            mod_deps_repo.clone(),
+            instances.clone(),
+            mods.clone(),
+            downloads.clone(),
+            tasks.clone(),
+            events.clone(),
+            paths.clone(),
+        ));
+        let instance_themes = Arc::new(InstanceThemeService::new(
+            instance_repo.clone(),
+            settings.clone(),
+            paths.clone(),
+        ));
+
         let market = Arc::new(MarketplaceService::new(
             market_providers,
+            modpack_adapters,
             "modrinth",
             instance_repo,
             instances.clone(),
@@ -403,6 +466,8 @@ impl AppContext {
             packs,
             screenshots,
             market,
+            pack_transfer,
+            instance_themes,
             accounts,
             settings,
             tasks,
@@ -416,7 +481,13 @@ impl AppContext {
             sessions_repo,
             meta_cache_repo,
             editions,
+            android_renderers: default_renderer_catalog(),
         })
+    }
+
+    /// Lists available built-in and dynamically discovered Android OpenGL/GLES renderers.
+    pub async fn list_android_renderers(&self) -> OreResult<Vec<AndroidRendererDescriptor>> {
+        self.android_renderers.list_renderers().await
     }
 
     /// Atomically updates download/network settings (including encrypted proxy password)

@@ -3,6 +3,7 @@ import {
   Button,
   DescriptionList,
   RangeSlider,
+  Slider,
   StatItem,
   Switch,
   Tag,
@@ -18,6 +19,7 @@ import {
   useSwitchFocus,
   useTextFieldFocus,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   buildMemorySliderTicks,
@@ -36,6 +38,7 @@ import {
   JAVA_MAJOR_SLOTS,
   type JavaMajorSlotDef,
   parseJavaMajorOption,
+  parseJavaProviderKey,
   type SettingsUiStore,
 } from "./settingsState";
 
@@ -48,20 +51,29 @@ const JAVA_VERSION_OPTIONS: readonly FocusableSelectOption[] = [
   { value: "Java 25" },
 ];
 
-const JAVA_PROVIDER_OPTIONS: readonly FocusableSelectOption[] = [
-  { value: "Adoptium (Temurin)" },
-  { value: "Mojang 官方" },
-  { value: "Azul Zulu" },
+const JAVA_VERSION_OPTIONS_ANDROID: readonly FocusableSelectOption[] = [
+  { value: "Java 21 (LTS)" },
+  { value: "Java 17 (LTS)" },
+  { value: "Java 8 (LTS)" },
 ];
 
-function formatMemoryMb(mb: number): string {
-  if (mb >= 1024 && mb % 1024 === 0) {
-    return `${mb / 1024}\u00A0GB（${mb}\u00A0MB）`;
+function javaProviderOptions(isAndroid: boolean): FocusableSelectOption[] {
+  if (isAndroid) {
+    return [{ value: "Android OpenJDK (ARM64)" }];
   }
-  if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(1)}\u00A0GB（${mb}\u00A0MB）`;
-  }
-  return `${mb}\u00A0MB`;
+  return [
+    { value: "Adoptium (Temurin)" },
+    { value: t("settings.java.provider_mojang") },
+    { value: "Azul Zulu" },
+  ];
+}
+
+function javaProviderDisplayLabel(raw: string, isAndroid: boolean): string {
+  if (isAndroid) return "Android OpenJDK (ARM64)";
+  const key = parseJavaProviderKey(raw);
+  if (key === "mojang") return t("settings.java.provider_mojang");
+  if (key === "zulu") return "Azul Zulu";
+  return "Adoptium (Temurin)";
 }
 
 function JavaMajorSlotRow(props: { slot: JavaMajorSlotDef; store: SettingsUiStore }) {
@@ -96,7 +108,11 @@ function JavaMajorSlotRow(props: { slot: JavaMajorSlotDef; store: SettingsUiStor
         <Text style={TYPO.body}>{slot.title}</Text>
         <Tag
           tone={hasCustom() ? "primary" : "neutral"}
-          label={hasCustom() ? "已配置" : "未配置"}
+          label={
+            hasCustom()
+              ? t("settings.java.tag_configured")
+              : t("settings.java.tag_unconfigured")
+          }
         />
       </View>
 
@@ -105,7 +121,7 @@ function JavaMajorSlotRow(props: { slot: JavaMajorSlotDef; store: SettingsUiStor
         value={boundPath()}
         placeholder={slot.placeholder}
         clearable={true}
-        accessibilityLabel={`${slot.title} 可执行文件路径`}
+        accessibilityLabel={t("settings.java.slot_path_a11y", { title: slot.title })}
         onChange={({ value }) => store.commitJavaSlotPath(slot.major, value)}
         onSubmit={({ value }) => store.commitJavaSlotPath(slot.major, value)}
       />
@@ -119,7 +135,7 @@ function JavaMajorSlotRow(props: { slot: JavaMajorSlotDef; store: SettingsUiStor
             fullWidth={true}
             onPress={() => store.openJavaPicker(slot.major)}
           >
-            选择 Java
+            {t("settings.java.btn_pick")}
           </Button>
         </View>
         <View style={{ flex: 1 }}>
@@ -134,7 +150,7 @@ function JavaMajorSlotRow(props: { slot: JavaMajorSlotDef; store: SettingsUiStor
               void store.testJavaSlot(slot.major);
             }}
           >
-            测试
+            {t("settings.java.btn_test")}
           </Button>
         </View>
       </View>
@@ -164,56 +180,60 @@ export function JavaRuntimeSection(props: { store: SettingsUiStore }) {
 
   return (
     <View style={{ flexDirection: "column", width: "100%" }}>
-      <SettingsGroupHeader first={true} title="Java 下载" />
-      {!store.isAndroid ? (
-        <View style={{ flexDirection: "column", width: "100%" }}>
-          <SettingsRow title="Java 版本">
-            <FocusableSelect
-              scopeId={SETTINGS_SCOPE_ID}
-              focusId="settings.java.download_version"
-              size="md"
-              value={store.downloadJavaVersion}
-              options={() => JAVA_VERSION_OPTIONS}
-              isDisabled={() => store.isDownloadingJava()}
-              accessibilityLabel="选择要下载的 Java 版本"
-              onChange={(value) => store.downloadJavaVersion.set(value)}
-            />
-          </SettingsRow>
+      <SettingsGroupHeader first={true} title={t("settings.java.group_download")} />
+      <View style={{ flexDirection: "column", width: "100%" }}>
+        <SettingsRow title={t("settings.java.version_title")}>
+          <FocusableSelect
+            scopeId={SETTINGS_SCOPE_ID}
+            focusId="settings.java.download_version"
+            size="md"
+            value={store.downloadJavaVersion}
+            options={() =>
+              store.isAndroid ? JAVA_VERSION_OPTIONS_ANDROID : JAVA_VERSION_OPTIONS
+            }
+            isDisabled={() => store.isDownloadingJava()}
+            accessibilityLabel={t("settings.java.version_a11y")}
+            onChange={(value) => store.downloadJavaVersion.set(value)}
+          />
+        </SettingsRow>
 
-          <SettingsRow title="发行源">
-            <FocusableSelect
-              scopeId={SETTINGS_SCOPE_ID}
-              focusId="settings.java.download_provider"
-              size="md"
-              value={store.downloadJavaProvider}
-              options={() => JAVA_PROVIDER_OPTIONS}
-              isDisabled={() => store.isDownloadingJava()}
-              accessibilityLabel="选择 Java 发行源"
-              onChange={(value) => store.downloadJavaProvider.set(value)}
-            />
-          </SettingsRow>
+        <SettingsRow title={t("settings.java.provider_title")}>
+          <FocusableSelect
+            scopeId={SETTINGS_SCOPE_ID}
+            focusId="settings.java.download_provider"
+            size="md"
+            value={() =>
+              javaProviderDisplayLabel(store.downloadJavaProvider(), store.isAndroid)
+            }
+            options={() => javaProviderOptions(store.isAndroid)}
+            isDisabled={() => store.isDownloadingJava()}
+            accessibilityLabel={t("settings.java.provider_a11y")}
+            onChange={(value) => store.downloadJavaProvider.set(value)}
+          />
+        </SettingsRow>
 
-          <SettingsRow>
-            <Button
-              {...confirmDownloadFocus}
-              variant="primary"
-              size="md"
-              fullWidth={true}
-              isLoading={store.isDownloadingJava()}
-              onPress={() => {
-                const major = parseJavaMajorOption(store.downloadJavaVersion());
-                void store.downloadManagedJava(major, store.downloadJavaProvider(), false);
-              }}
-            >
-              确认下载
-            </Button>
-          </SettingsRow>
-        </View>
-      ) : (
-        <SettingsNoticeBox text="Android 端通过内置运行时桥接 OpenJDK。" />
-      )}
+        <SettingsRow>
+          <Button
+            {...confirmDownloadFocus}
+            variant="primary"
+            size="md"
+            fullWidth={true}
+            isLoading={store.isDownloadingJava()}
+            onPress={() => {
+              const major = parseJavaMajorOption(store.downloadJavaVersion());
+              void store.downloadManagedJava(
+                major,
+                javaProviderDisplayLabel(store.downloadJavaProvider(), store.isAndroid),
+                false,
+              );
+            }}
+          >
+            {t("settings.java.confirm_download")}
+          </Button>
+        </SettingsRow>
+      </View>
 
-      <SettingsGroupHeader title="按主版本绑定默认 Java" />
+      <SettingsGroupHeader title={t("settings.java.group_slots")} />
       <SettingsRow>
         <View class="flex-col gap-3 w-full">
           {JAVA_MAJOR_SLOTS.map((slot) => (
@@ -223,10 +243,15 @@ export function JavaRuntimeSection(props: { store: SettingsUiStore }) {
       </SettingsRow>
 
       <SettingsGroupHeader
-        title="本机已探测运行时"
+        title={t("settings.java.group_detected")}
         trailing={
           store.detectedJavas().length > 0 ? (
-            <Tag tone="info" label={`${store.detectedJavas().length} 个`} />
+            <Tag
+              tone="info"
+              label={t("settings.java.detected_count", {
+                count: store.detectedJavas().length,
+              })}
+            />
           ) : null
         }
       />
@@ -241,7 +266,7 @@ export function JavaRuntimeSection(props: { store: SettingsUiStore }) {
             void store.autoMatchJavaRuntimes();
           }}
         >
-          自动匹配
+          {t("settings.java.btn_automatch")}
         </Button>
 
         {store.detectedJavas().length === 0 ? (
@@ -255,7 +280,7 @@ export function JavaRuntimeSection(props: { store: SettingsUiStore }) {
               paddingVertical: 14,
             }}
           >
-            <Text style={TYPO.meta}>尚未扫描到本机 Java 运行时</Text>
+            <Text style={TYPO.meta}>{t("settings.java.empty_detected")}</Text>
           </View>
         ) : (
           <DescriptionList bordered={true}>
@@ -267,13 +292,129 @@ export function JavaRuntimeSection(props: { store: SettingsUiStore }) {
                 trailing={
                   <Tag
                     tone={rt.isManaged ? "primary" : "neutral"}
-                    label={rt.isManaged ? "托管" : "系统"}
+                    label={
+                      rt.isManaged
+                        ? t("settings.java.tag_managed")
+                        : t("settings.java.tag_system")
+                    }
                   />
                 }
               />
             ))}
           </DescriptionList>
         )}
+      </SettingsRow>
+    </View>
+  );
+}
+
+function MobileAndroidRuntimeGroup(props: { store: SettingsUiStore }) {
+  const { store } = props;
+  const scaleDisplayPct = () =>
+    store.androidResolutionScalePreviewPct() ?? store.androidResolutionScalePct();
+
+  const scaleSliderFocus = useSliderFocus(
+    SETTINGS_SCOPE_ID,
+    "settings.game.android_resolution_scale",
+    {
+      onAdjust: (delta) => {
+        const next = Math.max(50, Math.min(100, scaleDisplayPct() + delta * 5));
+        store.setAndroidResolutionScalePct(next);
+      },
+    },
+  );
+
+  const hasPluginRenderers = () => store.androidRenderers().length > 2;
+  const rendererLabelForId = (id: string) => {
+    const match = store.androidRenderers().find((r) => r.id === id);
+    if (match) return match.displayName;
+    if (id === "gl4es") return t("settings.game.android_renderer_gl4es");
+    if (id === "mobileglues") return t("settings.game.android_renderer_mobileglues");
+    return id;
+  };
+
+  return (
+    <View style={{ flexDirection: "column", width: "100%" }}>
+      <SettingsGroupHeader title={t("settings.game.group_android_runtime")} />
+      <SettingsRow title={t("settings.game.android_renderer_title")}>
+        {hasPluginRenderers() ? (
+          <FocusableSelect
+            scopeId={SETTINGS_SCOPE_ID}
+            focusId="settings.game.android_renderer_select"
+            size="md"
+            value={() => rendererLabelForId(store.androidRendererId())}
+            options={() =>
+              store.androidRenderers().map((r) => ({ value: r.displayName }))
+            }
+            accessibilityLabel={t("settings.game.android_renderer_title")}
+            onChange={(displayName) => {
+              const found = store
+                .androidRenderers()
+                .find((r) => r.displayName === displayName);
+              store.setAndroidRendererId(found ? found.id : "mobileglues");
+            }}
+          />
+        ) : (
+          <FocusableSegmentedControl
+            scopeId={SETTINGS_SCOPE_ID}
+            groupId="settings.game.android_renderer"
+            value={store.androidRendererId}
+            options={() => [
+              { value: "mobileglues", label: t("settings.game.android_renderer_mobileglues") },
+              { value: "gl4es", label: t("settings.game.android_renderer_gl4es") },
+            ]}
+            onChange={(value) => store.setAndroidRendererId(value)}
+          />
+        )}
+      </SettingsRow>
+
+      <SettingsRow
+        title={t("settings.game.android_scale_title")}
+        valueLabel={`${scaleDisplayPct()}%`}
+      >
+        <Slider
+          {...scaleSliderFocus}
+          min={50}
+          max={100}
+          step={5}
+          segmented={true}
+          showValue={false}
+          accessibilityLabel={t("settings.game.android_scale_a11y")}
+          value={scaleDisplayPct()}
+          onChange={({ value }) => store.setAndroidResolutionScalePreviewPct(value)}
+          onChangeEnd={({ value }) => store.setAndroidResolutionScalePct(value)}
+        />
+      </SettingsRow>
+
+      <SettingsRow title={t("settings.game.android_touch_mode_title")}>
+        <FocusableSegmentedControl
+          scopeId={SETTINGS_SCOPE_ID}
+          groupId="settings.game.android_touch_mode"
+          value={store.androidTouchControlMode}
+          options={() => [
+            { value: "auto", label: t("settings.game.android_mode_auto") },
+            { value: "virtual_overlay", label: t("settings.game.android_touch_overlay") },
+            { value: "touch_controller", label: "TouchController" },
+          ]}
+          onChange={(value) => store.setAndroidTouchControlMode(value)}
+        />
+      </SettingsRow>
+
+      <SettingsRow title={t("settings.game.android_gamepad_mode_title")}>
+        <FocusableSegmentedControl
+          scopeId={SETTINGS_SCOPE_ID}
+          groupId="settings.game.android_gamepad_mode"
+          value={store.androidGamepadInGameMode}
+          options={() => [
+            { value: "auto", label: t("settings.game.android_mode_auto") },
+            {
+              value: "keyboard_mouse_emulation",
+              label: t("settings.game.android_gamepad_emulation"),
+            },
+            { value: "native_gamepad", label: t("settings.game.android_gamepad_native") },
+          ]}
+          onChange={(value) => store.setAndroidGamepadInGameMode(value)}
+        />
       </SettingsRow>
     </View>
   );
@@ -300,7 +441,10 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
   const memRangeTicks = () =>
     buildMemorySliderTicks(rangeMinMb, memBudget().maxAllocatableMb, rangeStepMb);
   const memRangeValueLabel = () =>
-    `最小 ${formatMemoryGbCompact(currentMinMb())} · 最大 ${formatMemoryGbCompact(currentMaxMb())}`;
+    t("settings.game.mem_range_value", {
+      min: formatMemoryGbCompact(currentMinMb()),
+      max: formatMemoryGbCompact(currentMaxMb()),
+    });
   const isCustomResolution = () => store.resolutionPreset() === "custom";
   const isWindowPresetDisabled = () => store.defaultFullscreen();
 
@@ -367,13 +511,13 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
     <View style={{ flexDirection: "column", width: "100%" }}>
       <SettingsGroupHeader
         first={true}
-        title="内存分配（Java 版默认）"
-        trailing={<Tag tone="info" label="可被实例覆盖" />}
+        title={t("settings.game.group_memory")}
+        trailing={<Tag tone="info" label={t("settings.game.tag_overridable")} />}
       />
 
       {/* Unified dual-thumb memory range (-Xms ~ -Xmx) */}
       <SettingsRow
-        title="默认内存范围（-Xms ~ -Xmx）"
+        title={t("settings.game.mem_range_title")}
         valueLabel={memRangeValueLabel()}
       >
         <RangeSlider
@@ -386,7 +530,7 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
           high={currentMaxMb()}
           activeThumb={activeMemThumb()}
           segmented={true}
-          accessibilityLabel="默认内存范围滑块"
+          accessibilityLabel={t("settings.game.mem_range_a11y")}
           onChange={({ low, high }) => {
             if (low !== currentMinMb() && high === currentMaxMb()) {
               activeMemThumb.set("low");
@@ -409,15 +553,15 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
 
       {!store.isAndroid ? (
         <View style={{ flexDirection: "column", width: "100%" }}>
-          <SettingsGroupHeader title="默认窗口与显示" />
+          <SettingsGroupHeader title={t("settings.game.group_window")} />
           {/* Parent fullscreen toggle on Level 0 (#48494A) */}
           <SettingsRow
-            title="默认全屏启动"
+            title={t("settings.game.fullscreen_title")}
             trailing={
               <Switch
                 {...fullscreenFocus}
                 checked={store.defaultFullscreen()}
-                accessibilityLabel="默认全屏启动"
+                accessibilityLabel={t("settings.game.fullscreen_title")}
                 onChange={({ checked }) => store.setGameFullscreen(checked)}
               />
             }
@@ -425,18 +569,18 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
 
           {/* Linked windowed resolution selector on Level 1 recessed surface (#313233) */}
           <SettingsLinkedGroup level={1}>
-            <SettingsRow title="默认窗口分辨率">
+            <SettingsRow title={t("settings.game.resolution_title")}>
               <FocusableSegmentedControl
                 scopeId={SETTINGS_SCOPE_ID}
                 groupId="settings.game.res"
                 value={store.resolutionPreset}
                 isDisabled={isWindowPresetDisabled}
                 options={() => [
-                  { value: "default", label: "默认" },
+                  { value: "default", label: t("settings.game.res_default") },
                   { value: "1280x720", label: "1280×720" },
                   { value: "1280x800", label: "1280×800" },
                   { value: "1920x1080", label: "1920×1080" },
-                  { value: "custom", label: "自定义" },
+                  { value: "custom", label: t("settings.game.res_custom") },
                 ]}
                 onChange={(value) => store.setGameResolutionPreset(value)}
               />
@@ -445,12 +589,12 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
             {/* Level 2 deeper recessed panel (#242526) for custom width & height */}
             {isCustomResolution() && !store.defaultFullscreen() ? (
               <SettingsLinkedGroup level={2}>
-                <SettingsRow title="自定义窗口像素尺寸">
+                <SettingsRow title={t("settings.game.custom_res_title")}>
                   <View class="flex-row items-center gap-3 w-full">
                     <View style={{ flex: 1 }}>
                       <TextField
                         {...customWidthFocus}
-                        label="窗口宽度（px）"
+                        label={t("settings.game.custom_width_label")}
                         value={store.customWidth()}
                         placeholder="1280"
                         isInvalid={store.windowDimError() !== null}
@@ -465,7 +609,7 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
                     <View style={{ flex: 1 }}>
                       <TextField
                         {...customHeightFocus}
-                        label="窗口高度（px）"
+                        label={t("settings.game.custom_height_label")}
                         value={store.customHeight()}
                         placeholder="720"
                         isInvalid={store.windowDimError() !== null}
@@ -488,30 +632,32 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
             ) : null}
           </SettingsLinkedGroup>
         </View>
-      ) : null}
+      ) : (
+        <MobileAndroidRuntimeGroup store={store} />
+      )}
 
       {store.isLinuxOrSteamDeck ? (
         <View style={{ flexDirection: "column", width: "100%" }}>
-          <SettingsGroupHeader title="Linux / Steam Deck 性能加速" />
+          <SettingsGroupHeader title={t("settings.game.group_linux_perf")} />
           <SettingsRow
-            title="启用 Feral GameMode（gamemoderun）"
+            title={t("settings.game.gamemode_title")}
             trailing={
               <Switch
                 {...gamemodeFocus}
                 checked={store.enableGamemode()}
-                accessibilityLabel="启用 Feral GameMode"
+                accessibilityLabel={t("settings.game.gamemode_a11y")}
                 onChange={({ checked }) => store.setGameEnableGamemode(checked)}
               />
             }
           />
 
           <SettingsRow
-            title="启用 MangoHud 性能浮层（mangohud）"
+            title={t("settings.game.mangohud_title")}
             trailing={
               <Switch
                 {...mangohudFocus}
                 checked={store.enableMangohud()}
-                accessibilityLabel="启用 MangoHud 性能浮层"
+                accessibilityLabel={t("settings.game.mangohud_a11y")}
                 onChange={({ checked }) => store.setGameEnableMangohud(checked)}
               />
             }
@@ -519,17 +665,17 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
         </View>
       ) : null}
 
-      <SettingsGroupHeader title="高级 JVM 参数与环境变量" />
+      <SettingsGroupHeader title={t("settings.game.group_jvm")} />
       {/* Parent GC preset on Level 0 (#48494A) */}
-      <SettingsRow title="垃圾回收器（GC）预设">
+      <SettingsRow title={t("settings.game.gc_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.game.gc"
           value={store.gcPreset}
           options={() => [
-            { value: "default", label: "原版默认" },
-            { value: "g1gc", label: "G1GC 通用优化" },
-            { value: "zgc", label: "ZGC 低延迟" },
+            { value: "default", label: t("settings.game.gc_default") },
+            { value: "g1gc", label: t("settings.game.gc_g1gc") },
+            { value: "zgc", label: t("settings.game.gc_zgc") },
           ]}
           onChange={(value) => store.setGameGcPreset(value)}
         />
@@ -537,26 +683,26 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
 
       {/* Linked extra JVM args & env vars on Level 1 recessed surface (#313233) */}
       <SettingsLinkedGroup level={1}>
-        <SettingsRow title="默认额外 JVM 参数">
+        <SettingsRow title={t("settings.game.extra_jvm_title")}>
           <TextField
             {...extraJvmFocus}
             value={store.extraJvmArgs()}
-            placeholder="例如：-XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20"
+            placeholder={t("settings.game.extra_jvm_placeholder")}
             clearable={true}
-            accessibilityLabel="默认额外 JVM 参数"
+            accessibilityLabel={t("settings.game.extra_jvm_title")}
             onChange={({ value }) => store.setGameExtraJvmArgs(value)}
             onSubmit={({ value }) => store.setGameExtraJvmArgs(value)}
           />
         </SettingsRow>
 
         {!store.isAndroid ? (
-          <SettingsRow title="默认环境变量">
+          <SettingsRow title={t("settings.game.env_vars_title")}>
             <TextArea
               {...envVarsFocus}
               value={store.envVarsText()}
               placeholder={"DRI_PRIME=1\n__GL_THREADED_OPTIMIZATIONS=1"}
               rows={3}
-              accessibilityLabel="默认环境变量"
+              accessibilityLabel={t("settings.game.env_vars_title")}
               onChange={({ value }) => store.setGameEnvVarsText(value)}
             />
           </SettingsRow>
@@ -565,39 +711,39 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
 
       {!store.isAndroid ? (
         <View style={{ flexDirection: "column", width: "100%" }}>
-          <SettingsGroupHeader title="启动生命周期钩子" />
+          <SettingsGroupHeader title={t("settings.game.group_hooks")} />
           <SettingsRow>
             <View class="flex-col gap-3 w-full">
               <TextField
                 {...preLaunchFocus}
-                label="启动前命令（Pre-launch）"
+                label={t("settings.game.hook_pre_launch_label")}
                 value={store.preLaunchHook()}
-                placeholder="例如：同步存档或预热脚本"
+                placeholder={t("settings.game.hook_pre_launch_placeholder")}
                 clearable={true}
                 onChange={({ value }) => store.setGamePreLaunchHook(value)}
                 onSubmit={({ value }) => store.setGamePreLaunchHook(value)}
               />
               <TextField
                 {...wrapperFocus}
-                label="包装命令（Wrapper）"
+                label={t("settings.game.hook_wrapper_label")}
                 value={store.wrapperHook()}
-                placeholder="例如：gamemoderun 或 prime-run"
+                placeholder={t("settings.game.hook_wrapper_placeholder")}
                 clearable={true}
                 onChange={({ value }) => store.setGameWrapperHook(value)}
                 onSubmit={({ value }) => store.setGameWrapperHook(value)}
               />
               <TextField
                 {...postExitFocus}
-                label="退出后命令（Post-exit）"
+                label={t("settings.game.hook_post_exit_label")}
                 value={store.postExitHook()}
-                placeholder="例如：自动归档或提醒脚本"
+                placeholder={t("settings.game.hook_post_exit_placeholder")}
                 clearable={true}
                 onChange={({ value }) => store.setGamePostExitHook(value)}
                 onSubmit={({ value }) => store.setGamePostExitHook(value)}
               />
             </View>
           </SettingsRow>
-          <SettingsNoticeBox text="钩子在实例目录执行，可用环境变量：$INST_NAME · $INST_ID · $INST_DIR · $INST_MC_DIR · $INST_JAVA · $INST_JAVA_ARGS" />
+          <SettingsNoticeBox text={t("settings.game.hooks_notice")} />
         </View>
       ) : null}
 
@@ -610,7 +756,7 @@ export function GameDefaultsSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={() => store.resetGameDefaults()}
         >
-          恢复默认游戏配置
+          {t("settings.game.reset_defaults")}
         </Button>
       </SettingsRow>
     </View>

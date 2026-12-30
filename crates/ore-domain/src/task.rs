@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::i18n::LocalizedText;
+
 /// Semantic resource category routed through the universal download backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -173,8 +175,11 @@ impl TaskStepState {
 pub struct TaskStepSnapshot {
     /// Stable identifier within the parent task (e.g., `"resolve"`, `"download"`, `"extract"`, `"register"`).
     pub id: String,
-    /// Compact human-readable step label (e.g., `"解析源"`, `"下载"`, `"校验与解压"`, `"探测注册"`).
+    /// Compact human-readable step label (English fallback when `label_i18n` is set).
     pub label: String,
+    /// Optional structured localization payload for [`Self::label`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_i18n: Option<LocalizedText>,
     /// Phase category of this step.
     pub phase: TaskPhase,
     /// Current step state.
@@ -188,6 +193,9 @@ pub struct TaskStepSnapshot {
     /// Optional concise step detail (e.g., active file or error reason).
     #[serde(default)]
     pub detail: Option<String>,
+    /// Optional structured localization payload for [`Self::detail`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_i18n: Option<LocalizedText>,
 }
 
 /// High-level pipeline stage for downloads, deployments, and launches.
@@ -324,8 +332,11 @@ pub struct TaskProgressSnapshot {
     pub task_id: Uuid,
     /// Associated instance, if applicable.
     pub instance_id: Option<Uuid>,
-    /// Human-readable title for display.
+    /// Human-readable title for display (English fallback when `title_i18n` is set).
     pub title: String,
+    /// Optional structured localization payload for [`Self::title`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_i18n: Option<LocalizedText>,
     /// High-level business category of this managed task.
     #[serde(default)]
     pub task_kind: TaskKind,
@@ -346,6 +357,9 @@ pub struct TaskProgressSnapshot {
     /// Concise human-readable status detail for non-transfer phases or completion summaries.
     #[serde(default)]
     pub status_message: Option<String>,
+    /// Optional structured localization payload for [`Self::status_message`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_i18n: Option<LocalizedText>,
     /// Completed discrete items (e.g., files or extracted archive entries).
     pub completed_items: u64,
     /// Total discrete items (`0` when indeterminate).

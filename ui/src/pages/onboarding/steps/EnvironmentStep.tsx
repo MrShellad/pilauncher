@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { Button, CalloutBanner, Slider, Switch, Tag } from "nsh-oreui";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusable, useSliderFocus, useSwitchFocus } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -16,18 +17,23 @@ import type { OnboardingStore } from "../onboardingState";
 
 export const ENVIRONMENT_SCOPE_ID = "onboarding.environment";
 
-const JAVA_SLOTS: readonly { major: number; desc: string }[] = [
-  { major: 21, desc: "MC 1.20.5+ 推荐" },
-  { major: 17, desc: "MC 1.17–1.20.4" },
-  { major: 8, desc: "MC 1.16.5 及更早" },
-  { major: 25, desc: "新版前瞻快照" },
+const JAVA_SLOTS: readonly {
+  major: number;
+  descKey:
+    | "onboarding.environment.java21_desc"
+    | "onboarding.environment.java17_desc"
+    | "onboarding.environment.java8_desc"
+    | "onboarding.environment.java25_desc";
+}[] = [
+  { major: 21, descKey: "onboarding.environment.java21_desc" },
+  { major: 17, descKey: "onboarding.environment.java17_desc" },
+  { major: 8, descKey: "onboarding.environment.java8_desc" },
+  { major: 25, descKey: "onboarding.environment.java25_desc" },
 ];
 
 function formatMemoryLabel(mb: number): string {
-  if (mb >= 1024 && mb % 1024 === 0) {
-    return `${mb / 1024} GB（${mb} MB）`;
-  }
-  return `${(mb / 1024).toFixed(1)} GB（${mb} MB）`;
+  const gb = mb >= 1024 && mb % 1024 === 0 ? String(mb / 1024) : (mb / 1024).toFixed(1);
+  return t("onboarding.environment.memory_value_fmt", { gb, mb });
 }
 
 /**
@@ -106,25 +112,25 @@ export function EnvironmentStep(props: {
       compact={compact}
       leftWidthCompact="35%"
       leftWidthRegular="38%"
-      leftScrollLabel="Java 运行环境体检列表"
+      leftScrollLabel={t("onboarding.environment.left_scroll_a11y")}
       rightScrollable={true}
-      rightScrollLabel="运行环境与沉浸体验选项"
+      rightScrollLabel={t("onboarding.environment.right_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="cpu" size={18} color="#7EE05A" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              Java 运行环境体检
+              {t("onboarding.environment.title")}
             </Text>
           </View>
           <Tag
             tone={store.javaScanning() ? "info" : "primary"}
             label={
               store.isAndroid
-                ? "内置桥接"
+                ? t("onboarding.environment.badge_android")
                 : store.javaScanning()
-                  ? "扫描中"
-                  : "自动托管"
+                  ? t("onboarding.environment.badge_scanning")
+                  : t("onboarding.environment.badge_managed")
             }
           />
         </View>
@@ -134,8 +140,8 @@ export function EnvironmentStep(props: {
           {store.isAndroid ? (
             <CalloutBanner
               tone="info"
-              title="Android 内置 OpenJDK 运行时"
-              description="无需手动配置桌面版 Java 路径，核心下载与实例管理将直接使用移动适配运行时。"
+              title={t("onboarding.environment.android_banner_title")}
+              description={t("onboarding.environment.android_banner_desc")}
             />
           ) : (
             <View style={{ flexDirection: "column", gap: rem(0.6) }}>
@@ -160,12 +166,18 @@ export function EnvironmentStep(props: {
                         Java {slot.major}
                       </Text>
                       <Text class="truncate" style={{ ...TYPO.caption, color: pal().textMuted }}>
-                        {found ? `${found.vendor} · ${found.fullVersion}` : slot.desc}
+                        {found
+                          ? `${found.vendor} · ${found.fullVersion}`
+                          : t(slot.descKey)}
                       </Text>
                     </View>
                     <Tag
                       tone={found ? "primary" : "neutral"}
-                      label={found ? "已就绪" : "按需自动下载"}
+                      label={
+                        found
+                          ? t("onboarding.environment.slot_ready")
+                          : t("onboarding.environment.slot_auto_download")
+                      }
                     />
                   </View>
                 );
@@ -175,7 +187,9 @@ export function EnvironmentStep(props: {
 
           {store.javaScanError() ? (
             <Text style={{ ...TYPO.caption, color: "#FF8B8B" }}>
-              扫描提示：{store.javaScanError()}
+              {t("onboarding.environment.scan_error", {
+                error: store.javaScanError() ?? "",
+              })}
             </Text>
           ) : null}
 
@@ -193,7 +207,7 @@ export function EnvironmentStep(props: {
             }}
           >
             <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-              默认最大内存
+              {t("onboarding.environment.default_memory_label")}
             </Text>
             <Tag tone="info" label={formatMemoryLabel(currentMemoryMb())} />
           </View>
@@ -209,7 +223,7 @@ export function EnvironmentStep(props: {
             isLoading={store.javaScanning()}
             onPress={() => void store.runJavaAutoScan()}
           >
-            重新扫描本机 Java
+            {t("onboarding.environment.rescan_cta")}
           </Button>
         ) : null
       }
@@ -231,16 +245,16 @@ export function EnvironmentStep(props: {
             >
               <View style={{ flex: 1, flexDirection: "column", gap: rem(0.3) }}>
                 <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                  缺少对应 Java 版本时自动下载托管 JRE
+                  {t("onboarding.environment.auto_jre_title")}
                 </Text>
                 <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                  保持开启即可免去手动装 Java 的烦恼，支持 Adoptium / Mojang 官方运行时校验安装。
+                  {t("onboarding.environment.auto_jre_desc")}
                 </Text>
               </View>
               <Switch
                 {...autoJreFocus}
                 checked={store.settings().autoDownloadJre}
-                accessibilityLabel="自动下载托管 JRE"
+                accessibilityLabel={t("onboarding.environment.auto_jre_a11y")}
                 onChange={({ checked }) => store.setAutoDownloadJre(checked)}
               />
             </View>
@@ -250,7 +264,7 @@ export function EnvironmentStep(props: {
           <View style={{ flexDirection: "column", gap: rem(0.6) }}>
             <View class="flex-row items-center justify-between w-full">
               <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                默认最大游戏内存（-Xmx）
+                {t("onboarding.environment.memory_slider_label")}
               </Text>
               <Text style={{ ...TYPO.value, color: pal().textSecondary }}>
                 {formatMemoryLabel(currentMemoryMb())}
@@ -263,13 +277,16 @@ export function EnvironmentStep(props: {
               step={hostMemory.stepMb}
               segmented={false}
               showValue={false}
-              accessibilityLabel="默认最大游戏内存"
+              accessibilityLabel={t("onboarding.environment.memory_slider_a11y")}
               value={currentMemoryMb()}
               onChange={({ value }) => store.previewMemoryMb.set(value)}
               onChangeEnd={({ value }) => store.setDefaultMemoryMaxMb(value)}
             />
             <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-              {`${formatHostMemorySummary(hostMemory)}；推荐 ${formatMemoryGbCompact(hostMemory.recommendedMb)}，后续可针对单个整合包实例单独覆写。`}
+              {t("onboarding.environment.memory_summary_hint", {
+                summary: formatHostMemorySummary(hostMemory),
+                recommended: formatMemoryGbCompact(hostMemory.recommendedMb),
+              })}
             </Text>
           </View>
 
@@ -277,11 +294,15 @@ export function EnvironmentStep(props: {
           <View style={{ flexDirection: "column", gap: rem(0.8) }}>
             <View class="flex-row items-center justify-between gap-2">
               <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-                沉浸视觉与音效（可选 · 只读授权）
+                {t("onboarding.environment.immersion_title")}
               </Text>
               <Tag
                 tone={store.hasMicrosoftAccount() ? "info" : "neutral"}
-                label={store.hasMicrosoftAccount() ? "正版可启用" : "需先登录正版"}
+                label={
+                  store.hasMicrosoftAccount()
+                    ? t("onboarding.environment.immersion_available")
+                    : t("onboarding.environment.immersion_requires_msa")
+                }
               />
             </View>
 
@@ -298,17 +319,17 @@ export function EnvironmentStep(props: {
               <View class="flex-row items-center justify-between gap-3 w-full">
                 <View style={{ flex: 1, flexDirection: "column", gap: 2 }}>
                   <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-                    启用本机 MC 3D 动态全景背景
+                    {t("onboarding.environment.panorama_title")}
                   </Text>
                   <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                    仅只读加载本机已安装客户端或材质包全景贴图，运行游戏时自动暂停；可随时撤回授权。
+                    {t("onboarding.environment.panorama_desc")}
                   </Text>
                 </View>
                 <Switch
                   {...panoramaSwitchFocus}
                   checked={isPanoramaEnabled()}
                   isDisabled={!store.hasMicrosoftAccount()}
-                  accessibilityLabel="启用本机 MC 3D 动态全景背景"
+                  accessibilityLabel={t("onboarding.environment.panorama_title")}
                   onChange={({ checked }) => store.togglePanoramaConsent(checked)}
                 />
               </View>
@@ -316,24 +337,24 @@ export function EnvironmentStep(props: {
               <View class="flex-row items-center justify-between gap-3 w-full">
                 <View style={{ flex: 1, flexDirection: "column", gap: 2 }}>
                   <Text style={{ ...TYPO.bodyActive, color: pal().textPrimary }}>
-                    启用本机 MC 主菜单背景音乐
+                    {t("onboarding.environment.music_title")}
                   </Text>
                   <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                    仅只读播放本机已安装游戏音频，启动游戏时自动静音；可随时关闭或撤回授权。
+                    {t("onboarding.environment.music_desc")}
                   </Text>
                 </View>
                 <Switch
                   {...musicSwitchFocus}
                   checked={isMusicEnabled()}
                   isDisabled={!store.hasMicrosoftAccount()}
-                  accessibilityLabel="启用本机 MC 主菜单背景音乐"
+                  accessibilityLabel={t("onboarding.environment.music_title")}
                   onChange={({ checked }) => store.toggleMusicConsent(checked)}
                 />
               </View>
 
               {!store.hasMicrosoftAccount() ? (
                 <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                  您暂未登录微软正版账号；登录后可随时在「设置 → 外观与显示」开启以上两项特性。
+                  {t("onboarding.environment.immersion_locked_hint")}
                 </Text>
               ) : null}
             </View>
@@ -341,7 +362,7 @@ export function EnvironmentStep(props: {
             {store.envStatusNotice() ? (
               <CalloutBanner
                 tone="info"
-                title="授权状态已更新"
+                title={t("onboarding.environment.consent_updated_title")}
                 description={store.envStatusNotice() ?? ""}
               />
             ) : null}
@@ -357,7 +378,7 @@ export function EnvironmentStep(props: {
             minWidth={compact() ? undefined : 130}
             onPress={store.goBack}
           >
-            上一步
+            {t("onboarding.back_prev")}
           </Button>
 
           <Button
@@ -367,7 +388,7 @@ export function EnvironmentStep(props: {
             minWidth={compact() ? undefined : 200}
             onPress={store.goNext}
           >
-            下一步：首个实例
+            {t("onboarding.environment.next_cta")}
           </Button>
         </>
       }

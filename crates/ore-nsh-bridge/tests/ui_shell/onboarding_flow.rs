@@ -237,7 +237,7 @@ fn onboarding_accept_and_skip_persists_legal_and_shows_create_first_instance_cta
     app.press("text:创建首个实例")?;
     app.settle();
     assert!(
-        wait_for_layout(&mut app, "text:自定义", 30, 50)?,
+        wait_for_layout(&mut app, "text:自定义实例", 30, 50)?,
         "Clicking 创建首个实例 on HomePage must open CreateInstanceFlow directly"
     );
 

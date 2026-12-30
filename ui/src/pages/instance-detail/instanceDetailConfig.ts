@@ -11,6 +11,7 @@ import type {
 } from "ore/launcher";
 import type { OreIconName } from "../../components/OreIcon";
 import type { FocusableRefLike } from "../../focus";
+import { t } from "../../i18n";
 import type { SubpageHeaderConfig } from "../../layout/AppShell";
 import type { MarketContentKind } from "../downloads/marketplaceData";
 
@@ -18,6 +19,7 @@ export type InstanceDetailSection =
   | "overview"
   | "info"
   | "environment"
+  | "export"
   | "logs"
   | "mods"
   | "resourcepacks"
@@ -37,15 +39,27 @@ export interface InstanceDetailNavItem {
 }
 
 export const DETAIL_NAV_GROUPS: readonly { id: InstanceDetailNavGroupId; label: string }[] = [
-  { id: "settings", label: "实例设置" },
-  { id: "content", label: "内容管理" },
+  {
+    id: "settings",
+    get label() {
+      return t("instanceDetail.nav_groups.settings");
+    },
+  },
+  {
+    id: "content",
+    get label() {
+      return t("instanceDetail.nav_groups.content");
+    },
+  },
 ] as const;
 
 export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "overview",
     group: "settings",
-    label: "概览",
+    get label() {
+      return t("instanceDetail.nav.overview");
+    },
     icon: "calendar",
     accentBg: "#1E4623",
     accentBorder: "#3C8527",
@@ -54,7 +68,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "info",
     group: "settings",
-    label: "实例信息",
+    get label() {
+      return t("instanceDetail.nav.info");
+    },
     icon: "info",
     accentBg: "#1D3557",
     accentBorder: "#457B9D",
@@ -63,7 +79,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "environment",
     group: "settings",
-    label: "环境",
+    get label() {
+      return t("instanceDetail.nav.environment");
+    },
     icon: "cpu",
     accentBg: "#263829",
     accentBorder: "#4E8B57",
@@ -72,7 +90,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "logs",
     group: "settings",
-    label: "运行日志",
+    get label() {
+      return t("instanceDetail.nav.logs");
+    },
     icon: "terminal",
     accentBg: "#242A36",
     accentBorder: "#5A6B82",
@@ -81,7 +101,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "mods",
     group: "content",
-    label: "模组管理",
+    get label() {
+      return t("instanceDetail.nav.mods");
+    },
     icon: "package",
     accentBg: "#432818",
     accentBorder: "#C86B2B",
@@ -90,7 +112,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "resourcepacks",
     group: "content",
-    label: "资源包",
+    get label() {
+      return t("instanceDetail.nav.resourcepacks");
+    },
     icon: "layers",
     accentBg: "#322449",
     accentBorder: "#7E57C2",
@@ -99,7 +123,9 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "shaderpacks",
     group: "content",
-    label: "光影管理",
+    get label() {
+      return t("instanceDetail.nav.shaderpacks");
+    },
     icon: "sparkles",
     accentBg: "#473812",
     accentBorder: "#C9A227",
@@ -108,11 +134,24 @@ export const DETAIL_NAV_ITEMS: readonly InstanceDetailNavItem[] = [
   {
     id: "screenshots",
     group: "content",
-    label: "截图管理",
+    get label() {
+      return t("instanceDetail.nav.screenshots");
+    },
     icon: "image",
     accentBg: "#183D3D",
     accentBorder: "#2A9D8F",
     iconColor: "#7AE5D8",
+  },
+  {
+    id: "export",
+    group: "content",
+    get label() {
+      return t("instanceDetail.nav.export");
+    },
+    icon: "box-import",
+    accentBg: "#3A2D1C",
+    accentBorder: "#8F672D",
+    iconColor: "#F5C056",
   },
 ] as const;
 
@@ -181,12 +220,15 @@ export type ResolutionPresetId = "default" | "1280x720" | "1280x800" | "1920x108
 
 export function formatMemoryMb(mb: number): string {
   if (mb >= 1024 && mb % 1024 === 0) {
-    return `${mb / 1024} GB（${mb} MB）`;
+    return t("instanceDetail.format.memory_gb", { gb: String(mb / 1024), mb });
   }
   if (mb >= 1024) {
-    return `${(mb / 1024).toFixed(1)} GB（${mb} MB）`;
+    return t("instanceDetail.format.memory_gb", {
+      gb: (mb / 1024).toFixed(1),
+      mb,
+    });
   }
-  return `${mb} MB`;
+  return t("instanceDetail.format.memory_mb", { mb });
 }
 
 export function resolveResolutionPreset(width: number, height: number): ResolutionPresetId {
@@ -244,12 +286,18 @@ export interface InstanceDetailPageProps {
 }
 
 export function formatPlayTime(totalSecs: number): string {
-  if (totalSecs < 60) return `${totalSecs} 秒`;
+  if (totalSecs < 60) {
+    return t("instanceDetail.format.seconds", { count: totalSecs });
+  }
   const mins = Math.floor(totalSecs / 60);
-  if (mins < 60) return `${mins} 分钟`;
+  if (mins < 60) {
+    return t("instanceDetail.format.minutes", { count: mins });
+  }
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
-  return remMins > 0 ? `${hours} 小时 ${remMins} 分钟` : `${hours} 小时`;
+  return remMins > 0
+    ? t("instanceDetail.format.hours_minutes", { hours, minutes: remMins })
+    : t("instanceDetail.format.hours", { count: hours });
 }
 
 export function deployStatusText(status: string, loaderKind: string): string {
@@ -257,17 +305,17 @@ export function deployStatusText(status: string, loaderKind: string): string {
   switch (status) {
     case "ready":
       return isVanilla
-        ? "已就绪 · 原版核心与共享资源完整"
-        : "已就绪 · 核心、模组引导器与共享资源完整";
+        ? t("instanceDetail.deploy_status.ready_vanilla")
+        : t("instanceDetail.deploy_status.ready_modded");
     case "installing":
-      return "正在后台下载与部署...";
+      return t("instanceDetail.deploy_status.installing");
     case "broken":
-      return "检测到文件异常或中断 · 建议立即修复";
+      return t("instanceDetail.deploy_status.broken");
     case "running":
-      return "游戏进程运行中";
+      return t("instanceDetail.deploy_status.running");
     default:
       return isVanilla
-        ? "尚未部署 · 需下载客户端、依赖库与共享资源"
-        : "尚未部署 · 需下载客户端、引导器、依赖库与共享资源";
+        ? t("instanceDetail.deploy_status.draft_vanilla")
+        : t("instanceDetail.deploy_status.draft_modded");
   }
 }

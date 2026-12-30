@@ -45,4 +45,10 @@ pub trait InputSource: Send + Sync {
 
     /// Polls any pending navigation actions emitted since the previous call.
     fn drain_actions(&self) -> Vec<NavAction>;
+
+    /// Requests the platform's gamepad virtual keyboard (e.g. SteamOS Gaming Mode OSK)
+    /// when applicable; returns `false` on platforms or sessions without an OSK trigger.
+    fn open_virtual_keyboard(&self) -> bool {
+        false
+    }
 }

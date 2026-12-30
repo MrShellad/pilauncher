@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { Tag } from "nsh-oreui";
 import type { PlaySessionDto } from "ore/launcher";
 import { SideMenuIconBox } from "../../../components/BedrockTwoColumnLayout";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { DetailStatCard, DetailSurfacePanel } from "../DetailPrimitives";
 import {
@@ -18,12 +19,21 @@ import {
 
 function renderSessionExitTag(session: PlaySessionDto) {
   if (session.endedAtMs == null && session.exitCode == null) {
-    return <Tag tone="info" label="运行中" />;
+    return <Tag tone="info" label={t("instanceDetail.overview.session_running")} />;
   }
   if (session.exitCode == null || session.exitCode === 0) {
-    return <Tag tone="success" label="正常退出" />;
+    return (
+      <Tag tone="success" label={t("instanceDetail.overview.session_normal_exit")} />
+    );
   }
-  return <Tag tone="danger" label={`异常退出 · ${session.exitCode}`} />;
+  return (
+    <Tag
+      tone="danger"
+      label={t("instanceDetail.overview.session_crash_exit", {
+        code: session.exitCode,
+      })}
+    />
+  );
 }
 
 /**
@@ -48,12 +58,14 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
       {/* 2×2 Player Statistics Grid */}
       <View class="flex-row items-stretch gap-4 w-full">
         <DetailStatCard
-          label="游玩时长"
+          label={t("instanceDetail.overview.stat_playtime")}
           value={formatPlayTime(summary().totalPlaySecs)}
           caption={
             summary().last7DaysSecs > 0
-              ? `近 7 天游玩 ${formatPlayTime(summary().last7DaysSecs)}`
-              : "当前实例累计游戏时间"
+              ? t("instanceDetail.overview.stat_playtime_last7", {
+                  duration: formatPlayTime(summary().last7DaysSecs),
+                })
+              : t("instanceDetail.overview.stat_playtime_caption")
           }
           icon="clock"
           accentBg="#1D3557"
@@ -61,12 +73,16 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
           iconColor="#8ECAE6"
         />
         <DetailStatCard
-          label="启动次数"
-          value={`${summary().sessionCount} 次`}
+          label={t("instanceDetail.overview.stat_launches")}
+          value={t("instanceDetail.overview.stat_launches_value", {
+            count: summary().sessionCount,
+          })}
           caption={
             summary().activeDays > 0
-              ? `累计活跃 ${summary().activeDays} 天`
-              : "尚未记录启动会话"
+              ? t("instanceDetail.overview.stat_active_days", {
+                  count: summary().activeDays,
+                })
+              : t("instanceDetail.overview.stat_no_sessions")
           }
           icon="play"
           accentBg="#1E4623"
@@ -77,12 +93,16 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
 
       <View class="flex-row items-stretch gap-4 w-full">
         <DetailStatCard
-          label="连续游玩"
-          value={`${summary().currentStreakDays} 天`}
+          label={t("instanceDetail.overview.stat_streak")}
+          value={t("instanceDetail.overview.stat_streak_value", {
+            count: summary().currentStreakDays,
+          })}
           caption={
             summary().longestSessionSecs > 0
-              ? `单次最长 ${formatPlayTime(summary().longestSessionSecs)}`
-              : "保持每日启动点亮连续记录"
+              ? t("instanceDetail.overview.stat_longest_session", {
+                  duration: formatPlayTime(summary().longestSessionSecs),
+                })
+              : t("instanceDetail.overview.stat_streak_caption")
           }
           icon="flame"
           accentBg="#473812"
@@ -90,7 +110,7 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
           iconColor="#FFE066"
         />
         <DetailStatCard
-          label="最近游玩"
+          label={t("instanceDetail.overview.stat_last_played")}
           value={recentPlayed().headline}
           caption={recentPlayed().detail}
           icon="activity"
@@ -113,12 +133,16 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
               accentBorder="#5A6B82"
               iconColor="#A5C8FF"
             />
-            <Text style={TYPO.bodyActive}>近期游玩记录</Text>
+            <Text style={TYPO.bodyActive}>
+              {t("instanceDetail.overview.recent_sessions_title")}
+            </Text>
           </View>
           <Text style={TYPO.caption}>
             {recentSessions().length > 0
-              ? `最近 ${recentSessions().length} 次启动`
-              : "暂无记录"}
+              ? t("instanceDetail.overview.recent_sessions_count", {
+                  count: recentSessions().length,
+                })
+              : t("instanceDetail.overview.recent_sessions_empty_count")}
           </Text>
         </View>
 
@@ -134,7 +158,7 @@ export function OverviewSection(props: { store: InstanceDetailStore }) {
             }}
           >
             <Text style={TYPO.meta}>
-              还没有该实例的游玩会话记录。点击左侧「启动游戏」后，将自动统计每日游玩时长并点亮上方日历。
+              {t("instanceDetail.overview.recent_sessions_empty_desc")}
             </Text>
           </View>
         ) : (

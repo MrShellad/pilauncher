@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use ore_domain::{
-    EditionInstanceConfig, InstalledModDependencyEdge, InstalledModRecord, Instance,
+    EditionInstanceConfig, InstalledModDependencyEdge, InstalledModRecord, Instance, LocalizedText,
     MarketCategory, MarketContentKind, MarketDependencyKind, MarketInstallOutcome,
     MarketProjectDetail, MarketProjectVersion, MarketSearchQuery, MarketSearchResult,
     ModLoaderKind, ModpackInstallOutcome, OreError, OreResult, ResourceKind, StorageError,
@@ -17,7 +17,7 @@ use ore_domain::{
 use ore_event::EventBus;
 use ore_ports::{
     DownloadJob, DownloadPlan, InstanceRepository, MarketplaceProvider, MetaCacheEntry,
-    MetaCacheRepository, ModDependencyRepository,
+    MetaCacheRepository, ModDependencyRepository, ModpackFormatAdapter,
 };
 use parking_lot::RwLock;
 use tokio_util::sync::CancellationToken;
@@ -37,6 +37,7 @@ const CATEGORY_CACHE_TTL_SECS: i64 = 86_400; // 24 hours
 /// dynamic category caching, dependency graph persistence, and verified downloads via [`DownloadService`].
 pub struct MarketplaceService {
     providers: HashMap<String, Arc<dyn MarketplaceProvider>>,
+    modpack_adapters: Vec<Arc<dyn ModpackFormatAdapter>>,
     default_provider: String,
     instances: Arc<dyn InstanceRepository>,
     instance_service: Arc<InstanceService>,
@@ -51,10 +52,12 @@ pub struct MarketplaceService {
 }
 
 impl MarketplaceService {
-    /// Creates a new [`MarketplaceService`] backed by one or more registered [`MarketplaceProvider`]s.
+    /// Creates a new [`MarketplaceService`] backed by one or more registered [`MarketplaceProvider`]s
+    /// and [`ModpackFormatAdapter`]s.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         providers: Vec<Arc<dyn MarketplaceProvider>>,
+        modpack_adapters: Vec<Arc<dyn ModpackFormatAdapter>>,
         default_provider: impl Into<String>,
         instances: Arc<dyn InstanceRepository>,
         instance_service: Arc<InstanceService>,
@@ -71,6 +74,7 @@ impl MarketplaceService {
         }
         Self {
             providers: map,
+            modpack_adapters,
             default_provider: default_provider.into().to_ascii_lowercase(),
             instances,
             instance_service,
@@ -147,10 +151,9 @@ impl MarketplaceService {
             .filter(|s| !s.is_empty())
             .map(str::to_ascii_lowercase)
             .unwrap_or_else(|| self.default_provider.clone());
-        self.providers
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| OreError::Validation(format!("未注册的模组市场平台：{key}")))
+        self.providers.get(&key).cloned().ok_or_else(|| {
+            OreError::Validation(format!("Unregistered marketplace provider: {key}"))
+        })
     }
 
     /// Returns dynamic categories for the requested provider (and optional content kind),
@@ -330,7 +333,7 @@ impl MarketplaceService {
         );
         if require_loader && loader_kind == ModLoaderKind::Vanilla {
             return Err(OreError::Validation(format!(
-                "实例「{}」为官方原版实例，无法安装需要模组加载器的「{}」。",
+                "Instance \"{}\" is Vanilla and cannot install \"{}\" which requires a mod loader.",
                 instance.name, detail.title
             )));
         }
@@ -368,9 +371,9 @@ impl MarketplaceService {
                     require_loader,
                 )
                 .ok_or_else(|| {
-                    let loader_desc = loader_slug.as_deref().unwrap_or("任意");
+                    let loader_desc = loader_slug.as_deref().unwrap_or("any");
                     OreError::Validation(format!(
-                        "未找到「{}」适配 {} (MC {}) 的可下载版本。",
+                        "No downloadable version of \"{}\" found for {} (MC {}).",
                         detail.title, loader_desc, target_mc
                     ))
                 })?
@@ -378,16 +381,22 @@ impl MarketplaceService {
             };
 
         let primary_file = select_primary_file(&chosen).ok_or_else(|| {
-            OreError::Validation(format!("版本 {} 未包含可下载文件。", chosen.version_number))
+            OreError::Validation(format!(
+                "Version {} does not contain a downloadable file.",
+                chosen.version_number
+            ))
         })?;
         if primary_file.url.trim().is_empty() {
             let link_hint = primary_file
                 .fallback_webpage_url
                 .as_deref()
-                .map(|url| format!("请前往官网手动下载并导入实例目录：{url}"))
-                .unwrap_or_else(|| "请前往对应平台官网手动下载并导入实例目录。".to_owned());
+                .map(|url| format!("Please download it manually and import into the instance: {url}"))
+                .unwrap_or_else(|| {
+                    "Please download it manually from the platform website and import into the instance."
+                        .to_owned()
+                });
             return Err(OreError::Validation(format!(
-                "「{}」({}) 的作者禁止第三方启动器直接下载。{link_hint}",
+                "The author of \"{}\" ({}) disabled third-party downloads. {link_hint}",
                 detail.title, chosen.version_number
             )));
         }
@@ -609,19 +618,32 @@ impl MarketplaceService {
             .await?;
 
         let resolved_dependencies = resolved_dep_records.len() as u32;
-        let plan_title = if resolved_dependencies > 0 {
-            format!(
-                "安装 {} ({}) 及 {} 个前置 -> {}",
-                detail.title, chosen.version_number, resolved_dependencies, instance.name
+        let plan_title_loc = if resolved_dependencies > 0 {
+            LocalizedText::new(
+                "tasks.title.install_content_with_deps",
+                format!(
+                    "Install {} ({}) + {} dep(s) -> {}",
+                    detail.title, chosen.version_number, resolved_dependencies, instance.name
+                ),
             )
+            .with_param("title", detail.title.clone())
+            .with_param("version", chosen.version_number.clone())
+            .with_param("deps", resolved_dependencies)
+            .with_param("instance", instance.name.clone())
         } else {
-            format!(
-                "安装 {} ({}) -> {}",
-                detail.title, chosen.version_number, instance.name
+            LocalizedText::new(
+                "tasks.title.install_content",
+                format!(
+                    "Install {} ({}) -> {}",
+                    detail.title, chosen.version_number, instance.name
+                ),
             )
+            .with_param("title", detail.title.clone())
+            .with_param("version", chosen.version_number.clone())
+            .with_param("instance", instance.name.clone())
         };
 
-        let plan = DownloadPlan::new(plan_title, resource_kind)
+        let plan = DownloadPlan::new_localized(plan_title_loc, resource_kind)
             .with_instance_id(instance.id)
             .add_stage(stage, jobs);
 
@@ -666,6 +688,7 @@ impl MarketplaceService {
         install_modpack_as_instance(
             ModpackInstallContext {
                 provider,
+                modpack_adapters: self.modpack_adapters.clone(),
                 instance_repo: self.instances.clone(),
                 instance_service: self.instance_service.clone(),
                 downloads: self.downloads.clone(),
@@ -701,7 +724,7 @@ fn extract_instance_runtime(instance: &Instance) -> OreResult<(ModLoaderKind, St
     match &instance.edition_config {
         EditionInstanceConfig::Java(_) => Ok((instance.loader_kind, instance.game_version.clone())),
         EditionInstanceConfig::Bedrock(_) => Err(OreError::Validation(format!(
-            "实例「{}」为基岩版实例，暂不支持安装 Java 模组市场内容。",
+            "Instance \"{}\" is a Bedrock instance and does not support Java marketplace content.",
             instance.name
         ))),
     }

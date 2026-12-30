@@ -8,13 +8,14 @@ import {
   ScrollArea,
 } from "nsh-oreui";
 import {
-  LauncherTasks,
+  tasksBridge,
   type SettingsDto,
   type TaskDto,
   type TaskStepDto,
-} from "ore/launcher";
+} from "../bridge";
 import { SideMenuIconBox } from "./BedrockTwoColumnLayout";
 import { useFocusScope, useFocusable } from "../focus";
+import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
 import { safeViewportSize } from "../layout/windowChrome";
 import {
@@ -26,6 +27,9 @@ import {
   summarizeTasks,
   taskKindMeta,
   taskPercent,
+  taskStepDetail,
+  taskStepLabel,
+  taskTitle,
 } from "../utils/tasks";
 
 export interface TaskDrawerProps {
@@ -39,15 +43,16 @@ export interface TaskDrawerProps {
 }
 
 function stepBreadcrumbText(step: TaskStepDto): string {
+  const label = taskStepLabel(step);
   switch (step.state) {
     case "completed":
-      return `✓ ${step.label}`;
+      return `✓ ${label}`;
     case "failed":
-      return `✕ ${step.label}`;
+      return `✕ ${label}`;
     case "skipped":
-      return `– ${step.label}`;
+      return `– ${label}`;
     default:
-      return step.label;
+      return label;
   }
 }
 
@@ -198,7 +203,7 @@ function TaskCardRow(props: {
               iconColor={initialMeta.iconColor}
             />
             <View class="flex-col flex-1 min-w-0 gap-1">
-              <Text style={TYPO.body}>{props.task().title}</Text>
+              <Text style={TYPO.body}>{taskTitle(props.task())}</Text>
               <Text style={TYPO.meta}>{subtitle()}</Text>
             </View>
           </View>
@@ -220,7 +225,9 @@ function TaskCardRow(props: {
               minWidth={84}
               onPress={props.onToggleExpand}
             >
-              {props.expanded() ? "收起详情" : "详情"}
+              {props.expanded()
+                ? t("tasks.drawer.collapse_details")
+                : t("tasks.drawer.details")}
             </Button>
             <If when={props.task().cancellable}>
               <Button
@@ -229,7 +236,7 @@ function TaskCardRow(props: {
                 minWidth={84}
                 onPress={props.onCancel}
               >
-                取消
+                {t("common.cancel")}
               </Button>
             </If>
             <If when={canRetry()}>
@@ -239,7 +246,7 @@ function TaskCardRow(props: {
                 minWidth={108}
                 onPress={props.onRetry}
               >
-                重试失败项
+                {t("tasks.drawer.retry_failed")}
               </Button>
             </If>
           </View>
@@ -252,7 +259,9 @@ function TaskCardRow(props: {
           tone={isFailed() ? "danger" : "primary"}
           compact={true}
           showPercentage={false}
-          accessibilityLabel={`${props.task().title} 进度`}
+          accessibilityLabel={t("tasks.drawer.progress_a11y", {
+            title: taskTitle(props.task()),
+          })}
         />
 
         {/* Row 3: Borderless Step Breadcrumb (left) + Fixed-Width Phase-Aware Telemetry (right) */}
@@ -296,19 +305,36 @@ function TaskCardRow(props: {
             gap: 4,
           }}
         >
-          <Text style={TYPO.caption}>{`任务 ID：${props.task().taskId}`}</Text>
           <Text style={TYPO.caption}>
-            {`任务类型：${meta().label} (${props.task().taskKind}) · 当前阶段：${stageLabel(props.task().stage)}`}
+            {t("tasks.drawer.detail_task_id", { id: props.task().taskId })}
+          </Text>
+          <Text style={TYPO.caption}>
+            {t("tasks.drawer.detail_kind_stage", {
+              label: meta().label,
+              kind: props.task().taskKind,
+              stage: stageLabel(props.task().stage),
+            })}
           </Text>
           <If when={Boolean(props.task().activeFile)}>
-            <Text style={TYPO.caption}>{`当前文件：${props.task().activeFile ?? ""}`}</Text>
+            <Text style={TYPO.caption}>
+              {t("tasks.drawer.detail_active_file", {
+                file: props.task().activeFile ?? "",
+              })}
+            </Text>
           </If>
           <Each of={props.task().steps} key={(s) => s.id}>
-            {(step, idx) => (
-              <Text style={TYPO.caption}>
-                {`步骤 ${idx() + 1} · ${stepDetailText(step())}${step().detail ? ` — ${step().detail}` : ""}`}
-              </Text>
-            )}
+            {(step, idx) => {
+              const detailText = () => taskStepDetail(step());
+              return (
+                <Text style={TYPO.caption}>
+                  {t("tasks.drawer.detail_step_row", {
+                    index: idx() + 1,
+                    text: stepDetailText(step()),
+                    detail: detailText() ? ` — ${detailText()}` : "",
+                  })}
+                </Text>
+              );
+            }}
           </Each>
         </View>
       </If>
@@ -337,33 +363,37 @@ export function TaskDrawer(props: TaskDrawerProps) {
 
   const handleCancel = (taskId: string) => {
     try {
-      LauncherTasks.cancel(taskId);
-      actionMessage.set("已请求取消任务并清理未完成的临时文件。");
+      tasksBridge.cancel(taskId);
+      actionMessage.set(t("tasks.drawer.cancel_requested"));
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(`取消失败：${String(err)}`);
+      actionMessage.set(t("tasks.drawer.cancel_failed", { error: String(err) }));
     }
   };
 
   const handleRetry = (taskId: string) => {
     try {
-      LauncherTasks.retry(taskId);
-      actionMessage.set("已仅针对失败文件重新提交任务。");
+      tasksBridge.retry(taskId);
+      actionMessage.set(t("tasks.drawer.retry_requested"));
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(`重试失败：${String(err)}`);
+      actionMessage.set(
+        t("tasks.drawer.retry_failed_err", { error: String(err) }),
+      );
     }
   };
 
   const handleClearFinished = () => {
     try {
-      const removed = LauncherTasks.clearFinished();
+      const removed = tasksBridge.clearFinished();
       actionMessage.set(
-        removed > 0 ? `已清理 ${removed} 条已完成/已终止任务。` : "暂无可清理的历史任务。",
+        removed > 0
+          ? t("tasks.drawer.cleared_count", { count: removed })
+          : t("tasks.drawer.cleared_none"),
       );
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(`清理失败：${String(err)}`);
+      actionMessage.set(t("tasks.drawer.clear_failed", { error: String(err) }));
     }
   };
 
@@ -374,14 +404,22 @@ export function TaskDrawer(props: TaskDrawerProps) {
 
   const headerStatusText = () => {
     const s = summary();
-    if (s.failedCount > 0) return `${s.failedCount} 项失败`;
+    if (s.failedCount > 0) {
+      return t("tasks.drawer.header_failed", { count: s.failedCount });
+    }
     if (s.activeCount > 0) {
       if (s.hasDownloading && s.totalSpeedBps > 0) {
-        return `${s.activeCount} 运行中 · ${formatSpeed(s.totalSpeedBps)}`;
+        return t("tasks.drawer.header_running_speed", {
+          count: s.activeCount,
+          speed: formatSpeed(s.totalSpeedBps),
+        });
       }
-      return `${s.activeCount} 运行中 · ${s.primaryPhaseLabel}`;
+      return t("tasks.drawer.header_running_phase", {
+        count: s.activeCount,
+        phase: s.primaryPhaseLabel,
+      });
     }
-    return "队列空闲";
+    return t("tasks.idle");
   };
 
   const headerStatusColor = () => {
@@ -399,8 +437,8 @@ export function TaskDrawer(props: TaskDrawerProps) {
       defaultFocusId: "tasks.close",
       onBack: props.onClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭任务管理" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("tasks.drawer.legend_close") },
       ],
     },
     props.open,
@@ -425,9 +463,9 @@ export function TaskDrawer(props: TaskDrawerProps) {
     <Drawer
       open={props.open()}
       side="bottom"
-      title="任务管理"
+      title={t("tasks.drawer.title")}
       flushBody={true}
-      accessibilityLabel="全局任务管理抽屉"
+      accessibilityLabel={t("tasks.drawer.drawer_a11y")}
       onOpenChange={({ open }) => {
         if (!open) props.onClose();
       }}
@@ -448,7 +486,11 @@ export function TaskDrawer(props: TaskDrawerProps) {
               {headerStatusText()}
             </Text>
             <Text style={TYPO.caption}>
-              {`全部 ${summary().totalCount} · 完成 ${summary().completedCount} · 异常 ${summary().failedCount}`}
+              {t("tasks.drawer.header_counts", {
+                total: summary().totalCount,
+                completed: summary().completedCount,
+                failed: summary().failedCount,
+              })}
             </Text>
           </View>
 
@@ -461,7 +503,7 @@ export function TaskDrawer(props: TaskDrawerProps) {
                 minWidth={96}
                 onPress={handleClearFinished}
               >
-                清理已完成
+                {t("tasks.drawer.clear_finished")}
               </Button>
             </View>
           </If>
@@ -479,18 +521,22 @@ export function TaskDrawer(props: TaskDrawerProps) {
         >
           <View class="flex-row items-center gap-4 flex-1 min-w-0">
             <Text style={TYPO.caption}>
-              {`${mirrorLabel(props.settings().mirrorMode)} · ${props.settings().maxConcurrency} 并发 / ${props.settings().maxConcurrentWrites} 写入`}
+              {t("tasks.drawer.footer_concurrency", {
+                mirror: mirrorLabel(props.settings().mirrorMode),
+                concurrency: props.settings().maxConcurrency,
+                writes: props.settings().maxConcurrentWrites,
+              })}
             </Text>
             <If when={props.showGamepadHints()}>
               <View class="flex-row items-center gap-3 shrink-0">
                 <View style={{ width: 2, height: 14, backgroundColor: "#58585A" }} />
                 <View class="flex-row items-center gap-1">
                   <Keycap label="B" />
-                  <Text style={TYPO.caption}>关闭</Text>
+                  <Text style={TYPO.caption}>{t("common.close")}</Text>
                 </View>
                 <View class="flex-row items-center gap-1">
                   <Keycap label="A" />
-                  <Text style={TYPO.caption}>操作</Text>
+                  <Text style={TYPO.caption}>{t("tasks.drawer.hint_action")}</Text>
                 </View>
               </View>
             </If>
@@ -507,17 +553,17 @@ export function TaskDrawer(props: TaskDrawerProps) {
                 props.onOpenNetworkSettings();
               }}
             >
-              下载与网络设置
+              {t("tasks.drawer.network_settings")}
             </Button>
             <Button
               {...closeTaskDrawerFocus}
               variant="neutral"
               size="sm"
               minWidth={84}
-              accessibilityLabel="关闭任务管理"
+              accessibilityLabel={t("tasks.drawer.close_a11y")}
               onPress={props.onClose}
             >
-              关闭
+              {t("common.close")}
             </Button>
           </View>
         </View>
@@ -541,7 +587,7 @@ export function TaskDrawer(props: TaskDrawerProps) {
 
         {/* Flush Edge-to-Edge Bounded Scrollable Keyed Task Stream */}
         <View style={{ width: "100%", maxHeight: listMaxHeight(), flexDirection: "column" }}>
-          <ScrollArea accessibilityLabel="任务管理列表">
+          <ScrollArea accessibilityLabel={t("tasks.drawer.list_a11y")}>
             <If
               when={props.tasks().length === 0}
               else={
@@ -573,8 +619,8 @@ export function TaskDrawer(props: TaskDrawerProps) {
             >
               <View style={{ paddingHorizontal: 16, paddingVertical: 20, width: "100%" }}>
                 <EmptyState
-                  title="当前没有进行中的后台任务"
-                  description="安装 Java 运行时、下载 Minecraft 本体、解压归档或校验资源完整性时，任务阶段与进度会实时汇总在此。"
+                  title={t("tasks.drawer.empty_title")}
+                  description={t("tasks.drawer.empty_desc")}
                 />
               </View>
             </If>

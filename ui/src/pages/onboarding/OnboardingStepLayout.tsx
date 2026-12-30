@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { ScrollArea } from "nsh-oreui";
+import { t } from "../../i18n";
 import { uiThemePalette } from "../../layout/themePalette";
 import { pxBorder, rem, scaled } from "../../layout/uiScale";
 import { safeViewportSize } from "../../layout/windowChrome";
@@ -104,7 +105,11 @@ export function OnboardingStepLayout(props: OnboardingStepLayoutProps) {
               flexDirection: "column",
             }}
           >
-            <ScrollArea accessibilityLabel={props.leftScrollLabel ?? "步骤概览区域"}>
+            <ScrollArea
+              accessibilityLabel={
+                props.leftScrollLabel ?? t("onboarding.layout_left_scroll_a11y")
+              }
+            >
               <View
                 style={{
                   flexDirection: "column",
@@ -140,7 +145,11 @@ export function OnboardingStepLayout(props: OnboardingStepLayoutProps) {
           }}
         >
           {props.rightScrollable ? (
-            <ScrollArea accessibilityLabel={props.rightScrollLabel ?? "步骤配置区域"}>
+            <ScrollArea
+              accessibilityLabel={
+                props.rightScrollLabel ?? t("onboarding.layout_right_scroll_a11y")
+              }
+            >
               <View
                 style={{
                   flexDirection: "column",
@@ -161,7 +170,7 @@ export function OnboardingStepLayout(props: OnboardingStepLayoutProps) {
 
       {/* Pinned bottom step action bar */}
       <View
-        accessibilityLabel="引导底栏操作区"
+        accessibilityLabel={t("onboarding.layout_footer_a11y")}
         style={{
           flexShrink: 0,
           width: "100%",

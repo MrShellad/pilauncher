@@ -20,6 +20,7 @@ import {
   useFocusScope,
   useFocusable,
 } from "../focus";
+import { t } from "../i18n";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
 import { pxBorder, rem, scaled } from "../layout/uiScale";
@@ -157,15 +158,15 @@ export function SettingsPage(props: SettingsPageProps) {
       const inRightPane = Boolean(currentFocus && !currentFocus.startsWith("settings.nav."));
       return inRightPane
         ? [
-            { action: "confirm", label: "切换 / 调节" },
-            { action: "tab_next", label: "切换页面" },
-            { action: "back", label: "返回分类栏" },
+            { action: "confirm", label: t("settings.page.legend_toggle_adjust") },
+            { action: "tab_next", label: t("legend.switch_page") },
+            { action: "back", label: t("settings.page.legend_back_sidebar") },
           ]
         : [
-            { action: "confirm", label: "确认分类" },
-            { action: "right", label: "进入设置项" },
-            { action: "tab_next", label: "切换页面" },
-            { action: "back", label: "返回" },
+            { action: "confirm", label: t("settings.page.legend_confirm_category") },
+            { action: "right", label: t("settings.page.legend_enter_settings") },
+            { action: "tab_next", label: t("legend.switch_page") },
+            { action: "back", label: t("legend.back") },
           ];
     },
   });
@@ -179,8 +180,8 @@ export function SettingsPage(props: SettingsPageProps) {
       defaultFocusId: "clear_cache.cancel",
       onBack: () => store.clearCacheDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("common.cancel") },
       ],
     },
     () => store.clearCacheDialogOpen(),
@@ -202,8 +203,8 @@ export function SettingsPage(props: SettingsPageProps) {
       defaultFocusId: "clear_tokens.cancel",
       onBack: () => store.clearTokensDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("common.cancel") },
       ],
     },
     () => store.clearTokensDialogOpen(),
@@ -214,8 +215,8 @@ export function SettingsPage(props: SettingsPageProps) {
     }
     store.clearTokensDialogOpen.set(false);
     store.showToast(
-      "已清理所有账号凭据",
-      "已安全擦除本地加密存储的微软令牌并注销全部已登录账号。",
+      t("settings.page.tokens_cleared_title"),
+      t("settings.page.tokens_cleared_desc"),
       "success",
     );
   };
@@ -235,8 +236,8 @@ export function SettingsPage(props: SettingsPageProps) {
       defaultFocusId: "notices.close",
       onBack: () => store.noticesDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "关闭" },
-        { action: "back", label: "返回" },
+        { action: "confirm", label: t("common.close") },
+        { action: "back", label: t("legend.back") },
       ],
     },
     () => store.noticesDialogOpen(),
@@ -254,8 +255,8 @@ export function SettingsPage(props: SettingsPageProps) {
       defaultFocusId: "settings_legal.close",
       onBack: () => store.legalDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "关闭" },
-        { action: "back", label: "返回" },
+        { action: "confirm", label: t("common.close") },
+        { action: "back", label: t("legend.back") },
       ],
     },
     () => store.legalDialogOpen(),
@@ -273,8 +274,8 @@ export function SettingsPage(props: SettingsPageProps) {
       defaultFocusId: "reset_all.cancel",
       onBack: () => store.resetAllDialogOpen.set(false),
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("common.cancel") },
       ],
     },
     () => store.resetAllDialogOpen(),
@@ -320,7 +321,7 @@ export function SettingsPage(props: SettingsPageProps) {
         >
           <SideMenu
             flush={computeSettingsLayout().isMobileFlush}
-            accessibilityLabel="全局设置分类导航"
+            accessibilityLabel={t("settings.nav.sidebar_a11y")}
           >
             <View
               style={{
@@ -385,7 +386,7 @@ export function SettingsPage(props: SettingsPageProps) {
               : "transparent",
           }}
         >
-          <ScrollArea accessibilityLabel="全局设置内容区">
+          <ScrollArea accessibilityLabel={t("settings.nav.content_a11y")}>
             <View
               style={{
                 width: "100%",
@@ -444,7 +445,7 @@ export function SettingsPage(props: SettingsPageProps) {
       {/* Confirm Dialog: Purge Cache */}
       <Dialog
         open={store.clearCacheDialogOpen()}
-        title="清理元数据与临时下载缓存？"
+        title={t("settings.page.clear_cache_title")}
         footerLayout="stacked"
         onOpenChange={({ open }) => store.clearCacheDialogOpen.set(open)}
         footer={
@@ -457,7 +458,7 @@ export function SettingsPage(props: SettingsPageProps) {
               isLoading={store.isClearingCache()}
               onPress={() => void store.clearDownloadTempCache()}
             >
-              确认清理缓存
+              {t("settings.page.clear_cache_confirm")}
             </Button>
             <Button
               {...cancelClearCacheFocus}
@@ -466,20 +467,20 @@ export function SettingsPage(props: SettingsPageProps) {
               fullWidth={true}
               onPress={() => store.clearCacheDialogOpen.set(false)}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }
       >
         <Text style={TYPO.bodyDimmer}>
-          仅清除版本清单缓存与未完成的 .part 临时文件，不影响任何实例与存档。
+          {t("settings.page.clear_cache_desc")}
         </Text>
       </Dialog>
 
       {/* Confirm Dialog: Clear Cached Auth Tokens */}
       <Dialog
         open={store.clearTokensDialogOpen()}
-        title="清理已缓存的认证令牌？"
+        title={t("settings.page.clear_tokens_title")}
         footerLayout="stacked"
         onOpenChange={({ open }) => store.clearTokensDialogOpen.set(open)}
         footer={
@@ -491,7 +492,7 @@ export function SettingsPage(props: SettingsPageProps) {
               fullWidth={true}
               onPress={confirmClearTokens}
             >
-              确认清理令牌
+              {t("settings.page.clear_tokens_confirm")}
             </Button>
             <Button
               {...cancelClearTokensFocus}
@@ -500,20 +501,20 @@ export function SettingsPage(props: SettingsPageProps) {
               fullWidth={true}
               onPress={() => store.clearTokensDialogOpen.set(false)}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }
       >
         <Text style={TYPO.bodyDimmer}>
-          将移除本地缓存的微软访问令牌与刷新令牌，下次启动游戏前需重新授权。
+          {t("settings.page.clear_tokens_desc")}
         </Text>
       </Dialog>
 
       {/* Confirm Dialog: Reset All Settings (Alpha Developer Tool — default focus on safe Cancel) */}
       <Dialog
         open={store.resetAllDialogOpen()}
-        title="恢复默认设置并重载配置？"
+        title={t("settings.page.reset_all_title")}
         footerLayout="stacked"
         onOpenChange={({ open }) => store.resetAllDialogOpen.set(open)}
         footer={
@@ -526,7 +527,7 @@ export function SettingsPage(props: SettingsPageProps) {
               isLoading={store.isResettingAll()}
               onPress={store.resetAllSettings}
             >
-              确认恢复默认设置
+              {t("settings.page.reset_all_confirm")}
             </Button>
             <Button
               {...cancelResetAllFocus}
@@ -535,20 +536,20 @@ export function SettingsPage(props: SettingsPageProps) {
               fullWidth={true}
               onPress={() => store.resetAllDialogOpen.set(false)}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }
       >
         <Text style={TYPO.bodyDimmer}>
-          将重置 settings.json 中的外观、输入、Java 绑定、网络代理及诊断配置为出厂默认值（不会删除实例存档与已登录账号）。
+          {t("settings.page.reset_all_desc")}
         </Text>
       </Dialog>
 
       {/* Dialog: Third-Party Open Source Notices (live SSOT from THIRD_PARTY_NOTICES.md) */}
       <Dialog
         open={store.noticesDialogOpen()}
-        title="第三方开源许可与贡献声明"
+        title={t("settings.page.notices_title")}
         footerLayout="stacked"
         maxWidth={640}
         onOpenChange={({ open }) => store.noticesDialogOpen.set(open)}
@@ -560,7 +561,7 @@ export function SettingsPage(props: SettingsPageProps) {
             fullWidth={true}
             onPress={() => store.noticesDialogOpen.set(false)}
           >
-            关闭
+            {t("common.close")}
           </Button>
         }
       >
@@ -576,7 +577,7 @@ export function SettingsPage(props: SettingsPageProps) {
             paddingVertical: 12,
           }}
         >
-          <ScrollArea accessibilityLabel="第三方开源许可内容">
+          <ScrollArea accessibilityLabel={t("settings.page.notices_scroll_a11y")}>
             <TextView
               markdown={store.thirdPartyNoticesText()}
               selectable={true}
@@ -635,7 +636,7 @@ export function SettingsPage(props: SettingsPageProps) {
       {/* Dialog: User Agreement & Privacy Policy (shared SSOT with OOBE legal gate) */}
       <Dialog
         open={store.legalDialogOpen()}
-        title="用户协议与隐私政策"
+        title={t("settings.page.legal_title")}
         footerLayout="stacked"
         maxWidth={680}
         onOpenChange={({ open }) => store.legalDialogOpen.set(open)}
@@ -647,7 +648,7 @@ export function SettingsPage(props: SettingsPageProps) {
             fullWidth={true}
             onPress={() => store.legalDialogOpen.set(false)}
           >
-            关闭
+            {t("common.close")}
           </Button>
         }
       >
@@ -661,7 +662,7 @@ export function SettingsPage(props: SettingsPageProps) {
           <LegalDocumentViewer
             scopeId={LEGAL_DIALOG_SCOPE_ID}
             groupId="settings_legal.tabs"
-            locale={() => store.settings().locale || "zh-CN"}
+            locale={() => store.settings().locale || "system"}
           />
         </View>
       </Dialog>

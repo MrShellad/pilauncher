@@ -10,6 +10,26 @@ use serde::{Deserialize, Serialize};
 /// Current informed-consent schema version for read-only local official Minecraft panorama assets.
 pub const CURRENT_GAME_PANORAMA_CONSENT_VERSION: u32 = 1;
 
+/// Canonical Mojang Java Edition title-screen panorama directory inside client JARs & resource packs.
+pub const MC_PANORAMA_PREFIX: &str = "assets/minecraft/textures/gui/title/background/";
+
+/// Canonical Mojang asset-index key prefix used by modern Minecraft Java Edition (1.21+ / 26.x)
+/// where real `1024×1024` panoramas live in `assets/objects/` while the client JAR holds 1×1 stubs.
+pub const MC_ASSET_PANORAMA_PREFIX: &str = "minecraft/textures/gui/title/background/";
+
+/// Required 6 cubemap face filenames per Minecraft Java Edition specification.
+pub const PANORAMA_FACE_NAMES: [&str; 6] = [
+    "panorama_0.png",
+    "panorama_1.png",
+    "panorama_2.png",
+    "panorama_3.png",
+    "panorama_4.png",
+    "panorama_5.png",
+];
+
+/// Optional subtle vertical gradient overlay bundled alongside official panoramas.
+pub const PANORAMA_OVERLAY_NAME: &str = "panorama_overlay.png";
+
 /// Default smooth camera rotation speed multiplier (`1.0` = ~2.0 deg/s Minecraft title screen cadence).
 pub const DEFAULT_PANORAMA_ROTATION_SPEED: f32 = 1.0;
 
@@ -131,6 +151,8 @@ pub struct BackdropSettings {
     pub parallax_enabled: bool,
     /// Parallax displacement intensity (`0.0..=1.0`, default `0.50`).
     pub parallax_strength: f32,
+    /// Enable mobile gyroscope / motion-sensor parallax tilting (mobile only, default `true`).
+    pub parallax_gyro_enabled: bool,
     /// Whether the user explicitly accepted the read-only local official Minecraft panorama notice.
     pub game_panorama_consent_accepted: bool,
     /// Schema version of the accepted panorama consent notice (`0` when not accepted).
@@ -152,6 +174,7 @@ impl Default for BackdropSettings {
             panorama_blur: DEFAULT_PANORAMA_BLUR,
             parallax_enabled: true,
             parallax_strength: DEFAULT_PARALLAX_STRENGTH,
+            parallax_gyro_enabled: true,
             game_panorama_consent_accepted: false,
             game_panorama_consent_version: 0,
             game_panorama_consent_accepted_at: None,
@@ -318,6 +341,7 @@ mod tests {
         assert!(defaults.is_visual_backdrop_enabled());
         assert!(!defaults.has_valid_game_panorama_consent());
         assert!(defaults.parallax_enabled);
+        assert!(defaults.parallax_gyro_enabled);
         assert!((defaults.clamped_parallax_strength() - DEFAULT_PARALLAX_STRENGTH).abs() < 1e-6);
         assert!((defaults.clamped_rotation_speed() - DEFAULT_PANORAMA_ROTATION_SPEED).abs() < 1e-6);
         assert!((defaults.clamped_blur() - DEFAULT_PANORAMA_BLUR).abs() < 1e-6);

@@ -1,4 +1,5 @@
 import { Image, View, computed } from "nsh";
+import { t } from "../../i18n";
 import { uiThemePalette } from "../../layout/themePalette";
 import { AtmosphereScrimLayer } from "./AtmosphereScrimLayer";
 import { PanoramaLayer } from "./PanoramaLayer";
@@ -19,7 +20,26 @@ export function BackdropStage(props: BackdropStageProps) {
   const hasVisualBackdrop = computed(
     () => (props.backdropState().mode || "scenic") !== "off",
   );
+  const customPackBackdrop = computed(() =>
+    hasVisualBackdrop() ? (props.instanceBackdrop?.() ?? null) : null,
+  );
+  const hasPackParallax = computed(() => {
+    const bd = customPackBackdrop();
+    return bd?.kind === "layered_parallax" && bd.parallaxLayers.length >= 2;
+  });
+  const hasPackPanorama = computed(() => {
+    const bd = customPackBackdrop();
+    return bd?.kind === "panorama" && Boolean(bd.panoramaDirPath);
+  });
+  const hasPackStaticImage = computed(() => {
+    const bd = customPackBackdrop();
+    return bd?.kind === "static_image" && Boolean(bd.staticImageUri);
+  });
+  const hasPackOverride = computed(
+    () => hasPackParallax() || hasPackPanorama() || hasPackStaticImage(),
+  );
   const hasCustomWallpaper = computed(() => {
+    if (hasPackOverride()) return false;
     const s = props.backdropState();
     return (
       s.mode === "custom_image" &&
@@ -27,6 +47,7 @@ export function BackdropStage(props: BackdropStageProps) {
     );
   });
   const hasResolvedPanorama = computed(() => {
+    if (hasPackOverride()) return false;
     const s = props.backdropState();
     return (
       (s.mode || "scenic") === "panorama" &&
@@ -34,6 +55,7 @@ export function BackdropStage(props: BackdropStageProps) {
     );
   });
   const showScenicLayers = computed(() => {
+    if (hasPackOverride()) return false;
     const m = props.backdropState().mode || "scenic";
     return (
       m === "scenic" ||
@@ -45,7 +67,7 @@ export function BackdropStage(props: BackdropStageProps) {
   // zooms/pops when leaving Home; `syncBackdropParallaxConfig` smoothly springs offset to 0.
   const parallaxActive = computed(
     () =>
-      (showScenicLayers() || hasCustomWallpaper()) &&
+      (hasPackParallax() || hasPackStaticImage() || showScenicLayers() || hasCustomWallpaper()) &&
       props.backdropState().parallaxEnabled &&
       !props.reducedMotion(),
   );
@@ -65,12 +87,76 @@ export function BackdropStage(props: BackdropStageProps) {
         right: 0,
         bottom: 0,
         overflow: "hidden",
-        backgroundColor: pal().solidBackdrop,
+        backgroundColor: customPackBackdrop()?.fallbackColor || pal().solidBackdrop,
         pointerEvents: "none",
       }}
     >
-      {/* Primary Background: Custom Image, 5-Layer Parallax Wallpaper, or MC 3D Panorama */}
-      {hasCustomWallpaper() ? (
+      {/* Primary Background: `.pipack` Theme Override -> Custom Image -> 5-Layer Parallax -> MC 3D Panorama */}
+      {hasPackParallax() ? (
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            pointerEvents: "none",
+          }}
+        >
+          {(customPackBackdrop()?.parallaxLayers ?? []).map((layer) => (
+            <ParallaxPlane
+              depth={layer.depth}
+              maxShiftPx={customPackBackdrop()?.maxShiftPx ?? 26}
+              verticalRatio={customPackBackdrop()?.verticalRatio ?? 0.45}
+              overscanPx={customPackBackdrop()?.overscanPx ?? 30}
+              overscanYPx={customPackBackdrop()?.overscanYPx ?? 16}
+              active={parallaxActive}
+            >
+              <Image
+                src={layer.fileUri}
+                fadeDuration={120}
+                accessibilityLabel={layer.id}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  opacity: layer.opacity,
+                  objectFit: "cover",
+                }}
+              />
+            </ParallaxPlane>
+          ))}
+        </View>
+      ) : hasPackPanorama() ? (
+        <PanoramaLayer
+          archiveKind={() => "dir"}
+          sourcePath={() => customPackBackdrop()?.panoramaDirPath ?? ""}
+          entryPrefix={() => ""}
+          rotationSpeed={() => customPackBackdrop()?.panoramaRotationSpeed ?? 1.0}
+          blur={() => customPackBackdrop()?.panoramaBlur ?? 0.2}
+          paused={panoramaPaused}
+          reducedMotion={props.reducedMotion}
+        />
+      ) : hasPackStaticImage() ? (
+        <ParallaxPlane
+          depth={customPackBackdrop()?.staticParallaxDepth ?? 0.35}
+          maxShiftPx={26}
+          verticalRatio={0.5}
+          overscanPx={30}
+          overscanYPx={16}
+          active={parallaxActive}
+        >
+          <Image
+            src={customPackBackdrop()?.staticImageUri ?? ""}
+            fadeDuration={150}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+            accessibilityLabel={t("backdrop.custom_wallpaper_a11y")}
+          />
+        </ParallaxPlane>
+      ) : hasCustomWallpaper() ? (
         <ParallaxPlane depth={0.45} maxShiftPx={28} verticalRatio={0.6} active={parallaxActive}>
           <Image
             src={props.backdropState().customWallpaperUri ?? ""}
@@ -80,7 +166,7 @@ export function BackdropStage(props: BackdropStageProps) {
               height: "100%",
               objectFit: "cover",
             }}
-            accessibilityLabel="启动器自定义壁纸"
+            accessibilityLabel={t("backdrop.custom_wallpaper_a11y")}
           />
         </ParallaxPlane>
       ) : showScenicLayers() ? (

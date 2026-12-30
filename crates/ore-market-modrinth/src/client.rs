@@ -208,7 +208,9 @@ impl MarketplaceProvider for ModrinthMarketClient {
     ) -> OreResult<MarketProjectDetail> {
         let cleaned = id_or_slug.trim();
         if cleaned.is_empty() {
-            return Err(OreError::Validation("项目 ID 不能为空".to_owned()));
+            return Err(OreError::Validation(
+                "Project ID cannot be empty.".to_owned(),
+            ));
         }
         let encoded = encode_path_segment(cleaned);
         let project_url = format!("{}/project/{encoded}", self.base_url);
@@ -229,7 +231,9 @@ impl MarketplaceProvider for ModrinthMarketClient {
     ) -> OreResult<Vec<MarketProjectVersion>> {
         let cleaned = id_or_slug.trim();
         if cleaned.is_empty() {
-            return Err(OreError::Validation("项目 ID 不能为空".to_owned()));
+            return Err(OreError::Validation(
+                "Project ID cannot be empty.".to_owned(),
+            ));
         }
         let encoded = encode_path_segment(cleaned);
         let base = format!("{}/project/{encoded}/version", self.base_url);

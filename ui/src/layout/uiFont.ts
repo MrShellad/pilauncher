@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { LauncherApp } from "ore/launcher";
+import { appBridge } from "../bridge";
 import { ensurePixelFontRegistered, pixelFontFamily } from "./pixelFont";
 
 const OPPO_FALLBACK_FAMILY = "'OPPO Sans 4.0', 'OPPO Sans', system-ui, sans-serif";
@@ -35,7 +35,7 @@ export function buildUiFontStack(primary: string): string {
 export function ensureOppoFontRegistered(): void {
   if (oppoRegisterRequested) return;
   oppoRegisterRequested = true;
-  void LauncherApp.registerOppoFont()
+  void appBridge.registerOppoFont()
     .then((family) => {
       if (family && family.trim().length > 0) {
         registeredOppoFamily.set(family.trim());

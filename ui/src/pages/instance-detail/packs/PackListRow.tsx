@@ -4,6 +4,7 @@ import { Switch, Tag } from "nsh-oreui";
 import type { InstalledPackDto } from "ore/launcher";
 import { OreIcon } from "../../../components/OreIcon";
 import { effectiveInputMode, useFocusable, useSwitchFocus } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import {
   formatPackFileSize,
@@ -27,14 +28,16 @@ function buildPackSubtitle(pack: InstalledPackDto): string {
   if (ver && ver.length > 0) {
     parts.push(ver.startsWith("v") ? ver : `v${ver}`);
   } else if (pack.packFormat != null) {
-    parts.push(`格式 ${pack.packFormat}`);
+    parts.push(
+      t("instanceDetail.packs.pack_format_short", { format: pack.packFormat }),
+    );
   }
   if (pack.description && pack.description.trim().length > 0) {
     parts.push(pack.description.trim());
   }
   parts.push(formatPackFileSize(pack.sizeBytes));
   if (pack.isDirectory) {
-    parts.push("文件夹");
+    parts.push(t("instanceDetail.packs.folder_label"));
   }
   if (!pack.enabled) {
     parts.push(".disabled");
@@ -93,7 +96,7 @@ export function PackListRow(props: PackListRowProps) {
       {/* Main pressable inspect area (non-nested sibling of trailing Switch cell) */}
       <BaseButton
         {...inspectFocus}
-        accessibilityLabel={`查看${copy.singular}详情 ${pack.name}`}
+        accessibilityLabel={copy.inspectA11y(pack.name)}
         class={`cursor-pointer ${rowHoverClass}`}
         style={{
           flex: 1,
@@ -130,7 +133,7 @@ export function PackListRow(props: PackListRowProps) {
             <Image
               src={pack.iconUri}
               style={{ width: 44, height: 44, objectFit: "contain" }}
-              accessibilityLabel={`${pack.name} 图标`}
+              accessibilityLabel={t("instanceDetail.packs.icon_a11y", { name: pack.name })}
             />
           ) : (
             <OreIcon
@@ -172,7 +175,7 @@ export function PackListRow(props: PackListRowProps) {
               {pack.name}
             </Text>
 
-            {!pack.enabled ? <Tag tone="neutral" label="已禁用" /> : null}
+            {!pack.enabled ? <Tag tone="neutral" label={t("common.disabled")} /> : null}
           </View>
 
           <Text
@@ -205,7 +208,7 @@ export function PackListRow(props: PackListRowProps) {
           {...toggleFocus}
           checked={pack.enabled}
           isDisabled={props.busy}
-          accessibilityLabel={`启用或禁用${copy.singular} ${pack.name}`}
+          accessibilityLabel={copy.toggleA11y(pack.name)}
           onChange={({ checked }) => props.onToggle(checked)}
         />
       </View>

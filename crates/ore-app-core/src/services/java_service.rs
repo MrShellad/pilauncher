@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ore_domain::{
-    AppSettings, CpuArch, JavaDownloadProvider, JavaError, JavaRuntime, OreError, OreResult,
-    ResourceKind, TaskKind, TaskPhase, TaskStage,
+    AppSettings, CpuArch, JavaDownloadProvider, JavaError, JavaRuntime, LocalizedText, OreError,
+    OreResult, ResourceKind, TaskKind, TaskPhase, TaskStage, select_best_runtime, sort_runtimes,
 };
-use ore_java::{select_best_runtime, sort_runtimes};
 use ore_ports::{JavaManager, JavaRepository};
 
 use crate::services::{SettingsService, TaskService, TaskSpec, TaskStepSpec};
@@ -216,25 +215,54 @@ impl JavaService {
             JavaDownloadProvider::Adoptium => "Adoptium",
             JavaDownloadProvider::Mojang => "Mojang",
             JavaDownloadProvider::Zulu => "Azul Zulu",
+            JavaDownloadProvider::AndroidOpenJdk => "Android OpenJDK",
         };
-        let handle = self.tasks.begin_task(TaskSpec::new(
-            format!("安装 Java {major} ({provider_label})"),
+        let handle = self.tasks.begin_task(TaskSpec::new_localized(
+            LocalizedText::new(
+                "tasks.title.install_java",
+                format!("Install Java {major} ({provider_label})"),
+            )
+            .with_param("major", major)
+            .with_param("provider", provider_label),
             TaskKind::InstallJava,
             ResourceKind::JavaRuntime,
             TaskStage::FetchingMetadata,
             vec![
-                TaskStepSpec::new("resolve", "解析源", TaskPhase::Preparing),
-                TaskStepSpec::new("download", "下载", TaskPhase::Downloading),
-                TaskStepSpec::new("verify_extract", "校验与解压", TaskPhase::Extracting),
-                TaskStepSpec::new("register", "探测注册", TaskPhase::Installing),
+                TaskStepSpec::localized(
+                    "resolve",
+                    "tasks.steps.resolve",
+                    "Resolve",
+                    TaskPhase::Preparing,
+                ),
+                TaskStepSpec::localized(
+                    "download",
+                    "tasks.steps.download",
+                    "Download",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "verify_extract",
+                    "tasks.steps.verify_extract",
+                    "Verify & Extract",
+                    TaskPhase::Extracting,
+                ),
+                TaskStepSpec::localized(
+                    "register",
+                    "tasks.steps.register",
+                    "Register",
+                    TaskPhase::Installing,
+                ),
             ],
         ));
-        handle.start_step(
+        handle.start_step_i18n(
             0,
             TaskStage::FetchingMetadata,
-            Some(format!(
-                "正在从 {provider_label} 查询 Java {major} 发行包..."
-            )),
+            LocalizedText::new(
+                "tasks.msg.querying_java_release",
+                format!("Querying Java {major} release from {provider_label}..."),
+            )
+            .with_param("provider", provider_label)
+            .with_param("major", major),
         );
 
         let cancel = handle.cancel_token();
@@ -255,23 +283,35 @@ impl JavaService {
             }
         };
 
-        handle.start_step(
+        handle.start_step_i18n(
             3,
             TaskStage::RegisteringRuntime,
-            Some(format!(
-                "正在注册 Java {} ({})...",
-                runtime.full_version, runtime.vendor
-            )),
+            LocalizedText::new(
+                "tasks.msg.registering_java",
+                format!(
+                    "Registering Java {} ({})...",
+                    runtime.full_version, runtime.vendor
+                ),
+            )
+            .with_param("version", runtime.full_version.clone())
+            .with_param("vendor", runtime.vendor.clone()),
         );
         if let Err(err) = self.repo.upsert(&runtime).await {
             handle.fail(err.to_string());
             return Err(err);
         }
 
-        handle.complete(Some(format!(
-            "Java {} ({}) 已就绪",
-            runtime.full_version, runtime.vendor
-        )));
+        handle.complete_i18n(
+            LocalizedText::new(
+                "tasks.msg.java_ready",
+                format!(
+                    "Java {} ({}) is ready",
+                    runtime.full_version, runtime.vendor
+                ),
+            )
+            .with_param("version", runtime.full_version.clone())
+            .with_param("vendor", runtime.vendor.clone()),
+        );
         Ok(runtime)
     }
 
@@ -445,6 +485,7 @@ mod tests {
                     task_id: Uuid::nil(),
                     instance_id: None,
                     title: format!("Java {required_major}"),
+                    title_i18n: None,
                     task_kind: TaskKind::InstallJava,
                     resource_kind: ResourceKind::JavaRuntime,
                     phase: TaskPhase::Downloading,
@@ -452,6 +493,7 @@ mod tests {
                     current_step_index: 0,
                     steps: Vec::new(),
                     status_message: None,
+                    status_i18n: None,
                     completed_items: 0,
                     total_items: 1,
                     failed_items: 0,
@@ -467,6 +509,7 @@ mod tests {
                     task_id: Uuid::nil(),
                     instance_id: None,
                     title: format!("Java {required_major}"),
+                    title_i18n: None,
                     task_kind: TaskKind::InstallJava,
                     resource_kind: ResourceKind::JavaRuntime,
                     phase: TaskPhase::Extracting,
@@ -474,14 +517,24 @@ mod tests {
                     current_step_index: 0,
                     steps: vec![ore_domain::TaskStepSnapshot {
                         id: "extract".to_owned(),
-                        label: "解压".to_owned(),
+                        label: "Extract".to_owned(),
+                        label_i18n: Some(LocalizedText::new("tasks.steps.extract", "Extract")),
                         phase: TaskPhase::Extracting,
                         state: ore_domain::TaskStepState::Running,
                         completed_units: 120,
                         total_units: 240,
                         detail: Some("bin/java.exe".to_owned()),
+                        detail_i18n: None,
                     }],
-                    status_message: Some("下载完成，正在解压 (120 / 240)".to_owned()),
+                    status_message: Some("Download complete, extracting (120 / 240)".to_owned()),
+                    status_i18n: Some(
+                        LocalizedText::new(
+                            "tasks.msg.extracting_progress_total",
+                            "Download complete, extracting (120 / 240)",
+                        )
+                        .with_param("done", 120_u64)
+                        .with_param("total", 240_u64),
+                    ),
                     completed_items: 0,
                     total_items: 1,
                     failed_items: 0,

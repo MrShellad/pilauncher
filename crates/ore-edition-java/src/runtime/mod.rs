@@ -10,12 +10,13 @@ use async_trait::async_trait;
 use ore_domain::{GameEdition, Instance, ModLoaderKind, OreResult};
 use ore_ports::{
     Downloader, EditionRuntime, GameVersionEntry, InstanceReadinessReport, JavaBinaryResolver,
-    JavaMetadataSource, JavaProcessSpawner, LaunchRequest, ProgressCallback, RunningGameHandle,
+    JavaHeadlessRunner, JavaMetadataSource, JavaProcessSpawner, LaunchRequest, ProgressCallback,
+    RunningGameHandle,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::paths::JavaEditionPaths;
-use crate::platform::default_process_spawner;
+use crate::platform::{default_headless_runner, default_process_spawner};
 
 /// Minecraft: Java Edition runtime orchestrating Vanilla & Mod Loader metadata, verified downloads,
 /// Forge/NeoForge installer extraction & processor execution, isolated directory deployment,
@@ -24,6 +25,7 @@ pub struct JavaEditionRuntime {
     pub(super) metadata: Arc<dyn JavaMetadataSource>,
     pub(super) downloader: Arc<dyn Downloader>,
     pub(super) spawner: Arc<dyn JavaProcessSpawner>,
+    pub(super) headless_runner: Arc<dyn JavaHeadlessRunner>,
     pub(super) java_resolver: Option<Arc<dyn JavaBinaryResolver>>,
     pub(super) paths: JavaEditionPaths,
 }
@@ -39,6 +41,7 @@ impl JavaEditionRuntime {
             metadata,
             downloader,
             spawner: default_process_spawner(),
+            headless_runner: default_headless_runner(),
             java_resolver: None,
             paths,
         }
@@ -47,6 +50,12 @@ impl JavaEditionRuntime {
     /// Overrides the process spawner (used for Android runtime bridges and deterministic tests).
     pub fn with_spawner(mut self, spawner: Arc<dyn JavaProcessSpawner>) -> Self {
         self.spawner = spawner;
+        self
+    }
+
+    /// Overrides the headless Java runner (used for Android `:worker` bridge and deterministic tests).
+    pub fn with_headless_runner(mut self, runner: Arc<dyn JavaHeadlessRunner>) -> Self {
+        self.headless_runner = runner;
         self
     }
 
@@ -88,7 +97,7 @@ impl EditionRuntime for JavaEditionRuntime {
 
 pub(super) fn format_loader_display(kind: ModLoaderKind, version: Option<&str>) -> String {
     let base = match kind {
-        ModLoaderKind::Vanilla => "原版",
+        ModLoaderKind::Vanilla => "Vanilla",
         ModLoaderKind::Fabric => "Fabric",
         ModLoaderKind::Quilt => "Quilt",
         ModLoaderKind::NeoForge => "NeoForge",

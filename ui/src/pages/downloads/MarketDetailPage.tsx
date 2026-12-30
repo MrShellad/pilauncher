@@ -7,17 +7,12 @@ import {
   Spinner,
   Tag,
 } from "nsh-oreui";
-import type {
-  MarketProjectDetailDto,
-  MarketProjectSummaryDto,
-  MarketProjectVersionDto,
-  MarketVersionDependencyDto,
-} from "ore/launcher";
+import type { MarketProjectSummaryDto } from "../../bridge";
 import {
   BedrockSettingsSheet,
   SettingsDivider,
 } from "../../components/BedrockSettingsSheet";
-import { OreIcon, type OreIconName } from "../../components/OreIcon";
+import { OreIcon } from "../../components/OreIcon";
 import {
   FocusableSegmentedControl,
   effectiveInputMode,
@@ -25,262 +20,30 @@ import {
   useFocusScope,
   useFocusable,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import { resolveChromeInsets, safeViewportSize } from "../../layout/windowChrome";
 import {
+  DetailRetryButton,
+  type DetailTab,
+  DetailVersionPagination,
+  DetailVersionRow,
+  MarketDetailMetadataSections,
+  VERSIONS_PER_PAGE,
+  collectUniqueDependencies,
+  depTypeLabel,
+  environmentMeta,
+} from "./MarketDetailSubviews";
+import {
   categoryIconName,
-  formatByteSize,
   formatLocalizedCount,
   formatMarkdownBodyPlain,
-  formatMarketLoaderLabel,
   formatProviderLabel,
   formatRelativeTimeZh,
   localizeCategoryLabel,
 } from "./marketplaceData";
 import type { MarketplaceStore } from "./marketplaceState";
 
-type DetailTab = "overview" | "versions" | "dependencies";
-
-const VERSIONS_PER_PAGE = 8;
-
-function environmentMeta(env: string): {
-  icon: OreIconName;
-  label: string;
-} {
-  switch (env) {
-    case "server":
-      return { icon: "server", label: "服务端" };
-    case "both":
-      return { icon: "globe", label: "双端" };
-    case "client":
-    default:
-      return { icon: "monitor", label: "客户端" };
-  }
-}
-
-function versionChannelLabel(vtype: string): {
-  label: string;
-  tone: "success" | "warning" | "danger" | "neutral";
-} {
-  switch (vtype.toLowerCase()) {
-    case "release":
-      return { label: "正式版", tone: "success" };
-    case "beta":
-      return { label: "Beta", tone: "warning" };
-    case "alpha":
-      return { label: "Alpha", tone: "danger" };
-    default:
-      return { label: vtype, tone: "neutral" };
-  }
-}
-
-function depTypeLabel(depType: string): {
-  label: string;
-  tone: "warning" | "info" | "danger" | "neutral";
-} {
-  switch (depType) {
-    case "required":
-      return { label: "必需前置", tone: "warning" };
-    case "optional":
-      return { label: "可选扩展", tone: "info" };
-    case "incompatible":
-      return { label: "已知冲突", tone: "danger" };
-    case "embedded":
-      return { label: "内置打包", tone: "neutral" };
-    default:
-      return { label: depType, tone: "neutral" };
-  }
-}
-
-function collectUniqueDependencies(
-  detail: MarketProjectDetailDto | null,
-): MarketVersionDependencyDto[] {
-  if (!detail) return [];
-  const seen = new Set<string>();
-  const out: MarketVersionDependencyDto[] = [];
-  for (const ver of detail.versions.slice(0, 10)) {
-    for (const dep of ver.dependencies) {
-      const key = `${dep.dependencyType}:${dep.projectId ?? dep.versionId ?? ""}`;
-      if (!dep.projectId || seen.has(key)) continue;
-      seen.add(key);
-      out.push(dep);
-    }
-  }
-  return out.sort((a, b) => {
-    const rank = (t: string) =>
-      t === "required" ? 0 : t === "optional" ? 1 : t === "embedded" ? 2 : 3;
-    return rank(a.dependencyType) - rank(b.dependencyType);
-  });
-}
-
-function SidebarMetaRow(props: { label: string; value: string }) {
-  return (
-    <View class="flex-row items-center justify-between gap-3 w-full">
-      <Text style={TYPO.caption}>{props.label}</Text>
-      <Text class="truncate" style={TYPO.meta}>
-        {props.value}
-      </Text>
-    </View>
-  );
-}
-
-function DetailRetryButton(props: {
-  scopeId: string;
-  onPress: () => void;
-}) {
-  const retryFocus = useFocusable(props.scopeId, `${props.scopeId}.retry`, {
-    onActivate: props.onPress,
-  });
-  return (
-    <Button
-      {...retryFocus}
-      variant="secondary"
-      size="sm"
-      onPress={props.onPress}
-    >
-      重试
-    </Button>
-  );
-}
-
-function DetailVersionRow(props: {
-  scopeId: string;
-  ver: MarketProjectVersionDto;
-  unit: number;
-  innerGap: number;
-  compact?: boolean;
-  isInstalling: () => boolean;
-  actionLabel: string;
-  onInstall: () => void;
-}) {
-  const { ver, unit, innerGap, compact } = props;
-  const ch = versionChannelLabel(ver.versionType);
-  const mcLabel =
-    ver.gameVersions.length > 3
-      ? `${ver.gameVersions.slice(0, 3).join(", ")} +${ver.gameVersions.length - 3}`
-      : ver.gameVersions.join(", ");
-  const btnFocus = useFocusable(props.scopeId, `${props.scopeId}.ver.${ver.id}`, {
-    isDisabled: props.isInstalling,
-    onActivate: props.onInstall,
-  });
-
-  return (
-    <View
-      style={{
-        width: "100%",
-        backgroundColor: "#313233",
-        borderWidth: 2,
-        borderColor: "#1E1E1F",
-        paddingHorizontal: compact ? unit * 5 : unit * 7,
-        paddingVertical: compact ? unit * 4 : unit * 6,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: compact ? unit * 4 : innerGap,
-      }}
-    >
-      <View class="flex-col gap-1 flex-1 min-w-0">
-        <View class="flex-row items-center gap-2 flex-wrap">
-          <Text class="truncate" style={compact ? TYPO.meta : TYPO.body}>
-            {ver.versionNumber || ver.name}
-          </Text>
-          <Tag tone={ch.tone} label={ch.label} />
-          {mcLabel ? <Tag tone="info" label={mcLabel} /> : null}
-        </View>
-        <Text style={TYPO.caption}>
-          {`${ver.loaders.map(formatMarketLoaderLabel).join(" / ")} · ${formatByteSize(ver.primaryFileSize)} · ${formatRelativeTimeZh(ver.datePublished)}`}
-        </Text>
-      </View>
-      <View style={{ flexShrink: 0 }}>
-        <Button
-          {...btnFocus}
-          variant="primary"
-          size="sm"
-          minWidth={compact ? unit * 36 : unit * 48}
-          isLoading={props.isInstalling()}
-          prefix={<OreIcon name="download" size={14} color="#FFFFFF" />}
-          onPress={props.onInstall}
-        >
-          {props.actionLabel}
-        </Button>
-      </View>
-    </View>
-  );
-}
-
-function DetailVersionPagination(props: {
-  scopeId: string;
-  unit: number;
-  pad: number;
-  innerGap: number;
-  safePage: () => number;
-  totalPages: () => number;
-  totalVersions: () => number;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  const prevFocus = useFocusable(props.scopeId, `${props.scopeId}.ver_page.prev`, {
-    isDisabled: () => props.safePage() <= 1,
-    onActivate: props.onPrev,
-  });
-  const nextFocus = useFocusable(props.scopeId, `${props.scopeId}.ver_page.next`, {
-    isDisabled: () => props.safePage() >= props.totalPages(),
-    onActivate: props.onNext,
-  });
-
-  return (
-    <View style={{ width: "100%", flexShrink: 0, flexDirection: "column" }}>
-      <SettingsDivider level={0} />
-      <View
-        style={{
-          width: "100%",
-          paddingHorizontal: props.pad,
-          paddingVertical: props.unit * 5,
-          backgroundColor: "#3D3E40",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: props.innerGap,
-        }}
-      >
-        <Button
-          {...prevFocus}
-          variant="neutral"
-          size="sm"
-          minWidth={props.unit * 46}
-          isDisabled={props.safePage() <= 1}
-          onPress={props.onPrev}
-        >
-          上一页
-        </Button>
-
-        <Text style={TYPO.meta}>
-          {`第 ${props.safePage()} / ${props.totalPages()} 页 · 共 ${props.totalVersions()} 个版本`}
-        </Text>
-
-        <Button
-          {...nextFocus}
-          variant="neutral"
-          size="sm"
-          minWidth={props.unit * 46}
-          isDisabled={props.safePage() >= props.totalPages()}
-          onPress={props.onNext}
-        >
-          下一页
-        </Button>
-      </View>
-    </View>
-  );
-}
-
-/**
- * Pixel-aligned, fixed-chrome live Modrinth Project Detail subpage:
- * - Pinned Hero header (solid `#2B2C2E` icon background), pinned centered `SegmentedControl`,
- *   and pinned inspector sidebar never scroll away;
- * - Dedicated `<ScrollArea>` lives strictly inside the active content panel (`项目简介` /
- *   `版本列表` / `依赖关系`);
- * - `版本列表` includes a pinned bottom pagination bar (`上一页 / 第 X / Y 页 / 下一页`).
- */
 export function MarketDetailPage(props: {
   scopeId?: string;
   summary: MarketProjectSummaryDto;
@@ -387,12 +150,14 @@ export function MarketDetailPage(props: {
       }
     },
     legend: () => [
-      { action: "confirm", label: "确认" },
+      { action: "confirm", label: t("legend.confirm") },
       {
         action: "primary_action",
-        label: props.primaryActionLabel ? "创建实例" : "下载安装",
+        label: props.primaryActionLabel
+          ? t("market.detail.legend_create_instance")
+          : t("market.detail.legend_install"),
       },
-      { action: "back", label: props.backLabel ?? "返回市场" },
+      { action: "back", label: props.backLabel ?? t("market.back_to_market") },
     ],
   });
 
@@ -436,7 +201,7 @@ export function MarketDetailPage(props: {
             color: "#7EE05A",
           }}
         >
-          已安装于当前实例
+          {t("market.detail.installed_in_instance")}
         </Text>
       </View>
     ) : null;
@@ -468,217 +233,31 @@ export function MarketDetailPage(props: {
       {props.primaryActionLabel ??
         (store.targetInstance
           ? store.isProjectInstalled(summary)
-            ? "重新下载到当前实例"
-            : "下载到当前实例"
-          : "下载安装")}
+            ? t("market.detail.redownload_to_instance")
+            : t("market.detail.download_to_instance")
+          : t("market.detail.install"))}
     </Button>
   );
 
+
   const renderMetadataSections = (sectionPad: number) => (
-    <>
-      <View
-        style={{
-          width: "100%",
-          padding: sectionPad,
-          flexDirection: "column",
-          gap: unit * 3,
-        }}
-      >
-        <SidebarMetaRow
-          label="来源平台"
-          value={formatProviderLabel(store.providerId())}
-        />
-        <SidebarMetaRow
-          label="最新版本"
-          value={
-            latestVersion()?.versionNumber ??
-            (store.detailLoading() ? "加载中..." : "—")
-          }
-        />
-        <SidebarMetaRow
-          label="文件体积"
-          value={
-            latestVersion()
-              ? formatByteSize(latestVersion()!.primaryFileSize)
-              : "—"
-          }
-        />
-        {detail()?.licenseId ? (
-          <SidebarMetaRow
-            label="开源协议"
-            value={detail()!.licenseId ?? ""}
-          />
-        ) : null}
-      </View>
-
-      <SettingsDivider level={0} />
-
-      {/* Environment — sole display location */}
-      <View
-        style={{
-          width: "100%",
-          padding: sectionPad,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: innerGap,
-        }}
-      >
-        <Text style={isMobileFlush ? TYPO.meta : TYPO.heading}>运行环境</Text>
-        <View
-          style={{
-            height: badgeHeight,
-            backgroundColor: "#2B2C2E",
-            borderWidth: 2,
-            borderColor: "#1E1E1F",
-            paddingHorizontal: unit * 4,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: unit * 2,
-            flexShrink: 0,
-          }}
-        >
-          <OreIcon name={env().icon} size={unit * 6} color="#FFFFFF" />
-          <Text
-            style={{
-              fontSize: Math.round(12 * scale),
-              lineHeight: unit * 8,
-              fontWeight: "400",
-              color: "#FFFFFF",
-            }}
-          >
-            {env().label}
-          </Text>
-        </View>
-      </View>
-
-      <SettingsDivider level={0} />
-
-      {/* Supported Loaders — sole display location */}
-      <View
-        style={{
-          width: "100%",
-          padding: sectionPad,
-          flexDirection: "column",
-          gap: unit * 4,
-        }}
-      >
-        <Text style={isMobileFlush ? TYPO.meta : TYPO.heading}>支持加载器</Text>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: unit * 3,
-            width: "100%",
-          }}
-        >
-          {loaders().length === 0 ? (
-            <Text style={TYPO.caption}>通用 / 不限加载器</Text>
-          ) : (
-            loaders().map((loader) => (
-              <View
-                style={{
-                  height: isMobileFlush ? badgeHeight : chipHeight,
-                  backgroundColor: "#2B2C2E",
-                  borderWidth: 2,
-                  borderColor: "#1E1E1F",
-                  paddingHorizontal: unit * 4,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: unit * 2.5,
-                }}
-              >
-                {loader === "fabric" ||
-                loader === "neoforge" ||
-                loader === "forge" ||
-                loader === "quilt" ? (
-                  <OreIcon
-                    name={loader as OreIconName}
-                    size={isMobileFlush ? unit * 6 : unit * 7}
-                    color="#D6C285"
-                  />
-                ) : null}
-                <Text
-                  style={{
-                    fontSize: Math.round(12 * scale),
-                    lineHeight: unit * 8,
-                    fontWeight: "400",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  {formatMarketLoaderLabel(loader)}
-                </Text>
-              </View>
-            ))
-          )}
-        </View>
-      </View>
-
-      <SettingsDivider level={0} />
-
-      {/* Supported Game Versions — sole display location */}
-      <View
-        style={{
-          width: "100%",
-          padding: sectionPad,
-          flexDirection: "column",
-          gap: unit * 4,
-        }}
-      >
-        <Text style={isMobileFlush ? TYPO.meta : TYPO.heading}>支持游戏版本</Text>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: unit * 3,
-            width: "100%",
-          }}
-        >
-          {visibleGameVersions().map((ver) => (
-            <View
-              style={{
-                height: badgeHeight,
-                backgroundColor: "#2B2C2E",
-                borderWidth: 2,
-                borderColor: "#1E1E1F",
-                paddingHorizontal: unit * 3.5,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: Math.round(12 * scale),
-                  lineHeight: unit * 8,
-                  fontWeight: "400",
-                  color: "#E6E8EB",
-                }}
-              >
-                {ver}
-              </Text>
-            </View>
-          ))}
-          {hiddenVersionCount() > 0 ? (
-            <View
-              style={{
-                height: badgeHeight,
-                backgroundColor: "#242425",
-                borderWidth: 2,
-                borderColor: "#1E1E1F",
-                paddingHorizontal: unit * 3.5,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text style={TYPO.caption}>{`+${hiddenVersionCount()}`}</Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-    </>
+    <MarketDetailMetadataSections
+      sectionPad={sectionPad}
+      unit={unit}
+      scale={scale}
+      innerGap={innerGap}
+      badgeHeight={badgeHeight}
+      chipHeight={chipHeight}
+      isMobileFlush={isMobileFlush}
+      providerId={() => store.providerId()}
+      detailLoading={() => store.detailLoading()}
+      latestVersion={latestVersion}
+      licenseId={() => detail()?.licenseId}
+      env={env}
+      loaders={loaders}
+      visibleGameVersions={visibleGameVersions}
+      hiddenVersionCount={hiddenVersionCount}
+    />
   );
 
   const renderSegmentedTabs = () => (
@@ -687,18 +266,20 @@ export function MarketDetailPage(props: {
       groupId={`${SCOPE_ID}.tab`}
       size="sm"
       value={activeTab}
-      accessibilityLabel="模组详情页签"
+      accessibilityLabel={t("market.detail.tabs_a11y")}
       options={() => [
-        { value: "overview", label: "项目简介" },
+        { value: "overview", label: t("market.detail.tab_overview") },
         {
           value: "versions",
-          label: detail() ? `版本列表 (${versions().length})` : "版本列表",
+          label: detail()
+            ? t("market.detail.tab_versions_count", { count: versions().length })
+            : t("market.detail.tab_versions"),
         },
         {
           value: "dependencies",
           label: detail()
-            ? `依赖关系 (${uniqueDeps().length})`
-            : "依赖关系",
+            ? t("market.detail.tab_deps_count", { count: uniqueDeps().length })
+            : t("market.detail.tab_deps"),
         },
       ]}
       onChange={(value) => {
@@ -714,7 +295,7 @@ export function MarketDetailPage(props: {
   );
 
   const renderActiveBodyContent = (bodyPad: number, bottomExtraPad: number) => (
-    <ScrollArea accessibilityLabel="项目详情内容滚动区">
+    <ScrollArea accessibilityLabel={t("market.detail.body_scroll_a11y")}>
       {store.detailLoading() && !detail() ? (
         <View
           style={{
@@ -727,9 +308,11 @@ export function MarketDetailPage(props: {
             gap: innerGap,
           }}
         >
-          <Spinner size={24} accessibilityLabel="正在加载项目详情" />
+          <Spinner size={24} accessibilityLabel={t("market.detail.loading_a11y")} />
           <Text style={TYPO.meta}>
-            {`正在从 ${formatProviderLabel(store.providerId())} 加载项目详情与版本...`}
+            {t("market.detail.loading_from", {
+              provider: formatProviderLabel(store.providerId()),
+            })}
           </Text>
         </View>
       ) : activeTab() === "overview" ? (
@@ -742,7 +325,9 @@ export function MarketDetailPage(props: {
             gap: isMobileFlush ? unit * 4 : innerGap,
           }}
         >
-          <Text style={isMobileFlush ? TYPO.bodyActive : TYPO.heading}>项目介绍</Text>
+          <Text style={isMobileFlush ? TYPO.bodyActive : TYPO.heading}>
+            {t("market.detail.section_intro")}
+          </Text>
           <Text style={TYPO.bodyDimmer}>
             {detail()?.description || summary.description}
           </Text>
@@ -753,7 +338,9 @@ export function MarketDetailPage(props: {
               <View style={{ paddingVertical: unit * 1.5, width: "100%" }}>
                 <SettingsDivider level={0} />
               </View>
-              <Text style={isMobileFlush ? TYPO.bodyActive : TYPO.heading}>详细文档</Text>
+              <Text style={isMobileFlush ? TYPO.bodyActive : TYPO.heading}>
+                {t("market.detail.section_docs")}
+              </Text>
               <Text style={TYPO.meta}>
                 {formatMarkdownBodyPlain(detail()!.body)}
               </Text>
@@ -771,7 +358,7 @@ export function MarketDetailPage(props: {
           }}
         >
           {versions().length === 0 ? (
-            <Text style={TYPO.meta}>暂无可下载的公开版本。</Text>
+            <Text style={TYPO.meta}>{t("market.detail.no_versions")}</Text>
           ) : (
             displayedVersions().map((ver) => (
               <DetailVersionRow
@@ -781,7 +368,7 @@ export function MarketDetailPage(props: {
                 innerGap={innerGap}
                 compact={isMobileFlush}
                 isInstalling={() => store.installingProjectId() === summary.id}
-                actionLabel={props.versionActionLabel ?? "下载"}
+                actionLabel={props.versionActionLabel ?? t("market.row.download")}
                 onInstall={() =>
                   triggerInstall(ver.id, ver.gameVersions[0] ?? null)
                 }
@@ -800,9 +387,7 @@ export function MarketDetailPage(props: {
           }}
         >
           {uniqueDeps().length === 0 ? (
-            <Text style={TYPO.meta}>
-              该项目无需额外前置模组，可直接下载安装。
-            </Text>
+            <Text style={TYPO.meta}>{t("market.detail.no_deps")}</Text>
           ) : (
             uniqueDeps().map((dep) => {
               const badge = depTypeLabel(dep.dependencyType);
@@ -823,7 +408,9 @@ export function MarketDetailPage(props: {
                 >
                   <View class="flex-col flex-1 min-w-0 gap-0.5">
                     <Text class="truncate" style={TYPO.body}>
-                      {dep.projectTitle || dep.projectId || "未知依赖"}
+                      {dep.projectTitle ||
+                        dep.projectId ||
+                        t("market.detail.unknown_dep")}
                     </Text>
                     {dep.projectId ? (
                       <Text style={TYPO.caption}>{`ID: ${dep.projectId}`}</Text>
@@ -847,7 +434,7 @@ export function MarketDetailPage(props: {
       <View class="flex-1 flex-row w-full min-h-0">
         {/* Left Slim Identity + CTA + Scrollable Attributes Column */}
         <View
-          accessibilityLabel="项目身份与属性侧栏"
+          accessibilityLabel={t("market.detail.mobile_sidebar_a11y")}
           style={{
             width: mobileSideContentWidth() + mobileChrome().left,
             paddingLeft: mobileChrome().left,
@@ -860,7 +447,7 @@ export function MarketDetailPage(props: {
             flexDirection: "column",
           }}
         >
-          <ScrollArea accessibilityLabel="项目属性侧栏">
+          <ScrollArea accessibilityLabel={t("market.detail.sidebar_scroll_a11y")}>
             <View
               style={{
                 width: "100%",
@@ -902,7 +489,9 @@ export function MarketDetailPage(props: {
                       <Image
                         src={iconUrl() ?? ""}
                         fadeDuration={120}
-                        accessibilityLabel={`${title()} 详情图标`}
+                        accessibilityLabel={t("market.detail.icon_a11y", {
+                          title: title(),
+                        })}
                         style={{
                           width: "100%",
                           height: "100%",
@@ -983,11 +572,15 @@ export function MarketDetailPage(props: {
                 <View class="flex-row items-center justify-between gap-2 w-full">
                   <View class="flex-row items-center gap-1">
                     <OreIcon name="download" size={12} color="#D0D1D4" />
-                    <Text style={TYPO.caption}>{formatLocalizedCount(downloads())}</Text>
+                    <Text style={TYPO.caption}>
+                      {formatLocalizedCount(downloads(), props.locale)}
+                    </Text>
                   </View>
                   <View class="flex-row items-center gap-1">
                     <OreIcon name="heart" size={12} color="#D0D1D4" />
-                    <Text style={TYPO.caption}>{formatLocalizedCount(follows())}</Text>
+                    <Text style={TYPO.caption}>
+                      {formatLocalizedCount(follows(), props.locale)}
+                    </Text>
                   </View>
                   <View class="flex-row items-center gap-1">
                     <OreIcon name="clock" size={12} color="#D0D1D4" />
@@ -1042,7 +635,7 @@ export function MarketDetailPage(props: {
             >
               <CalloutBanner
                 tone="danger"
-                title="加载详情失败"
+                title={t("market.detail.load_error_title")}
                 description={store.detailError() ?? ""}
                 action={
                   <DetailRetryButton
@@ -1079,7 +672,7 @@ export function MarketDetailPage(props: {
           flexDirection: "column",
         }}
       >
-        <ScrollArea accessibilityLabel="项目属性侧栏">
+        <ScrollArea accessibilityLabel={t("market.detail.sidebar_scroll_a11y")}>
           <BedrockSettingsSheet>
             {/* Primary Action + Version Summary */}
             <View
@@ -1139,7 +732,9 @@ export function MarketDetailPage(props: {
                   <Image
                     src={iconUrl() ?? ""}
                     fadeDuration={120}
-                    accessibilityLabel={`${title()} 详情图标`}
+                    accessibilityLabel={t("market.detail.icon_a11y", {
+                      title: title(),
+                    })}
                     style={{
                       width: "100%",
                       height: "100%",
@@ -1231,13 +826,13 @@ export function MarketDetailPage(props: {
                     <View class="flex-row items-center gap-1.5">
                       <OreIcon name="download" size={14} color="#D0D1D4" />
                       <Text style={TYPO.meta}>
-                        {formatLocalizedCount(downloads())}
+                        {formatLocalizedCount(downloads(), props.locale)}
                       </Text>
                     </View>
                     <View class="flex-row items-center gap-1.5">
                       <OreIcon name="heart" size={14} color="#D0D1D4" />
                       <Text style={TYPO.meta}>
-                        {formatLocalizedCount(follows())}
+                        {formatLocalizedCount(follows(), props.locale)}
                       </Text>
                     </View>
                     <View class="flex-row items-center gap-1.5">
@@ -1271,7 +866,7 @@ export function MarketDetailPage(props: {
           <View style={{ width: "100%", flexShrink: 0 }}>
             <CalloutBanner
               tone="danger"
-              title="加载详情失败"
+              title={t("market.detail.load_error_title")}
               description={store.detailError() ?? ""}
               action={
                 <DetailRetryButton

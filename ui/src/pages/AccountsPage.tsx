@@ -2,13 +2,14 @@ import { Canvas, Image, Text, View, cleanup, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Button, CalloutBanner, EmptyState, IconButton, ScrollArea } from "nsh-oreui";
 import {
-  LauncherAccounts,
+  accountsBridge,
   type AccountDto,
   type XboxFriendDto,
-} from "ore/launcher";
+} from "../bridge";
 import { OreIcon } from "../components/OreIcon";
 import { PixelHeadAvatar, PlayerHeadAvatar } from "../components/PlayerHeadAvatar";
 import { useFocusable } from "../focus";
+import { t } from "../i18n";
 import { pixelFontFamily } from "../layout/pixelFont";
 import { TYPO } from "../layout/typography";
 
@@ -21,7 +22,7 @@ interface AccountsPageProps {
 
 function safeCachedXboxFriends(): XboxFriendDto[] {
   try {
-    return LauncherAccounts.cachedXboxFriends();
+    return accountsBridge.cachedXboxFriends();
   } catch {
     return [];
   }
@@ -140,7 +141,7 @@ function BedrockUserAccountRow(props: {
 
   return (
     <View
-      accessibilityLabel={`账号卡片 ${acc.username}`}
+      accessibilityLabel={t("accounts.card_a11y", { name: acc.username })}
       style={{
         width: "100%",
         backgroundColor: isActive ? "#48494A" : "#3A3B3D",
@@ -163,7 +164,7 @@ function BedrockUserAccountRow(props: {
           mcUuid={acc.mcUuid}
           name={acc.username}
           size={54}
-          accessibilityLabel={`账号头像 ${acc.username}`}
+          accessibilityLabel={t("accounts.avatar_a11y", { name: acc.username })}
         />
         {isActive ? (
           <View
@@ -183,7 +184,7 @@ function BedrockUserAccountRow(props: {
 
       {/* Center: Prominent 18pt Pixel Player Game ID + clear secondary 13pt Gold / Black-White Badge */}
       <View
-        accessibilityLabel={`账号名称 ${acc.username}`}
+        accessibilityLabel={t("accounts.name_a11y", { name: acc.username })}
         style={{
           flex: 1,
           minWidth: 0,
@@ -207,7 +208,9 @@ function BedrockUserAccountRow(props: {
 
         {isOfficial ? (
           <View
-            accessibilityLabel={`正版玩家徽标 ${acc.username}`}
+            accessibilityLabel={t("accounts.official_badge_a11y", {
+              name: acc.username,
+            })}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -228,12 +231,14 @@ function BedrockUserAccountRow(props: {
                 color: "#1E1E1F",
               }}
             >
-              正版玩家
+              {t("accounts.official_badge")}
             </Text>
           </View>
         ) : (
           <View
-            accessibilityLabel={`离线玩家徽标 ${acc.username}`}
+            accessibilityLabel={t("accounts.offline_badge_a11y", {
+              name: acc.username,
+            })}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -252,7 +257,7 @@ function BedrockUserAccountRow(props: {
                 color: "#FFFFFF",
               }}
             >
-              离线玩家
+              {t("accounts.offline_badge")}
             </Text>
           </View>
         )}
@@ -264,10 +269,10 @@ function BedrockUserAccountRow(props: {
           variant="primary"
           size="sm"
           minWidth={72}
-          accessibilityLabel={`切换到 ${acc.username}`}
+          accessibilityLabel={t("accounts.switch_to_a11y", { name: acc.username })}
           onPress={props.onSwitch}
         >
-          切换到
+          {t("accounts.switch_to")}
         </Button>
       ) : null}
     </View>
@@ -295,7 +300,7 @@ function BedrockFriendRow(props: {
 
   return (
     <View
-      accessibilityLabel={`好友行 ${f.gamertag}`}
+      accessibilityLabel={t("accounts.friend_row_a11y", { gamertag: f.gamertag })}
       style={{
         width: "100%",
         minHeight: 68,
@@ -338,7 +343,9 @@ function BedrockFriendRow(props: {
               <Image
                 src={props.avatarUri}
                 style={{ width: 46, height: 46 }}
-                accessibilityLabel={`${f.gamertag} 头像`}
+                accessibilityLabel={t("accounts.friend_avatar_a11y", {
+                  gamertag: f.gamertag,
+                })}
               />
             ) : (
               <PixelHeadAvatar name={f.gamertag} size={46} monochrome={!isOnline} />
@@ -390,7 +397,13 @@ function BedrockFriendRow(props: {
               color: isOnline ? "#D0D1D4" : "#B1B2B5",
             }}
           >
-            {f.presenceText}
+            {(() => {
+              const lower = f.presenceText.trim().toLowerCase();
+              if (lower === "online") return t("accounts.presence.online");
+              if (lower === "away") return t("accounts.presence.away");
+              if (lower === "offline") return t("accounts.presence.offline");
+              return f.presenceText;
+            })()}
           </Text>
         </View>
       </View>
@@ -407,7 +420,9 @@ function BedrockFriendRow(props: {
         }}
       >
         <BaseButton
-          accessibilityLabel={`复制好友代号 ${f.gamertag}`}
+          accessibilityLabel={t("accounts.copy_gamertag_a11y", {
+            gamertag: f.gamertag,
+          })}
           class="w-full h-full items-center justify-center bg-[#48494A] hover:bg-[#58585A] active:bg-[#313233] cursor-pointer"
           style={{
             width: "100%",
@@ -456,7 +471,7 @@ export function AccountsPage(props: AccountsPageProps) {
     if (!friend.gamerpicUrl || !friend.xuid) return;
     if (requestedFriendAvatars.has(friend.xuid)) return;
     requestedFriendAvatars.add(friend.xuid);
-    void LauncherAccounts.friendAvatarUri(friend.xuid, friend.gamerpicUrl)
+    void accountsBridge.friendAvatarUri(friend.xuid, friend.gamerpicUrl)
       .then((uri) => {
         if (uri) {
           friendAvatarUris.set({ ...friendAvatarUris(), [friend.xuid]: uri });
@@ -502,7 +517,7 @@ export function AccountsPage(props: AccountsPageProps) {
       friendsError.set(null);
     }
 
-    void LauncherAccounts.xboxFriends(forceNetwork)
+    void accountsBridge.xboxFriends(forceNetwork)
       .then((list) => {
         friendsError.set(null);
         commitFriends(list);
@@ -529,7 +544,7 @@ export function AccountsPage(props: AccountsPageProps) {
   cleanup(() => clearInterval(pollTimer));
 
   const handleCopyGamertag = (gamertag: string) => {
-    void LauncherAccounts.copyUserCode(gamertag).then((ok) => {
+    void accountsBridge.copyUserCode(gamertag).then((ok) => {
       if (ok) {
         copiedFriendTag.set(gamertag);
       }
@@ -577,7 +592,7 @@ export function AccountsPage(props: AccountsPageProps) {
     >
       {/* FIXED TOP SECTION: Drawer Header + Pinned User Accounts (never scrolls out of view) */}
       <View
-        accessibilityLabel="固定顶部账号区域"
+        accessibilityLabel={t("accounts.pinned_section_a11y")}
         style={{
           width: "100%",
           flexShrink: 0,
@@ -599,7 +614,7 @@ export function AccountsPage(props: AccountsPageProps) {
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="users" size={17} color="#FFFFFF" />
             <Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "400", color: "#FFFFFF" }}>
-              账号与好友
+              {t("accounts.title")}
             </Text>
           </View>
 
@@ -609,7 +624,7 @@ export function AccountsPage(props: AccountsPageProps) {
                 {...refreshFriendsFocus}
                 variant="neutral"
                 size="sm"
-                accessibilityLabel="刷新 Xbox 好友"
+                accessibilityLabel={t("accounts.refresh_friends_a11y")}
                 onPress={() => syncXboxFriends(true)}
               >
                 <OreIcon name="refresh-cw" size={15} color="#FFFFFF" />
@@ -620,7 +635,7 @@ export function AccountsPage(props: AccountsPageProps) {
                 {...closeDrawerFocus}
                 variant="neutral"
                 size="sm"
-                accessibilityLabel="关闭账号抽屉"
+                accessibilityLabel={t("accounts.close_drawer_a11y")}
                 onPress={props.onClose}
               >
                 <OreIcon name="x" size={17} color="#FFFFFF" />
@@ -638,7 +653,7 @@ export function AccountsPage(props: AccountsPageProps) {
             prefix={<OreIcon name="badge-check" size={16} color="#1E1E1F" />}
             onPress={props.onRequestLogin}
           >
-            登录微软正版账号
+            {t("accounts.sign_in_microsoft")}
           </Button>
         ) : null}
 
@@ -664,7 +679,7 @@ export function AccountsPage(props: AccountsPageProps) {
           Zero vertical container padding so top AND bottom scroll clipping both slice flush cleanly
           against the crisp `2px` inner well edges (matching MC Bedrock 1.27 SocialDrawer). */}
       <View
-        accessibilityLabel="好友列表滚动容器"
+        accessibilityLabel={t("accounts.friends_scroll_container_a11y")}
         style={{
           flex: 1,
           minHeight: 0,
@@ -678,7 +693,7 @@ export function AccountsPage(props: AccountsPageProps) {
           paddingRight: 6,
         }}
       >
-        <ScrollArea accessibilityLabel="账号与 Xbox 好友列表">
+        <ScrollArea accessibilityLabel={t("accounts.friends_list_a11y")}>
           <View
             style={{
               width: "100%",
@@ -700,15 +715,17 @@ export function AccountsPage(props: AccountsPageProps) {
                 }}
               >
                 <Text style={TYPO.caption}>
-                  {`已复制好友 Xbox 代号：${copiedFriendTag() ?? ""}`}
+                  {t("accounts.copied_gamertag", {
+                    gamertag: copiedFriendTag() ?? "",
+                  })}
                 </Text>
               </View>
             ) : null}
 
             {props.accounts().length === 0 ? (
               <EmptyState
-                title="尚未登录微软正版账号"
-                description="点击上方「登录微软正版账号」完成正版认证，即可解锁游戏启动与 Xbox 好友列表。"
+                title={t("accounts.empty_title")}
+                description={t("accounts.empty_desc")}
                 bordered={true}
               />
             ) : activeAccount()?.provider === "microsoft" ? (
@@ -720,8 +737,8 @@ export function AccountsPage(props: AccountsPageProps) {
                       tone="warning"
                       title={
                         friends().length > 0
-                          ? "网络异常，当前显示缓存好友列表"
-                          : "无法拉取 Xbox Live 好友列表"
+                          ? t("accounts.friends_error_cached_title")
+                          : t("accounts.friends_error_title")
                       }
                       description={friendsError() ?? ""}
                     />
@@ -731,7 +748,7 @@ export function AccountsPage(props: AccountsPageProps) {
                       fullWidth={true}
                       onPress={() => syncXboxFriends(true)}
                     >
-                      重试同步 Xbox 好友
+                      {t("accounts.retry_sync_friends")}
                     </Button>
                   </View>
                 ) : null}
@@ -747,14 +764,16 @@ export function AccountsPage(props: AccountsPageProps) {
                       alignItems: "center",
                     }}
                   >
-                    <Text style={TYPO.meta}>正在从 Xbox Live 同步好友列表...</Text>
+                    <Text style={TYPO.meta}>{t("accounts.syncing_friends")}</Text>
                   </View>
                 ) : (
                   <View class="flex-col gap-3 w-full">
                     {/* Online Friends Section (`在线 (N)` green Bedrock folder tab) */}
                     <View class="flex-col w-full">
                       <BedrockFolderSectionHeader
-                        label={`在线 (${onlineFriends().length})`}
+                        label={t("accounts.online_header", {
+                          count: onlineFriends().length,
+                        })}
                         accentColor="#86D562"
                         textColor="#1E1E1F"
                       />
@@ -771,7 +790,9 @@ export function AccountsPage(props: AccountsPageProps) {
                             paddingVertical: 10,
                           }}
                         >
-                          <Text style={TYPO.caption}>当前暂无在线 Xbox 好友</Text>
+                          <Text style={TYPO.caption}>
+                            {t("accounts.no_online_friends")}
+                          </Text>
                         </View>
                       ) : (
                         <View class="flex-col w-full">
@@ -793,7 +814,9 @@ export function AccountsPage(props: AccountsPageProps) {
                     {/* Offline Friends Section (`离线 (M)` gray Bedrock folder tab) */}
                     <View class="flex-col w-full">
                       <BedrockFolderSectionHeader
-                        label={`离线 (${offlineFriends().length})`}
+                        label={t("accounts.offline_header", {
+                          count: offlineFriends().length,
+                        })}
                         accentColor="#D0D1D4"
                         textColor="#1E1E1F"
                       />
@@ -810,7 +833,9 @@ export function AccountsPage(props: AccountsPageProps) {
                             paddingVertical: 10,
                           }}
                         >
-                          <Text style={TYPO.caption}>暂无离线 Xbox 好友</Text>
+                          <Text style={TYPO.caption}>
+                            {t("accounts.no_offline_friends")}
+                          </Text>
                         </View>
                       ) : (
                         <View class="flex-col w-full">
@@ -842,7 +867,7 @@ export function AccountsPage(props: AccountsPageProps) {
                 }}
               >
                 <Text style={TYPO.caption}>
-                  当前为离线玩家，登录微软正版账号后即可同步显示 Xbox 好友列表。
+                  {t("accounts.offline_account_hint")}
                 </Text>
               </View>
             )}

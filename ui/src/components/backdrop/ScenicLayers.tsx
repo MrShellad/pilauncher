@@ -4,6 +4,7 @@ import layer2Hills from "../../../assets/wallpaper/winter-parallax/layer_2_hills
 import layer3Cabin from "../../../assets/wallpaper/winter-parallax/layer_3_cabin.webp";
 import layer4Camp from "../../../assets/wallpaper/winter-parallax/layer_4_camp.webp";
 import layer5Frame from "../../../assets/wallpaper/winter-parallax/layer_5_frame.webp";
+import { t } from "../../i18n";
 import { ParallaxPlane } from "./ParallaxPlane";
 
 /**
@@ -13,11 +14,46 @@ import { ParallaxPlane } from "./ParallaxPlane";
  * progress smoothly from aurora night sky (`0.10`) to foreground spruce framing (`1.00`).
  */
 export const DEFAULT_PARALLAX_WALLPAPER_LAYERS = [
-  { id: "layer_1_sky", src: layer1Sky, depth: 0.08, label: "视差壁纸极光夜空" },
-  { id: "layer_2_hills", src: layer2Hills, depth: 0.24, label: "视差壁纸雪山森林" },
-  { id: "layer_3_cabin", src: layer3Cabin, depth: 0.5, label: "视差壁纸雪屋木桥" },
-  { id: "layer_4_camp", src: layer4Camp, depth: 0.58, label: "视差壁纸篝火人物" },
-  { id: "layer_5_frame", src: layer5Frame, depth: 1.0, label: "视差壁纸前景雪枝" },
+  {
+    id: "layer_1_sky",
+    src: layer1Sky,
+    depth: 0.08,
+    get label() {
+      return t("backdrop.layer_sky_a11y");
+    },
+  },
+  {
+    id: "layer_2_hills",
+    src: layer2Hills,
+    depth: 0.24,
+    get label() {
+      return t("backdrop.layer_hills_a11y");
+    },
+  },
+  {
+    id: "layer_3_cabin",
+    src: layer3Cabin,
+    depth: 0.5,
+    get label() {
+      return t("backdrop.layer_cabin_a11y");
+    },
+  },
+  {
+    id: "layer_4_camp",
+    src: layer4Camp,
+    depth: 0.58,
+    get label() {
+      return t("backdrop.layer_camp_a11y");
+    },
+  },
+  {
+    id: "layer_5_frame",
+    src: layer5Frame,
+    depth: 1.0,
+    get label() {
+      return t("backdrop.layer_frame_a11y");
+    },
+  },
 ] as const;
 
 interface ScenicParallaxWallpaperProps {

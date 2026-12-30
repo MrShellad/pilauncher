@@ -387,6 +387,7 @@ async fn prefers_platform_icon_deduplicates_across_instances_and_falls_back_offl
         meta_cache.clone(),
         vec![market.clone()],
         downloader.clone(),
+        Arc::new(ore_edition_java::JavaContentArchiveInspector),
         cache_dir.clone(),
         true,
     );
@@ -453,6 +454,7 @@ async fn prefers_platform_icon_deduplicates_across_instances_and_falls_back_offl
             online: false,
             fetch_count: AtomicUsize::new(0),
         }),
+        Arc::new(ore_edition_java::JavaContentArchiveInspector),
         offline_cache,
         true,
     );

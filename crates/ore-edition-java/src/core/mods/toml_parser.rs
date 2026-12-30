@@ -190,7 +190,7 @@ pub fn parse_forge_mods_toml(raw: &str, is_neoforge: bool) -> Option<ParsedModDe
         },
         mod_id: acc.mod_id,
         version: if acc.version.is_empty() {
-            "未知版本".to_owned()
+            "unknown".to_owned()
         } else {
             acc.version
         },

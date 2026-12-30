@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { Skeleton } from "nsh-oreui";
+import { t } from "../../i18n";
 
 const SKELETON_TITLE_WIDTHS: readonly number[] = [184, 224, 156, 204, 172];
 const SKELETON_TAG_WIDTHS: readonly [number, number][] = [
@@ -35,7 +36,7 @@ export function MarketListSkeleton(props: {
 
   return (
     <View
-      accessibilityLabel="正在加载资源列表骨架屏"
+      accessibilityLabel={t("market.skeleton.list_a11y")}
       style={{
         width: "100%",
         flexDirection: "column",
@@ -101,7 +102,7 @@ export function MarketListSkeleton(props: {
                       variant="rect"
                       height={iconInnerSize / props.scale}
                       bordered={false}
-                      accessibilityLabel="加载图标占位"
+                      accessibilityLabel={t("market.skeleton.icon_a11y")}
                     />
                     <View
                       style={{

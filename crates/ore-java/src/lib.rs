@@ -18,6 +18,10 @@ mod download;
 mod platform;
 mod service;
 
+pub use core::android_layout::{
+    AndroidJreLayout, collect_android_jre_candidates, inspect_android_jre_without_execve,
+    resolve_android_jre_layout,
+};
 pub use core::matcher::{select_best_runtime, sort_runtimes};
 pub use core::parser::{
     ParsedJavaInfo, extract_major_version, parse_cpu_arch, parse_java_major_label,

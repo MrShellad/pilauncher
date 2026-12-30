@@ -12,6 +12,7 @@ import {
 } from "../../components/BedrockSideDrawer";
 import { OreIcon, type OreIconName } from "../../components/OreIcon";
 import { effectiveInputMode, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   formatByteSize,
@@ -113,7 +114,7 @@ function previewBestVersionForInstance(
   if (candidates.length === 0) {
     return {
       versionId: null,
-      versionLabel: "自动匹配最新版",
+      versionLabel: t("market.install_drawer.auto_latest"),
       sizeLabel: "",
       exactGameVersionMatch: false,
       requiredDepNames: [],
@@ -193,7 +194,7 @@ function MarketInstallEmptyButton(props: { onPress: () => void }) {
         prefix={<OreIcon name="plus" size={16} color="#FFFFFF" />}
         onPress={props.onPress}
       >
-        前往新建对应实例
+        {t("market.install_drawer.create_instance_btn")}
       </Button>
     </View>
   );
@@ -225,7 +226,9 @@ function MarketInstallInstanceRow(props: {
     <View
       {...rowFocus}
       focusable={true}
-      accessibilityLabel={`安装到实例 ${inst.name}`}
+      accessibilityLabel={t("market.install_drawer.install_to_a11y", {
+        name: inst.name,
+      })}
       onPress={props.onSelect}
       style={{
         width: "100%",
@@ -285,7 +288,9 @@ function MarketInstallInstanceRow(props: {
               flexShrink: 0,
             }}
           >
-            {preview.exactGameVersionMatch ? "版本匹配" : "最新兼容"}
+            {preview.exactGameVersionMatch
+              ? t("market.install_drawer.exact_match")
+              : t("market.install_drawer.latest_compat")}
           </Text>
         </View>
 
@@ -321,8 +326,12 @@ function MarketInstallInstanceRow(props: {
             }}
           >
             {preview.requiredDepNames.length > 0
-              ? `此版本同步下载前置：${preview.requiredDepNames.join("、")}`
-              : "此版本无前置"}
+              ? t("market.install_drawer.row_sync_deps", {
+                  deps: preview.requiredDepNames.join(
+                    t("market.install_drawer.deps_sep"),
+                  ),
+                })
+              : t("market.install_drawer.row_no_deps")}
           </Text>
         ) : null}
       </View>
@@ -429,27 +438,37 @@ export function MarketInstallDrawer(props: {
       open={props.open()}
       scopeId={INSTALL_DRAWER_SCOPE_ID}
       defaultFocusId={defaultFocusId()}
-      title={activeTitle() ? `安装 ${activeTitle()}` : "选择目标实例"}
-      accessibilityLabel="选择下载目标实例抽屉"
-      scrollLabel="兼容实例列表"
+      title={
+        activeTitle()
+          ? t("market.install_drawer.title_project", { title: activeTitle() })
+          : t("market.install_drawer.title_default")
+      }
+      accessibilityLabel={t("market.install_drawer.drawer_a11y")}
+      scrollLabel={t("market.install_drawer.scroll_a11y")}
       onClose={props.onClose}
       topStrip={
         activeId() && activeKind() === "mod" ? (
           <DrawerStatusStrip
-            label="前置依赖"
+            label={t("market.install_drawer.deps_label")}
             trailing={
               !summaryRequiredDeps().checked ? (
-                <Text style={TYPO.caption}>检测中...</Text>
+                <Text style={TYPO.caption}>
+                  {t("market.install_drawer.deps_checking")}
+                </Text>
               ) : summaryRequiredDeps().names.length === 0 ? (
                 <Text style={{ fontSize: 12, fontWeight: "400", color: "#D0D1D4" }}>
-                  无前置
+                  {t("market.install_drawer.deps_none")}
                 </Text>
               ) : (
                 <Text
                   class="truncate"
                   style={{ fontSize: 12, fontWeight: "400", color: "#F5C43D" }}
                 >
-                  {`同步下载 ${summaryRequiredDeps().names.join("、")}`}
+                  {t("market.install_drawer.deps_sync", {
+                    deps: summaryRequiredDeps().names.join(
+                      t("market.install_drawer.deps_sep"),
+                    ),
+                  })}
                 </Text>
               )
             }
@@ -459,15 +478,19 @@ export function MarketInstallDrawer(props: {
     >
       {activeId() ? (
         <View style={{ width: "100%", flexDirection: "column", gap: 10 }}>
-          <Text style={TYPO.caption}>选择目标实例（点击即下载最新版本）</Text>
+          <Text style={TYPO.caption}>{t("market.install_drawer.select_hint")}</Text>
 
           {compatibleInstances().length === 0 ? (
             <EmptyState
-              title="没有匹配的引导器实例"
+              title={t("market.install_drawer.empty_title")}
               description={
                 !requiresModLoader()
-                  ? "当前尚未创建任何 Java 游戏实例，请先前往「实例」页创建实例。"
-                  : `当前没有使用 ${activeLoaders().map(formatMarketLoaderLabel).join(" / ")} 引导器的实例。`
+                  ? t("market.install_drawer.empty_no_java")
+                  : t("market.install_drawer.empty_no_loader", {
+                      loaders: activeLoaders()
+                        .map(formatMarketLoaderLabel)
+                        .join(" / "),
+                    })
               }
               compact={true}
               bordered={true}
@@ -521,7 +544,9 @@ export function MarketInstallDrawer(props: {
 
           {filteredOutCount() > 0 ? (
             <Text style={TYPO.caption}>
-              {`已过滤 ${filteredOutCount()} 个不兼容引导器的实例`}
+              {t("market.install_drawer.filtered_out", {
+                count: filteredOutCount(),
+              })}
             </Text>
           ) : null}
         </View>

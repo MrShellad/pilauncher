@@ -54,6 +54,10 @@ pub enum OreError {
     #[error("audio error: {0}")]
     Audio(#[from] AudioError),
 
+    /// Local modpack import, third-party launcher migration, or pack export error.
+    #[error("pack transfer error: {0}")]
+    PackTransfer(#[from] PackTransferError),
+
     /// Requested entity could not be located.
     #[error("{entity} not found: {id}")]
     NotFound {
@@ -267,6 +271,15 @@ pub enum LaunchError {
         detail: String,
     },
 
+    /// Game process failed to start on the host runtime or Android `:game` bridge.
+    #[error("failed to start game process for instance {instance_id}: {detail}")]
+    ProcessStartFailed {
+        /// Target instance ID.
+        instance_id: Uuid,
+        /// Sanitized launch failure detail.
+        detail: String,
+    },
+
     /// Game process exited with a non-zero status code.
     #[error("game process exited with code {exit_code:?}")]
     ProcessCrashed {
@@ -309,6 +322,60 @@ pub enum AudioError {
     #[error("audio playback blocked: {reason}")]
     Blocked {
         /// Human-readable gate explanation.
+        reason: String,
+    },
+}
+
+/// Modpack import, third-party launcher migration, `.pipack` theme, and export errors.
+#[derive(Debug, Error)]
+pub enum PackTransferError {
+    /// Archive does not match any supported modpack format (`.pipack`, `.mrpack`, CurseForge, MultiMC, MCBBS).
+    #[error("unsupported modpack archive format at {path}: {reason}")]
+    UnsupportedArchiveFormat {
+        /// Inspected archive path.
+        path: PathBuf,
+        /// Diagnostic detail.
+        reason: String,
+    },
+
+    /// Selected external launcher folder is invalid or missing expected metadata.
+    #[error("invalid external launcher directory {path}: {reason}")]
+    InvalidLauncherDirectory {
+        /// Inspected directory path.
+        path: PathBuf,
+        /// Diagnostic detail.
+        reason: String,
+    },
+
+    /// Archive exceeded safety entry-count, single-file, or total uncompressed byte thresholds.
+    #[error("archive safety limit exceeded for {path}: {reason}")]
+    ArchiveSafetyLimitExceeded {
+        /// Archive path.
+        path: PathBuf,
+        /// Limit exceeded description.
+        reason: String,
+    },
+
+    /// Archive or copy plan attempted a Zip-Slip traversal or unsafe symlink escape.
+    #[error("unsafe path rejected: {path}")]
+    UnsafePath {
+        /// Rejected path string.
+        path: String,
+    },
+
+    /// `.pipack` theme manifest or asset failed validation.
+    #[error("invalid .pipack theme: {reason}")]
+    InvalidTheme {
+        /// Validation failure explanation.
+        reason: String,
+    },
+
+    /// Writing an exported archive failed.
+    #[error("failed to export archive to {path}: {reason}")]
+    ExportFailed {
+        /// Destination archive path.
+        path: PathBuf,
+        /// Sanitized error detail.
         reason: String,
     },
 }

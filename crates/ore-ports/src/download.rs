@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use ore_domain::{
-    Checksum, DownloadSettings, ModLoaderKind, OreResult, Redacted, ResourceKind,
+    Checksum, DownloadSettings, LocalizedText, ModLoaderKind, OreResult, Redacted, ResourceKind,
     TaskProgressSnapshot, TaskStage,
 };
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,16 @@ pub enum PostDownloadAction {
     },
     /// Extracts a `.tar.gz` archive into `dest_dir` with Zip-Slip protection and Unix mode bits.
     ExtractTarGz {
+        /// Target extraction directory.
+        dest_dir: PathBuf,
+        /// Whether to clear existing files in `dest_dir` before extraction.
+        clean_dest: bool,
+        /// Whether to delete the downloaded archive after extraction succeeds.
+        remove_archive: bool,
+    },
+    /// Extracts a `.tar.xz` archive into `dest_dir` with Zip-Slip protection and Unix mode bits
+    /// (used for Android bionic OpenJDK builds and modern Linux archives).
+    ExtractTarXz {
         /// Target extraction directory.
         dest_dir: PathBuf,
         /// Whether to clear existing files in `dest_dir` before extraction.
@@ -170,6 +180,8 @@ pub struct DownloadOptions {
     pub instance_id: Option<Uuid>,
     /// Human-readable task title shown in the Downloads queue.
     pub title: String,
+    /// Optional structured localization payload for [`Self::title`].
+    pub title_i18n: Option<LocalizedText>,
     /// Primary resource kind for UI grouping.
     pub resource_kind: ResourceKind,
     /// Pipeline stage reported when running a single flat batch.
@@ -203,6 +215,7 @@ impl Default for DownloadOptions {
             task_id: Uuid::new_v4(),
             instance_id: None,
             title: "Download".to_owned(),
+            title_i18n: None,
             resource_kind: ResourceKind::Generic,
             stage: TaskStage::DownloadingResources,
             max_concurrency: None,
@@ -239,6 +252,26 @@ impl DownloadPlan {
             options,
             stages: Vec::new(),
         }
+    }
+
+    /// Creates a new empty [`DownloadPlan`] carrying a structured [`LocalizedText`] title.
+    pub fn new_localized(title_i18n: LocalizedText, resource_kind: ResourceKind) -> Self {
+        let options = DownloadOptions {
+            title: title_i18n.fallback.clone(),
+            title_i18n: Some(title_i18n),
+            resource_kind,
+            ..DownloadOptions::default()
+        };
+        Self {
+            options,
+            stages: Vec::new(),
+        }
+    }
+
+    /// Attaches a structured [`LocalizedText`] title to this download plan.
+    pub fn with_title_i18n(mut self, title_i18n: LocalizedText) -> Self {
+        self.options.title_i18n = Some(title_i18n);
+        self
     }
 
     /// Associates this plan with a specific instance ID.
@@ -448,8 +481,11 @@ pub struct ConnectivityProbeEntry {
     pub id: String,
     /// Diagnostic category (`"dns"` | `"meta"` | `"cdn"` | `"proxy"`).
     pub category: String,
-    /// Human-readable target name (e.g., `"Mojang 资源 CDN"`, `"BMCLAPI 镜像源"`).
+    /// Human-readable target name (English fallback when `label_i18n` is set).
     pub label: String,
+    /// Optional structured localization payload for [`Self::label`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_i18n: Option<LocalizedText>,
     /// Target hostname or endpoint (`"resources.download.minecraft.net"`).
     pub host: String,
     /// Probed URL or protocol descriptor (`https://...`, `dns://...`, `tcp://...`).
@@ -466,8 +502,14 @@ pub struct ConnectivityProbeEntry {
     pub resolved_ip: Option<String>,
     /// Detected CDN provider / edge POP / cache header (e.g. `"Cloudflare · HKG (HIT)"`).
     pub cdn_edge: Option<String>,
+    /// Optional structured localization payload for [`Self::cdn_edge`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cdn_edge_i18n: Option<LocalizedText>,
     /// Sanitized error detail if unreachable.
     pub error: Option<String>,
+    /// Optional structured localization payload for [`Self::error`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_i18n: Option<LocalizedText>,
 }
 
 /// Aggregated connectivity probe summary for the interactive Settings network diagnostic modal.
@@ -485,6 +527,9 @@ pub struct ConnectivityProbeReport {
     pub recommended_mirror: Option<String>,
     /// Human-readable diagnostic conclusion & recommendation.
     pub recommendation_reason: String,
+    /// Optional structured localization payload for [`Self::recommendation_reason`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommendation_reason_i18n: Option<LocalizedText>,
     /// Individual endpoint probe measurements.
     pub entries: Vec<ConnectivityProbeEntry>,
 }

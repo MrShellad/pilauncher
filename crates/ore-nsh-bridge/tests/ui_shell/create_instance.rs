@@ -3,9 +3,36 @@
 use nsh_testing::Headless;
 
 use crate::harness::{
-    TestResult, acquire_session, button_rect, press_bounds, start_desktop_app,
-    wait_for_text_contains,
+    TestResult, acquire_session, button_rect, compiled_bundle, press_bounds, start_desktop_app,
+    tick_ms, wait_for_text_contains,
 };
+
+fn white_focus_ring_bounds(
+    screen: &nsh_testing::Screen,
+) -> Option<nsh_core::Bounds<nsh_core::Points>> {
+    screen.layout_nodes().iter().find_map(|node| {
+        let st = screen
+            .view_style(&format!("view:{}", node.id))
+            .ok()
+            .flatten()?;
+        if st.border_colors.iter().all(|&c| c == 0xFFFF_FFFF) {
+            Some(node.bounds)
+        } else {
+            None
+        }
+    })
+}
+
+fn bounds_overlap(
+    a: nsh_core::Bounds<nsh_core::Points>,
+    b: nsh_core::Bounds<nsh_core::Points>,
+) -> bool {
+    let ax1 = a.origin.x.0 + a.size.width.0;
+    let ay1 = a.origin.y.0 + a.size.height.0;
+    let bx1 = b.origin.x.0 + b.size.width.0;
+    let by1 = b.origin.y.0 + b.size.height.0;
+    a.origin.x.0 <= bx1 && ax1 >= b.origin.x.0 && a.origin.y.0 <= by1 && ay1 >= b.origin.y.0
+}
 
 #[test]
 fn three_step_wizard_persists_neoforge_instance() -> TestResult {
@@ -132,13 +159,41 @@ fn assert_source_selection_step(app: &mut Headless, tab_y_before: f32) -> TestRe
         "浏览整合包",
         "浏览整合包市场",
         "从外部导入实例",
-        "即将推出",
+        "开始导入",
     ] {
         assert!(
             app.screen().layout(&format!("text:{expected}"))?.is_some(),
             "Create transition page must display `{expected}`"
         );
     }
+
+    // Verify entering redesigned ImportInstanceView, switching to the external guide pane, and returning cleanly.
+    app.press("label:从外部导入实例")?;
+    app.settle();
+    let import_texts = app.screen().texts();
+    assert!(
+        import_texts.iter().any(|t| t.contains("导入本地整合包"))
+            && import_texts.iter().any(|t| t.contains("选择本地整合包开始导入"))
+            && import_texts.iter().any(|t| t.contains("选择整合包文件"))
+            && !import_texts.iter().any(|t| t.contains(".pipack（专属）"))
+            && import_texts
+                .iter()
+                .any(|t| t.contains("添加启动器或游戏目录"))
+            && import_texts.iter().any(|t| t.contains("返回创建方式")),
+        "Pressing 从外部导入实例 must enter redesigned ImportInstanceView without legacy format cards; texts={import_texts:?}"
+    );
+    app.press("label:第三方启动器 / 目录")?;
+    app.settle();
+    let guide_texts = app.screen().texts();
+    assert!(
+        guide_texts.iter().any(|t| t.contains("PCL2 / HMCL 根目录"))
+            && guide_texts
+                .iter()
+                .any(|t| t.contains("选择启动器或游戏目录")),
+        "Switching to 第三方启动器 / 目录 must render portable launcher folder guide; texts={guide_texts:?}"
+    );
+    app.press("text:返回创建方式")?;
+    app.settle();
 
     // Verify balanced Plan B geometry: two equal side-by-side Hero Cards above a compact full-width import bar.
     let custom_card = press_bounds(app, "label:自定义实例")?;
@@ -172,16 +227,6 @@ fn assert_source_selection_step(app: &mut Headless, tab_y_before: f32) -> TestRe
     assert!(
         app.screen().layout("label:自定义实例")?.is_some(),
         "Pressing 返回创建方式 from Modpack Browser must return cleanly to Create Instance Step 0"
-    );
-
-    app.press("label:从外部导入实例")?;
-    app.settle();
-    assert!(
-        app.screen()
-            .texts()
-            .iter()
-            .any(|t| t.contains("外部导入将在后续里程碑开放")),
-        "Pressing 从外部导入实例 bar must show roadmap callout"
     );
     Ok(())
 }
@@ -489,5 +534,148 @@ fn assert_overview_columns_and_fields(app: &Headless) -> TestResult {
         dir_value.bounds,
         edit_bounds.bounds.origin.x.0
     );
+    Ok(())
+}
+
+#[test]
+fn import_view_follows_two_pane_vertical_focus_without_jumping() -> TestResult {
+    let _session = acquire_session()?;
+    let mut app = start_desktop_app()?;
+
+    app.press("text:实例")?;
+    app.settle();
+    app.press("text:新建实例")?;
+    app.settle();
+    app.press("label:从外部导入实例")?;
+    app.settle();
+    tick_ms(&mut app, 60)?;
+
+    let nav_local_bounds = press_bounds(&app, "label:本地整合包文件")?;
+    let nav_guide_bounds = press_bounds(&app, "label:第三方启动器 / 目录")?;
+
+    // 1. Pressing Down in the left sidebar steps strictly vertically inside sidebar (never jumping right).
+    app.press_keys(&["down"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let ring_after_down = white_focus_ring_bounds(app.screen())
+        .ok_or("Down key must show white focus ring on 第三方启动器 / 目录")?;
+    assert!(
+        bounds_overlap(ring_after_down, nav_guide_bounds) && ring_after_down.origin.x.0 < 380.0,
+        "Down from 本地整合包文件 must land strictly on 第三方启动器 / 目录 in left sidebar: ring={ring_after_down:?}, expected={nav_guide_bounds:?}"
+    );
+
+    // 2. Activate 第三方启动器 / 目录 via Enter, then press Right to enter the right pane cleanly.
+    app.press_keys(&["enter"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let guide_pick_bounds = press_bounds(&app, "text:选择启动器或游戏目录")?;
+
+    app.press_keys(&["right"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let ring_in_right = white_focus_ring_bounds(app.screen())
+        .ok_or("Right from left sidebar must focus topmost control in right pane")?;
+    assert!(
+        bounds_overlap(ring_in_right, guide_pick_bounds) && ring_in_right.origin.x.0 >= 360.0,
+        "Right from sidebar must land on 选择启动器或游戏目录 in right pane: ring={ring_in_right:?}, expected={guide_pick_bounds:?}"
+    );
+
+    // 3. Pressing Up/Down inside right pane must clamp inside right pane (NEVER jump back to left sidebar).
+    app.press_keys(&["up"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let ring_clamped_up = white_focus_ring_bounds(app.screen())
+        .ok_or("Up at top of right pane must preserve focus ring")?;
+    assert!(
+        ring_clamped_up.origin.x.0 >= 360.0 && bounds_overlap(ring_clamped_up, guide_pick_bounds),
+        "Up in right pane must never jump to left sidebar: ring={ring_clamped_up:?}"
+    );
+
+    // 4. Pressing Left at left boundary of right pane returns cleanly to active left sidebar item.
+    app.press_keys(&["left"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let ring_returned_left = white_focus_ring_bounds(app.screen())
+        .ok_or("Left at right-pane boundary must return focus to left sidebar")?;
+    assert!(
+        bounds_overlap(ring_returned_left, nav_guide_bounds),
+        "Left from right pane must return to active 第三方启动器 / 目录 item: ring={ring_returned_left:?}"
+    );
+
+    // 5. Re-enter right pane, press Escape once -> returns to sidebar; press Escape again -> exits ImportView.
+    app.press_keys(&["right"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    app.press_keys(&["escape"])?;
+    app.settle();
+    tick_ms(&mut app, 40)?;
+    let ring_after_esc1 = white_focus_ring_bounds(app.screen())
+        .ok_or("First Escape from right pane must focus active sidebar item")?;
+    assert!(
+        bounds_overlap(ring_after_esc1, nav_guide_bounds)
+            || bounds_overlap(ring_after_esc1, nav_local_bounds),
+        "First Escape from right pane must return focus to left sidebar instead of exiting: ring={ring_after_esc1:?}"
+    );
+
+    app.press_keys(&["escape"])?;
+    app.settle();
+    tick_ms(&mut app, 60)?;
+    assert!(
+        app.screen().layout("label:自定义实例")?.is_some(),
+        "Second Escape from left sidebar must exit ImportInstanceView back to ChooseSourceStep"
+    );
+    Ok(())
+}
+
+#[test]
+fn android_landscape_local_pack_import_hides_format_cards_and_keeps_title_single_line() -> TestResult
+{
+    let _session = acquire_session()?;
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(nsh_core::prelude::px(844.0), nsh_core::prelude::px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = nsh_core::platform::Os::Android;
+    config.environment.safe_area = nsh_core::EdgeInsets {
+        top: nsh_core::prelude::px(0.0),
+        right: nsh_core::prelude::px(24.0),
+        bottom: nsh_core::prelude::px(24.0),
+        left: nsh_core::prelude::px(44.0),
+    };
+    let mut app = nsh_testing::Headless::start(config)?;
+    app.first_render()?;
+
+    app.press("text:实例")?;
+    app.settle();
+    app.press("text:新建实例")?;
+    app.settle();
+    app.press("label:从外部导入实例")?;
+    app.settle();
+
+    let texts = app.screen().texts();
+    assert!(
+        !texts.iter().any(|t| t.contains(".pipack（专属）"))
+            && !texts.iter().any(|t| t.contains(".mrpack / CurseForge"))
+            && !texts.iter().any(|t| t.contains("MultiMC / Prism / MCBBS")),
+        "LocalPackPane must omit the removed bottom format capability cards; texts={texts:?}"
+    );
+
+    let title_bounds = app
+        .screen()
+        .layout("text:选择本地整合包开始导入")?
+        .ok_or("missing LocalPackPane empty title `选择本地整合包开始导入`")?
+        .bounds;
+    assert!(
+        title_bounds.size.height.0 <= 26.0,
+        "LocalPackPane empty title must stay strictly single-line on Android landscape (<= 26pt), got {title_bounds:?}"
+    );
+
     Ok(())
 }

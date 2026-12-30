@@ -37,7 +37,7 @@ impl SqliteDatabase {
     /// Opens or creates a SQLite database file at `path` with WAL mode and foreign keys enabled.
     pub async fn open_path(path: &Path) -> OreResult<Self> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| {
+            tokio::fs::create_dir_all(parent).await.map_err(|err| {
                 OreError::Storage(StorageError::Io {
                     path: parent.to_path_buf(),
                     message: err.to_string(),
@@ -59,7 +59,7 @@ impl SqliteDatabase {
             .await
             .map_err(|err| db_err("open_path", err))?;
 
-        let vault_key = load_or_create_vault_key(path)?;
+        let vault_key = load_or_create_vault_key(path).await?;
         let db = Self { pool, vault_key };
         db.ensure_schema().await?;
         info!(path = %path.display(), schema_version = SCHEMA_VERSION, "SQLite database ready");

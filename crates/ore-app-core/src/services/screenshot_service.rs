@@ -57,7 +57,9 @@ pub fn validate_screenshot_file_name(file_name: &str) -> OreResult<()> {
         || trimmed.starts_with('.')
         || !is_supported_screenshot_ext(trimmed)
     {
-        return Err(OreError::Validation(format!("非法截图文件名：{file_name}")));
+        return Err(OreError::Validation(format!(
+            "Invalid screenshot file name: {file_name}"
+        )));
     }
     Ok(())
 }
@@ -191,7 +193,7 @@ impl ScreenshotService {
         })?;
         if meta.len() > MAX_CLIPBOARD_IMAGE_BYTES {
             return Err(OreError::Validation(format!(
-                "截图文件体积超过剪贴板上限（32 MB）：{file_name}"
+                "Screenshot exceeds the 32 MB clipboard limit: {file_name}"
             )));
         }
         let bytes = tokio::fs::read(&path).await.map_err(|err| {
@@ -214,7 +216,9 @@ impl ScreenshotService {
         dest_dir_override: Option<PathBuf>,
     ) -> OreResult<ScreenshotExportOutcome> {
         if file_names.is_empty() {
-            return Err(OreError::Validation("未选择任何要导出的截图".to_owned()));
+            return Err(OreError::Validation(
+                "No screenshots selected for export.".to_owned(),
+            ));
         }
         for name in file_names {
             validate_screenshot_file_name(name)?;
@@ -716,12 +720,13 @@ fn scan_screenshots_blocking(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::{InMemoryAppSecretStore, LocalPanoramaCatalog, SettingsService};
+    use crate::services::{InMemoryAppSecretStore, SettingsService};
     use crate::settings_store::InMemorySettingsRepository;
     use ore_domain::{
         EditionInstanceConfig, GameEdition, Instance, InstanceStatus, JavaInstanceConfig,
         ModLoaderKind,
     };
+    use ore_edition_java::LocalPanoramaCatalog;
     use ore_event::EventBus;
     use ore_storage_sqlite::SqliteDatabase;
 
@@ -772,7 +777,11 @@ mod tests {
             Arc::new(InMemoryAppSecretStore::default()),
             events.clone(),
         ));
-        let catalog = Arc::new(LocalPanoramaCatalog::new(&paths));
+        let catalog = Arc::new(LocalPanoramaCatalog::new(
+            paths.versions_dir.clone(),
+            paths.assets_dir.clone(),
+            paths.instances_dir.clone(),
+        ));
         let backdrop = Arc::new(BackdropService::new(
             catalog,
             db.clone(),

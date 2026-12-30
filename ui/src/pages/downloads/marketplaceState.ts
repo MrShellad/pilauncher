@@ -1,14 +1,15 @@
 import { cleanup, signal } from "nsh";
 import {
-  LauncherMarket,
-  LauncherVersions,
+  marketBridge,
+  versionsBridge,
   type InstanceDto,
   type MarketCategoryDto,
   type MarketProjectDetailDto,
   type MarketProjectSummaryDto,
   type MarketSearchResultDto,
   type VersionCatalogDto,
-} from "ore/launcher";
+} from "../../bridge";
+import { t } from "../../i18n";
 import {
   emptyInstalledIndex,
   loadInstalledIndexForInstance,
@@ -23,32 +24,69 @@ import {
 } from "./marketplaceData";
 
 export type MarketSortOption =
-  | "下载量优先"
-  | "最近更新"
-  | "最多收藏"
-  | "相关度优先";
+  | "downloads"
+  | "updated"
+  | "follows"
+  | "relevance";
 
 export type MarketLoaderOption =
-  | "全部加载器"
-  | "Fabric"
-  | "NeoForge"
-  | "Forge"
-  | "Quilt";
+  | "all"
+  | "fabric"
+  | "neoforge"
+  | "forge"
+  | "quilt";
+
+export const ALL_VERSIONS_VALUE = "all";
 
 export const MARKET_SORT_SELECT_OPTIONS: readonly MarketSortOption[] = [
-  "下载量优先",
-  "最近更新",
-  "最多收藏",
-  "相关度优先",
+  "downloads",
+  "updated",
+  "follows",
+  "relevance",
 ];
 
 export const MARKET_LOADER_SELECT_OPTIONS: readonly MarketLoaderOption[] = [
-  "全部加载器",
-  "Fabric",
-  "NeoForge",
-  "Forge",
-  "Quilt",
+  "all",
+  "fabric",
+  "neoforge",
+  "forge",
+  "quilt",
 ];
+
+export function marketSortLabel(sort: MarketSortOption): string {
+  return t(`market.sort.${sort}`);
+}
+
+export function marketSortFromLabel(label: string): MarketSortOption {
+  return (
+    MARKET_SORT_SELECT_OPTIONS.find((opt) => marketSortLabel(opt) === label) ??
+    "downloads"
+  );
+}
+
+export function marketLoaderLabel(loader: MarketLoaderOption): string {
+  switch (loader) {
+    case "fabric":
+      return "Fabric";
+    case "neoforge":
+      return "NeoForge";
+    case "forge":
+      return "Forge";
+    case "quilt":
+      return "Quilt";
+    case "all":
+    default:
+      return t("market.loader.all");
+  }
+}
+
+export function marketLoaderFromLabel(label: string): MarketLoaderOption {
+  return (
+    MARKET_LOADER_SELECT_OPTIONS.find(
+      (opt) => marketLoaderLabel(opt) === label,
+    ) ?? "all"
+  );
+}
 
 const FALLBACK_RELEASE_VERSIONS: readonly string[] = [
   "1.21.4",
@@ -92,9 +130,9 @@ function buildSearchCacheKey(params: {
 }
 
 function extractReleaseVersions(catalog: VersionCatalogDto | null): string[] {
-  if (!catalog) return ["全部版本", ...FALLBACK_RELEASE_VERSIONS];
+  if (!catalog) return [...FALLBACK_RELEASE_VERSIONS];
   const seen = new Set<string>();
-  const out: string[] = ["全部版本"];
+  const out: string[] = [];
   for (const group of catalog.groups) {
     for (const ver of group.versions) {
       if (ver.channel === "release" && !seen.has(ver.id)) {
@@ -103,47 +141,26 @@ function extractReleaseVersions(catalog: VersionCatalogDto | null): string[] {
       }
     }
   }
-  if (out.length <= 1) {
-    return ["全部版本", ...FALLBACK_RELEASE_VERSIONS];
+  if (out.length === 0) {
+    return [...FALLBACK_RELEASE_VERSIONS];
   }
   return out;
 }
 
 function safeCachedCatalog(): VersionCatalogDto | null {
   try {
-    return LauncherVersions.cachedCatalog();
+    return versionsBridge.cachedCatalog();
   } catch {
     return null;
   }
 }
 
 function mapSortToApi(sort: MarketSortOption): string {
-  switch (sort) {
-    case "最近更新":
-      return "updated";
-    case "最多收藏":
-      return "follows";
-    case "相关度优先":
-      return "relevance";
-    case "下载量优先":
-    default:
-      return "downloads";
-  }
+  return sort;
 }
 
 function mapLoaderToApi(loader: MarketLoaderOption): string | undefined {
-  switch (loader) {
-    case "Fabric":
-      return "fabric";
-    case "NeoForge":
-      return "neoforge";
-    case "Forge":
-      return "forge";
-    case "Quilt":
-      return "quilt";
-    default:
-      return undefined;
-  }
+  return loader === "all" ? undefined : loader;
 }
 
 export interface DynamicCategorySelectItem {
@@ -166,6 +183,8 @@ export interface MarketplaceStore {
   setLoaderFilter: (loader: MarketLoaderOption) => void;
   versionFilter: () => string;
   setVersionFilter: (version: string) => void;
+  selectedVersionLabel: () => string;
+  selectVersionByLabel: (label: string) => void;
   releaseVersionOptions: () => string[];
   dynamicCategories: () => MarketCategoryDto[];
   categorySelectOptions: () => DynamicCategorySelectItem[];
@@ -228,7 +247,7 @@ export interface MarketplaceStore {
 
 function safeRegisteredProviders(): string[] {
   try {
-    const list = LauncherMarket.providers();
+    const list = marketBridge.providers();
     if (Array.isArray(list) && list.length > 0) {
       return list;
     }
@@ -251,17 +270,17 @@ export function createMarketplaceStore(options: {
   const providerId = signal<string>(registeredProviders[0] ?? "modrinth");
   const activeCategory = signal<MarketContentKind>(initialKind);
   const loaderFilter = signal<MarketLoaderOption>(
-    targetInst ? loaderOptionForInstance(targetInst, initialKind) : "全部加载器",
+    targetInst ? loaderOptionForInstance(targetInst, initialKind) : "all",
   );
   const versionFilter = signal<string>(
-    targetInst?.gameVersion?.trim() ? targetInst.gameVersion : "全部版本",
+    targetInst?.gameVersion?.trim() ? targetInst.gameVersion : ALL_VERSIONS_VALUE,
   );
-  const releaseVersionOptions = signal<string[]>(
+  const rawReleaseVersions = signal<string[]>(
     extractReleaseVersions(safeCachedCatalog()),
   );
   const dynamicCategories = signal<MarketCategoryDto[]>([]);
   const selectedCategoryProviderId = signal<string | null>(null);
-  const sortBy = signal<MarketSortOption>("下载量优先");
+  const sortBy = signal<MarketSortOption>("downloads");
   const searchQuery = signal<string>("");
 
   const items = signal<MarketProjectSummaryDto[]>([]);
@@ -354,7 +373,7 @@ export function createMarketplaceStore(options: {
     const key = `${provider}:${kind}`;
     const existing = inflightCategories.get(key);
     if (existing) return existing;
-    const promise = LauncherMarket.categories(kind, provider, false)
+    const promise = marketBridge.categories(kind, provider, false)
       .then((list) => {
         categoriesCache.set(key, list);
         return list;
@@ -387,7 +406,7 @@ export function createMarketplaceStore(options: {
       const existing = inflightSearch.get(cacheKey);
       if (existing) return existing;
     }
-    const promise = LauncherMarket.search(req)
+    const promise = marketBridge.search(req)
       .then((res) => {
         if (req.offset === 0) {
           putSearchCache(cacheKey, res.hits, res.totalHits);
@@ -503,7 +522,7 @@ export function createMarketplaceStore(options: {
     const q = searchQuery().trim();
     const loader = mapLoaderToApi(loaderFilter());
     const ver = versionFilter();
-    const gameVersion = ver !== "全部版本" ? ver : undefined;
+    const gameVersion = ver !== ALL_VERSIONS_VALUE ? ver : undefined;
     const category = selectedCategoryProviderId() ?? undefined;
     const sort = mapSortToApi(sortBy());
     const cacheKey = buildSearchCacheKey({
@@ -578,7 +597,7 @@ export function createMarketplaceStore(options: {
       .catch((err) => {
         if (disposed || seq !== searchSeq) return;
         const msg = err instanceof Error ? err.message : String(err);
-        listError.set(`加载模组市场列表失败：${msg}`);
+        listError.set(t("market.state.load_list_failed", { error: msg }));
       })
       .finally(() => {
         if (disposed || seq !== searchSeq) return;
@@ -591,7 +610,7 @@ export function createMarketplaceStore(options: {
     const seq = ++detailSeq;
     detailLoading.set(true);
     detailError.set(null);
-    void LauncherMarket.detail(idOrSlug, providerId())
+    void marketBridge.detail(idOrSlug, providerId())
       .then((res) => {
         if (seq !== detailSeq) return;
         detailData.set(res);
@@ -600,7 +619,7 @@ export function createMarketplaceStore(options: {
       .catch((err) => {
         if (seq !== detailSeq) return;
         const msg = err instanceof Error ? err.message : String(err);
-        detailError.set(`加载项目详情失败：${msg}`);
+        detailError.set(t("market.state.load_detail_failed", { error: msg }));
       })
       .finally(() => {
         if (seq !== detailSeq) return;
@@ -610,9 +629,9 @@ export function createMarketplaceStore(options: {
 
   // Refresh live Mojang release version list in background.
   try {
-    void LauncherVersions.refreshCatalog(false)
+    void versionsBridge.refreshCatalog(false)
       .then((fresh) => {
-        releaseVersionOptions.set(extractReleaseVersions(fresh));
+        rawReleaseVersions.set(extractReleaseVersions(fresh));
       })
       .catch(() => {
         // Keep cached/fallback release list when offline.
@@ -620,6 +639,24 @@ export function createMarketplaceStore(options: {
   } catch {
     // Ignore bridge unavailability.
   }
+
+  const releaseVersionOptions = (): string[] => [
+    t("market.all_versions"),
+    ...rawReleaseVersions(),
+  ];
+
+  const selectedVersionLabel = (): string => {
+    const ver = versionFilter();
+    return ver === ALL_VERSIONS_VALUE ? t("market.all_versions") : ver;
+  };
+
+  const selectVersionByLabel = (label: string) => {
+    const next = label === t("market.all_versions") ? ALL_VERSIONS_VALUE : label;
+    if (versionFilter() === next) return;
+    versionFilter.set(next);
+    resetListScroll();
+    fetchSearch(false);
+  };
 
   refreshInstalledForTarget();
   fetchCategories(activeCategory(), providerId());
@@ -688,10 +725,14 @@ export function createMarketplaceStore(options: {
     if (installingProjectId() !== null) return;
 
     installingProjectId.set(projectId);
-    showToast("info", `正在加入「${inst.name}」的下载队列...`, 0);
+    showToast(
+      "info",
+      t("market.state.queuing_install", { instance: inst.name }),
+      0,
+    );
 
     try {
-      const outcome = await LauncherMarket.installToInstance(
+      const outcome = await marketBridge.installToInstance(
         projectId,
         inst.id,
         versionId ?? undefined,
@@ -713,18 +754,29 @@ export function createMarketplaceStore(options: {
       const depSuffix =
         outcome.resolvedDependencies > 0
           ? outcome.resolvedDependencyNames.length > 0
-            ? `（同步下载前置：${outcome.resolvedDependencyNames.join("、")}）`
-            : `（含 ${outcome.resolvedDependencies} 个必需前置）`
-          : "（无前置）";
+            ? t("market.state.dep_suffix_named", {
+                deps: outcome.resolvedDependencyNames.join(
+                  t("market.install_drawer.deps_sep"),
+                ),
+              })
+            : t("market.state.dep_suffix_count", {
+                count: outcome.resolvedDependencies,
+              })
+          : t("market.state.dep_suffix_none");
       showToast(
         "success",
-        `已加入下载队列：${outcome.projectTitle} ${outcome.versionNumber}${depSuffix} → 「${outcome.instanceName}」`,
+        t("market.state.queued_success", {
+          title: outcome.projectTitle,
+          version: outcome.versionNumber,
+          depSuffix,
+          instance: outcome.instanceName,
+        }),
         4500,
       );
       options.onDownloadStarted?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      showToast("danger", `安装失败：${msg}`, 6000);
+      showToast("danger", t("market.state.install_failed", { error: msg }), 6000);
     } finally {
       installingProjectId.set(null);
     }
@@ -767,6 +819,8 @@ export function createMarketplaceStore(options: {
       resetListScroll();
       fetchSearch(false);
     },
+    selectedVersionLabel,
+    selectVersionByLabel,
     releaseVersionOptions,
     dynamicCategories,
     categorySelectOptions,
@@ -787,11 +841,11 @@ export function createMarketplaceStore(options: {
     },
     resetFilters: () => {
       if (!targetInst) {
-        loaderFilter.set("全部加载器");
-        versionFilter.set("全部版本");
+        loaderFilter.set("all");
+        versionFilter.set(ALL_VERSIONS_VALUE);
       }
       selectedCategoryProviderId.set(null);
-      sortBy.set("下载量优先");
+      sortBy.set("downloads");
       searchQuery.set("");
       resetListScroll();
       fetchSearch(false);

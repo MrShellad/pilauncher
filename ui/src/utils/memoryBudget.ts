@@ -1,4 +1,5 @@
-import { LauncherApp, type HostMemoryBudgetDto } from "ore/launcher";
+import { appBridge, type HostMemoryBudgetDto } from "../bridge";
+import { t } from "../i18n";
 
 export const FALLBACK_HOST_MEMORY_BUDGET: HostMemoryBudgetDto = {
   totalMb: 16384,
@@ -18,7 +19,7 @@ export const FALLBACK_HOST_MEMORY_BUDGET: HostMemoryBudgetDto = {
  */
 export function readHostMemoryBudget(): HostMemoryBudgetDto {
   try {
-    const budget = LauncherApp.hostMemory();
+    const budget = appBridge.hostMemory();
     if (budget && budget.totalMb >= 1024 && budget.maxAllocatableMb >= budget.minAllocatableMb) {
       return budget;
     }
@@ -74,5 +75,10 @@ export function buildMemorySliderTicks(
  * from actual host physical RAM and current memory occupancy.
  */
 export function formatHostMemorySummary(budget: HostMemoryBudgetDto): string {
-  return `物理内存 ${formatMemoryGbCompact(budget.totalMb)} · 当前已用 ${formatMemoryGbCompact(budget.usedMb)} · 系统预留 ${formatMemoryGbCompact(budget.reservedMb)}（安全上限 ${formatMemoryGbCompact(budget.maxAllocatableMb)}）`;
+  return t("system.memory_budget_summary", {
+    total: formatMemoryGbCompact(budget.totalMb),
+    used: formatMemoryGbCompact(budget.usedMb),
+    reserved: formatMemoryGbCompact(budget.reservedMb),
+    max: formatMemoryGbCompact(budget.maxAllocatableMb),
+  });
 }

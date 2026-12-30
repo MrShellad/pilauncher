@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::Path;
-use std::process::Stdio;
 
 use ore_domain::{LaunchError, OreError, OreResult, StorageError};
-use ore_ports::{InstallerExtractionSpec, LoaderProcessorSpec};
+use ore_ports::{
+    HeadlessJavaRequest, InstallerExtractionSpec, JavaHeadlessRunner, LoaderProcessorSpec,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
 use uuid::Uuid;
@@ -129,6 +130,8 @@ pub struct ProcessorRunContext<'a> {
     pub installer_jar_path: Option<&'a Path>,
     /// Pre-parsed client-side `data` variables from `install_profile.json`.
     pub base_data: &'a BTreeMap<String, String>,
+    /// Platform headless Java runner (desktop `tokio::process` or Android `:worker` UDS bridge).
+    pub headless_runner: &'a dyn JavaHeadlessRunner,
 }
 
 /// Runs all client-side Forge / NeoForge installer processors sequentially, skipping any
@@ -288,78 +291,39 @@ async fn execute_single_processor(
         "Running mod loader installer processor"
     );
 
-    let mut cmd = tokio::process::Command::new(ctx.java_binary);
-    cmd.arg("-cp")
-        .arg(&classpath)
-        .arg(&main_class)
-        .args(&resolved_args)
-        .current_dir(ctx.instance_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env_remove("_JAVA_OPTIONS");
+    let outcome = ctx
+        .headless_runner
+        .run(
+            HeadlessJavaRequest {
+                java_binary: ctx.java_binary.to_path_buf(),
+                classpath,
+                main_class,
+                args: resolved_args,
+                env: BTreeMap::new(),
+                working_dir: ctx.instance_dir.to_path_buf(),
+                timeout_secs: Some(300),
+            },
+            cancel.clone(),
+        )
+        .await?;
 
-    #[cfg(target_os = "windows")]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd.spawn().map_err(|err| {
-        OreError::Launch(LaunchError::LoaderProcessorFailed {
-            processor: short_label.to_owned(),
-            detail: format!("failed to spawn via {}: {err}", ctx.java_binary.display()),
-        })
-    })?;
-
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-    let stdout_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(ref mut out) = stdout_pipe {
-            let _ = tokio::io::AsyncReadExt::read_to_end(out, &mut buf).await;
-        }
-        buf
-    });
-    let stderr_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(ref mut err) = stderr_pipe {
-            let _ = tokio::io::AsyncReadExt::read_to_end(err, &mut buf).await;
-        }
-        buf
-    });
-
-    let status = tokio::select! {
-        wait_res = child.wait() => {
-            wait_res.map_err(|err| {
-                OreError::Launch(LaunchError::LoaderProcessorFailed {
-                    processor: short_label.to_owned(),
-                    detail: format!("process wait error: {err}"),
-                })
-            })?
-        }
-        _ = cancel.cancelled() => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err(OreError::Cancelled);
-        }
-    };
-
-    let stdout_bytes = stdout_task.await.unwrap_or_default();
-    let stderr_bytes = stderr_task.await.unwrap_or_default();
-
-    if !status.success() {
-        let stderr_text = String::from_utf8_lossy(&stderr_bytes);
-        let stdout_text = String::from_utf8_lossy(&stdout_bytes);
-        let detail = stderr_text
+    if !outcome.is_success() {
+        let detail = outcome
+            .stderr
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .or_else(|| stdout_text.lines().rev().find(|l| !l.trim().is_empty()))
+            .or_else(|| {
+                outcome
+                    .stdout
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+            })
             .unwrap_or("unknown processor error");
         return Err(OreError::Launch(LaunchError::LoaderProcessorFailed {
             processor: short_label.to_owned(),
-            detail: format!("exit {:?}: {}", status.code(), detail.trim()),
+            detail: format!("exit {:?}: {}", outcome.exit_code, detail.trim()),
         }));
     }
 

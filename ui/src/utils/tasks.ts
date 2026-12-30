@@ -1,5 +1,36 @@
 import type { TaskDto, TaskStepDto } from "ore/launcher";
 import type { OreIconName } from "../components/OreIcon";
+import { resolveLocalizedText, t, type LocalizedTextLike } from "../i18n";
+
+type TaskDtoWithI18n = TaskDto & {
+  titleI18n?: LocalizedTextLike | null;
+  statusI18n?: LocalizedTextLike | null;
+};
+
+type TaskStepDtoWithI18n = TaskStepDto & {
+  labelI18n?: LocalizedTextLike | null;
+  detailI18n?: LocalizedTextLike | null;
+};
+
+export function taskTitle(task: TaskDto): string {
+  const ext = task as TaskDtoWithI18n;
+  return resolveLocalizedText(ext.titleI18n, task.title);
+}
+
+export function taskStatusMessage(task: TaskDto): string {
+  const ext = task as TaskDtoWithI18n;
+  return resolveLocalizedText(ext.statusI18n, task.statusMessage);
+}
+
+export function taskStepLabel(step: TaskStepDto): string {
+  const ext = step as TaskStepDtoWithI18n;
+  return resolveLocalizedText(ext.labelI18n, step.label);
+}
+
+export function taskStepDetail(step: TaskStepDto): string {
+  const ext = step as TaskStepDtoWithI18n;
+  return resolveLocalizedText(ext.detailI18n, step.detail);
+}
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -20,10 +51,10 @@ export function formatSpeed(bps: number): string {
 
 export function formatEta(secs?: number): string {
   if (!secs || secs <= 0) return "";
-  if (secs < 60) return `剩余 ${secs}s`;
+  if (secs < 60) return t("tasks.eta_secs", { secs });
   const mins = Math.floor(secs / 60);
   const rem = secs % 60;
-  return `剩余 ${mins}m ${rem}s`;
+  return t("tasks.eta_mins_secs", { mins, secs: rem });
 }
 
 export function taskKindMeta(
@@ -38,7 +69,7 @@ export function taskKindMeta(
 } {
   if (taskKind === "install_java" || resourceKind === "java_runtime") {
     return {
-      label: "Java 运行时",
+      label: t("tasks.kind.java_runtime"),
       icon: "cpu",
       accentBg: "#1E4623",
       accentBorder: "#3C8527",
@@ -47,7 +78,7 @@ export function taskKindMeta(
   }
   if (taskKind === "install_mod_loader" || resourceKind === "mod_loader") {
     return {
-      label: "模组引导器",
+      label: t("tasks.kind.mod_loader"),
       icon: "neoforge",
       accentBg: "#432818",
       accentBorder: "#C86B2B",
@@ -56,7 +87,7 @@ export function taskKindMeta(
   }
   if (taskKind === "verify_integrity") {
     return {
-      label: "完整性校验",
+      label: t("tasks.kind.verify_integrity"),
       icon: "layers",
       accentBg: "#1D3557",
       accentBorder: "#457B9D",
@@ -65,7 +96,7 @@ export function taskKindMeta(
   }
   if (taskKind === "extract_archive") {
     return {
-      label: "归档解压",
+      label: t("tasks.kind.extract_archive"),
       icon: "package",
       accentBg: "#322449",
       accentBorder: "#7E57C2",
@@ -76,7 +107,7 @@ export function taskKindMeta(
   switch (resourceKind) {
     case "minecraft_client":
       return {
-        label: "MC 本体",
+        label: t("tasks.kind.minecraft_client"),
         icon: "vanilla",
         accentBg: "#24472B",
         accentBorder: "#4E9F3D",
@@ -85,7 +116,10 @@ export function taskKindMeta(
     case "minecraft_library":
     case "native_library":
       return {
-        label: resourceKind === "native_library" ? "原生库" : "依赖库",
+        label:
+          resourceKind === "native_library"
+            ? t("tasks.kind.native_library")
+            : t("tasks.kind.minecraft_library"),
         icon: "server",
         accentBg: "#1D3557",
         accentBorder: "#457B9D",
@@ -98,12 +132,12 @@ export function taskKindMeta(
       return {
         label:
           resourceKind === "resource_pack"
-            ? "资源包"
+            ? t("tasks.kind.resource_pack")
             : resourceKind === "shader_pack"
-              ? "光影"
+              ? t("tasks.kind.shader_pack")
               : resourceKind === "data_pack"
-                ? "数据包"
-                : "资源文件",
+                ? t("tasks.kind.data_pack")
+                : t("tasks.kind.minecraft_asset"),
         icon: "layers",
         accentBg: "#322449",
         accentBorder: "#7E57C2",
@@ -112,7 +146,10 @@ export function taskKindMeta(
     case "mod":
     case "modpack":
       return {
-        label: resourceKind === "modpack" ? "整合包" : "模组",
+        label:
+          resourceKind === "modpack"
+            ? t("tasks.kind.modpack")
+            : t("tasks.kind.mod"),
         icon: "package",
         accentBg: "#473812",
         accentBorder: "#C9A227",
@@ -120,7 +157,10 @@ export function taskKindMeta(
       };
     default:
       return {
-        label: taskKind === "install_instance" ? "实例安装" : "后台任务",
+        label:
+          taskKind === "install_instance"
+            ? t("tasks.kind.install_instance")
+            : t("tasks.kind.background"),
         icon: "download",
         accentBg: "#2E3440",
         accentBorder: "#6C7A89",
@@ -132,62 +172,62 @@ export function taskKindMeta(
 export function phaseLabel(phase: string): string {
   switch (phase) {
     case "queued":
-      return "排队中";
+      return t("tasks.phase.queued");
     case "preparing":
-      return "准备中";
+      return t("tasks.phase.preparing");
     case "downloading":
-      return "下载中";
+      return t("tasks.phase.downloading");
     case "verifying":
-      return "校验中";
+      return t("tasks.phase.verifying");
     case "extracting":
-      return "解压中";
+      return t("tasks.phase.extracting");
     case "installing":
-      return "安装中";
+      return t("tasks.phase.installing");
     case "completed":
-      return "已完成";
+      return t("tasks.phase.completed");
     case "cancelled":
-      return "已取消";
+      return t("tasks.phase.cancelled");
     case "failed":
-      return "失败";
+      return t("tasks.phase.failed");
     default:
-      return "运行中";
+      return t("tasks.phase.running");
   }
 }
 
 export function stageLabel(stage: string): string {
   switch (stage) {
     case "queued":
-      return "排队等待中";
+      return t("tasks.stage.queued");
     case "fetching_metadata":
-      return "拉取元数据";
+      return t("tasks.stage.fetching_metadata");
     case "resolving_java":
-      return "解析 Java 运行时";
+      return t("tasks.stage.resolving_java");
     case "downloading_java":
-      return "下载 Java 运行时";
+      return t("tasks.stage.downloading_java");
     case "downloading_client":
-      return "下载客户端核心";
+      return t("tasks.stage.downloading_client");
     case "downloading_libraries":
-      return "下载 Maven 依赖库";
+      return t("tasks.stage.downloading_libraries");
     case "downloading_assets":
-      return "下载共享游戏资源";
+      return t("tasks.stage.downloading_assets");
     case "downloading_mod_loader":
-      return "下载模组引导器";
+      return t("tasks.stage.downloading_mod_loader");
     case "installing_mod_loader":
-      return "安装模组引导器";
+      return t("tasks.stage.installing_mod_loader");
     case "downloading_mods":
-      return "下载模组文件";
+      return t("tasks.stage.downloading_mods");
     case "downloading_resources":
-      return "下载资源文件";
+      return t("tasks.stage.downloading_resources");
     case "extracting_natives":
-      return "解压原生库";
+      return t("tasks.stage.extracting_natives");
     case "extracting_archive":
-      return "解压归档包";
+      return t("tasks.stage.extracting_archive");
     case "verifying_integrity":
-      return "校验文件完整性";
+      return t("tasks.stage.verifying_integrity");
     case "registering_runtime":
-      return "探测并注册运行时";
+      return t("tasks.stage.registering_runtime");
     case "launching":
-      return "启动游戏进程";
+      return t("tasks.stage.launching");
     default:
       return stage;
   }
@@ -196,13 +236,13 @@ export function stageLabel(stage: string): string {
 export function mirrorLabel(mode: string): string {
   switch (mode) {
     case "bmclapi":
-      return "BMCLAPI 镜像源";
+      return t("tasks.mirror.bmclapi");
     case "auto_fallback":
-      return "BMCLAPI · 自动回退";
+      return t("tasks.mirror.auto_fallback");
     case "custom":
-      return "自定义镜像 · 自动回退";
+      return t("tasks.mirror.custom");
     default:
-      return "官方源";
+      return t("tasks.mirror.official");
   }
 }
 
@@ -286,18 +326,19 @@ export function formatTaskSubtitle(task: TaskDto): string {
   const meta = taskKindMeta(task.taskKind, task.resourceKind);
   const stageText = stageLabel(task.stage);
   const file = readableActiveFile(task.activeFile);
+  const statusMsg = taskStatusMessage(task);
 
   if (task.state === "completed") {
-    return `${meta.label} · ${task.statusMessage || "全部步骤已完成"}`;
+    return `${meta.label} · ${statusMsg || t("tasks.subtitle.all_done")}`;
   }
   if (task.state === "cancelled") {
-    return `${meta.label} · ${task.statusMessage || "任务已取消"}`;
+    return `${meta.label} · ${statusMsg || t("tasks.subtitle.cancelled")}`;
   }
   if (task.state === "failed") {
-    return `${meta.label} · ${stageText}失败`;
+    return `${meta.label} · ${t("tasks.subtitle.stage_failed", { stage: stageText })}`;
   }
 
-  const base = task.statusMessage || stageText;
+  const base = statusMsg || stageText;
   if (file && !base.includes(file)) {
     return `${meta.label} · ${base} · ${file}`;
   }
@@ -315,57 +356,71 @@ export function formatTaskMetrics(task: TaskDto): {
 } {
   const pct = taskPercent(task);
   const step = activeStepOf(task);
+  const statusMsg = taskStatusMessage(task);
 
   if (task.state === "completed") {
     const doneSummary =
       task.totalBytes > 0
-        ? `${task.completedItems || task.totalItems} 文件 · ${formatBytes(task.totalBytes)}`
-        : task.statusMessage || "已完成 · 校验通过";
+        ? t("tasks.metrics.done_files_size", {
+            count: task.completedItems || task.totalItems,
+            size: formatBytes(task.totalBytes),
+          })
+        : statusMsg || t("tasks.metrics.done_verified");
     return {
       headline: "100%",
-      subline: "已完成",
+      subline: t("tasks.phase.completed"),
       footerSummary: doneSummary,
     };
   }
   if (task.state === "cancelled") {
     return {
-      headline: "已取消",
-      subline: "已清理临时文件",
-      footerSummary: "已取消 · 已清理临时文件",
+      headline: t("tasks.phase.cancelled"),
+      subline: t("tasks.metrics.temp_cleaned"),
+      footerSummary: t("tasks.metrics.cancelled_summary"),
     };
   }
   if (task.state === "failed") {
     return {
-      headline: "失败",
-      subline: task.failedItems > 0 ? `${task.failedItems} 项失败` : "执行中断",
+      headline: t("tasks.phase.failed"),
+      subline:
+        task.failedItems > 0
+          ? t("tasks.metrics.failed_items", { count: task.failedItems })
+          : t("tasks.metrics.interrupted"),
       footerSummary:
         task.totalItems > 0
-          ? `${task.completedItems} / ${task.totalItems} 文件 · ${task.failedItems} 项失败`
-          : "执行中断，可展开详情排查",
+          ? t("tasks.metrics.failed_files_summary", {
+              completed: task.completedItems,
+              total: task.totalItems,
+              failed: task.failedItems,
+            })
+          : t("tasks.metrics.failed_expand_hint"),
     };
   }
   if (task.state === "queued" || task.phase === "queued") {
     return {
-      headline: "排队中",
-      subline: "等待空闲槽位",
-      footerSummary: "等待分配执行槽位...",
+      headline: t("tasks.phase.queued"),
+      subline: t("tasks.metrics.waiting_slot_subline"),
+      footerSummary: t("tasks.metrics.waiting_slot_footer"),
     };
   }
 
   switch (task.phase) {
     case "preparing":
       return {
-        headline: "准备中",
+        headline: t("tasks.phase.preparing"),
         subline: stageLabel(task.stage),
-        footerSummary: task.statusMessage || stageLabel(task.stage),
+        footerSummary: statusMsg || stageLabel(task.stage),
       };
     case "verifying": {
       const hasUnits = step && step.totalUnits > 0;
       const summary = hasUnits
-        ? `已校验 ${step.completedUnits} / ${step.totalUnits} 项`
-        : "正在校验完整性";
+        ? t("tasks.metrics.verified_units", {
+            completed: step.completedUnits,
+            total: step.totalUnits,
+          })
+        : t("tasks.metrics.verifying_default");
       return {
-        headline: hasUnits ? `${pct}%` : "校验中",
+        headline: hasUnits ? `${pct}%` : t("tasks.phase.verifying"),
         subline: summary,
         footerSummary: summary,
       };
@@ -374,12 +429,17 @@ export function formatTaskMetrics(task: TaskDto): {
       const hasTotal = step && step.totalUnits > 0;
       const hasDone = step && step.completedUnits > 0;
       const summary = hasTotal
-        ? `已解压 ${step.completedUnits} / ${step.totalUnits} 项`
+        ? t("tasks.metrics.extracted_units_total", {
+            completed: step.completedUnits,
+            total: step.totalUnits,
+          })
         : hasDone
-          ? `已解压 ${step.completedUnits} 项`
-          : "正在解压归档";
+          ? t("tasks.metrics.extracted_units_done", {
+              completed: step.completedUnits,
+            })
+          : t("tasks.metrics.extracting_default");
       return {
-        headline: hasTotal ? `${pct}%` : "解压中",
+        headline: hasTotal ? `${pct}%` : t("tasks.phase.extracting"),
         subline: summary,
         footerSummary: summary,
       };
@@ -387,9 +447,9 @@ export function formatTaskMetrics(task: TaskDto): {
     case "installing": {
       const summary = stageLabel(task.stage);
       return {
-        headline: "安装中",
+        headline: t("tasks.phase.installing"),
         subline: summary,
-        footerSummary: task.statusMessage || summary,
+        footerSummary: statusMsg || summary,
       };
     }
     default: {
@@ -397,10 +457,15 @@ export function formatTaskMetrics(task: TaskDto): {
       const speedPart =
         task.speedBytesPerSec > 0
           ? `${formatSpeed(task.speedBytesPerSec)}${eta ? ` · ${eta}` : ""}`
-          : "连接下载源...";
+          : t("tasks.metrics.connecting_source");
       const parts: string[] = [];
       if (task.totalItems > 1) {
-        parts.push(`${task.completedItems} / ${task.totalItems} 文件`);
+        parts.push(
+          t("tasks.metrics.files_progress", {
+            completed: task.completedItems,
+            total: task.totalItems,
+          }),
+        );
       }
       if (task.totalBytes > 0) {
         parts.push(`${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}`);
@@ -465,6 +530,6 @@ export function summarizeTasks(tasks: readonly TaskDto[]): TaskTraySummary {
     overallPercent: activeCount > 0 ? Math.round(activePercentSum / activeCount) : 0,
     hasDownloading,
     primaryPhase,
-    primaryPhaseLabel: activeCount > 0 ? phaseLabel(primaryPhase) : "队列空闲",
+    primaryPhaseLabel: activeCount > 0 ? phaseLabel(primaryPhase) : t("tasks.idle"),
   };
 }

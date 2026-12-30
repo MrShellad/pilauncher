@@ -4,6 +4,8 @@
  * and `设置 -> 诊断与关于`.
  */
 
+import { t } from "../i18n";
+
 export const CURRENT_LEGAL_VERSION = 1;
 export const CURRENT_ONBOARDING_VERSION = 1;
 
@@ -241,7 +243,7 @@ export function resolveLegalBundle(localeTag: string): LegalContentBundle {
 
 export function formatConsentDate(timestampMs: number | null | undefined): string {
   if (!timestampMs || !Number.isFinite(timestampMs) || timestampMs <= 0) {
-    return "尚未记录";
+    return t("legal.not_recorded");
   }
   const d = new Date(timestampMs);
   const pad = (n: number) => String(n).padStart(2, "0");

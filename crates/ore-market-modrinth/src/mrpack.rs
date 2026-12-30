@@ -89,41 +89,44 @@ pub fn parse_mrpack_file(archive_path: &Path) -> OreResult<MrpackManifest> {
     let file = std::fs::File::open(archive_path).map_err(|err| {
         OreError::Download(DownloadError::ArchiveExtraction {
             path: archive_path.to_path_buf(),
-            message: format!("无法打开整合包文件：{err}"),
+            message: format!("Failed to open modpack archive: {err}"),
         })
     })?;
     let mut archive = zip::ZipArchive::new(file).map_err(|err| {
         OreError::Download(DownloadError::ArchiveExtraction {
             path: archive_path.to_path_buf(),
-            message: format!("整合包不是有效的 ZIP/.mrpack 压缩包：{err}"),
+            message: format!("Modpack is not a valid ZIP/.mrpack archive: {err}"),
         })
     })?;
 
     let mut index_entry = archive.by_name("modrinth.index.json").map_err(|err| {
-        OreError::Validation(format!("整合包缺少 modrinth.index.json 清单文件：{err}"))
+        OreError::Validation(format!(
+            "Modpack is missing modrinth.index.json manifest: {err}"
+        ))
     })?;
     let mut json_buf = String::new();
-    index_entry
-        .read_to_string(&mut json_buf)
-        .map_err(|err| OreError::Validation(format!("读取 modrinth.index.json 失败：{err}")))?;
+    index_entry.read_to_string(&mut json_buf).map_err(|err| {
+        OreError::Validation(format!("Failed to read modrinth.index.json: {err}"))
+    })?;
 
     parse_mrpack_index_json(&json_buf)
 }
 
 /// Pure parser for `modrinth.index.json` JSON text (unit-testable without disk IO).
 pub fn parse_mrpack_index_json(raw_json: &str) -> OreResult<MrpackManifest> {
-    let raw: RawMrpackIndex = serde_json::from_str(raw_json)
-        .map_err(|err| OreError::Validation(format!("解析 modrinth.index.json 失败：{err}")))?;
+    let raw: RawMrpackIndex = serde_json::from_str(raw_json).map_err(|err| {
+        OreError::Validation(format!("Failed to parse modrinth.index.json: {err}"))
+    })?;
 
     if raw.format_version != 1 {
         return Err(OreError::Validation(format!(
-            "不支持的 Modrinth 整合包格式版本：{}",
+            "Unsupported Modrinth modpack format version: {}",
             raw.format_version
         )));
     }
     if !raw.game.is_empty() && !raw.game.eq_ignore_ascii_case("minecraft") {
         return Err(OreError::Validation(format!(
-            "整合包目标游戏不是 Minecraft：{}",
+            "Modpack target game is not Minecraft: {}",
             raw.game
         )));
     }
@@ -133,7 +136,9 @@ pub fn parse_mrpack_index_json(raw_json: &str) -> OreResult<MrpackManifest> {
         .get("minecraft")
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| OreError::Validation("整合包清单未声明 Minecraft 版本".to_owned()))?;
+        .ok_or_else(|| {
+            OreError::Validation("Modpack manifest does not declare a Minecraft version".to_owned())
+        })?;
 
     let (loader_kind, loader_version) = resolve_mrpack_loader(&raw.dependencies);
 
@@ -312,6 +317,61 @@ where
     }
 
     Ok(extracted)
+}
+
+/// Pluggable [`ore_ports::ModpackFormatAdapter`] implementation for Modrinth `.mrpack` archives.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MrpackModpackAdapter;
+
+impl ore_ports::ModpackFormatAdapter for MrpackModpackAdapter {
+    fn format_id(&self) -> &'static str {
+        "mrpack"
+    }
+
+    fn matches_archive(&self, archive_path: &Path) -> bool {
+        let Ok(file) = std::fs::File::open(archive_path) else {
+            return false;
+        };
+        let Ok(mut archive) = zip::ZipArchive::new(file) else {
+            return false;
+        };
+        archive.by_name("modrinth.index.json").is_ok()
+    }
+
+    fn parse_archive(&self, archive_path: &Path) -> OreResult<ore_ports::ParsedModpackArchive> {
+        let manifest = parse_mrpack_file(archive_path)?;
+        let direct_files = manifest
+            .client_files
+            .into_iter()
+            .map(|entry| ore_ports::ModpackFileSpec {
+                relative_path: entry.relative_path,
+                downloads: entry.downloads,
+                file_size: entry.file_size,
+                sha1: entry.sha1,
+                sha512: entry.sha512,
+            })
+            .collect();
+        Ok(ore_ports::ParsedModpackArchive {
+            format_id: self.format_id(),
+            name: manifest.name,
+            game_version: manifest.game_version,
+            loader_kind: manifest.loader_kind,
+            loader_version: manifest.loader_version,
+            overrides_dir: None,
+            direct_files,
+            deferred_files: Vec::new(),
+        })
+    }
+
+    fn extract_overrides(
+        &self,
+        archive_path: &Path,
+        _overrides_dir: Option<&str>,
+        dest_dir: &Path,
+        cancel: &CancellationToken,
+    ) -> OreResult<u64> {
+        extract_mrpack_overrides_blocking(archive_path, dest_dir, cancel, |_, _, _| {})
+    }
 }
 
 #[cfg(test)]

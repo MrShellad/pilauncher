@@ -24,7 +24,7 @@ pub fn parse_fabric_mod_json(raw: &str) -> Option<ParsedModDescriptor> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("未知版本")
+        .unwrap_or("unknown")
         .to_owned();
     let description = json
         .get("description")
@@ -89,7 +89,7 @@ pub fn parse_quilt_mod_json(raw: &str) -> Option<ParsedModDescriptor> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("未知版本")
+        .unwrap_or("unknown")
         .to_owned();
     let description = meta
         .and_then(|m| m.get("description"))

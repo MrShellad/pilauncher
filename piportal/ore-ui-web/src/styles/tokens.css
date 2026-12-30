@@ -1,0 +1,860 @@
+/* ============================================================================
+ * @piportal/ore-ui-web — 1:1 Bedrock 1.27 OreUI Design Tokens & Primitives
+ *
+ * Mathematically aligned with `nsh-oreui` (MIT, F:\Dev\OreUI-NSH):
+ * - Outer 2px `#1E1E1F` border WRAPS BOTH the control face AND the 4px 3D lip
+ *   via `inset` shadows (zero double-border seams!).
+ * - Four-sided translucent inner bevel highlights (`top/left` bright, `right/bottom` soft).
+ * - Depressed Bedrock 3D Tabs & SegmentedControl with shared 2px seams + centered white bar.
+ * - Bottom-aligned Switch with 4px top-protruding 3D thumb & pixel I/O glyphs.
+ * - 4px top-recessed TextField (`#313233` fill + `#242425` top shadow + `#6CC349` caret).
+ * - 45-degree rotated Diamond Radio, 3D Slider, Light `#E6E8EB` NavigationBar.
+ * ============================================================================ */
+
+:root,
+[data-ore-theme="dark"] {
+  --u: 2px;
+  --ore-unit: 2px;
+  --ore-lip: 4px;
+
+  /* Exact OreUI Primitive Palette */
+  --ore-green-10: #a0e081;
+  --ore-green-20: #86d562;
+  --ore-green-30: #6cc349;
+  --ore-green-40: #52a535;
+  --ore-green-50: #3c8527;
+  --ore-green-60: #2a641c;
+  --ore-green-70: #1d4d13;
+  --ore-green-80: #153a0e;
+
+  --ore-red-10: #f46d6d;
+  --ore-red-30: #df5050;
+  --ore-red-50: #ca3636;
+  --ore-red-60: #c02d2d;
+  --ore-red-80: #ad1d1d;
+
+  --ore-blue-10: #8cb3ff;
+  --ore-blue-20: #2e6be5;
+  --ore-blue-30: #1452cc;
+
+  --ore-yellow-10: #ffe866;
+  --ore-yellow-20: #e5c317;
+  --ore-orange-20: #d3791f;
+
+  --ore-purple-10: #ac90f3;
+  --ore-purple-40: #8557f8;
+  --ore-purple-50: #7345e5;
+  --ore-purple-60: #5d2cc6;
+  --ore-purple-70: #4a1cac;
+
+  --ore-legends-10: #c4f5fe;
+  --ore-legends-20: #bdf5ff;
+  --ore-legends-30: #acf2ff;
+  --ore-legends-40: #70dfff;
+  --ore-legends-50: #339bd6;
+
+  --ore-gold-10: #ffe175;
+  --ore-gold-20: #ffd953;
+  --ore-gold-30: #ffc42b;
+  --ore-gold-40: #db9f21;
+  --ore-gold-50: #a47b2a;
+
+  --ore-dungeons-10: #ffd953;
+  --ore-dungeons-20: #ffb64c;
+  --ore-dungeons-30: #ffa41f;
+  --ore-dungeons-40: #ff791a;
+  --ore-dungeons-50: #de7523;
+
+  --ore-white: #ffffff;
+  --ore-gray-10: #f4f6f9;
+  --ore-gray-20: #e6e8eb;
+  --ore-gray-30: #d0d1d4;
+  --ore-gray-40: #b1b2b5;
+  --ore-gray-50: #8c8d90;
+  --ore-gray-60: #58585a;
+  --ore-gray-70: #48494a;
+  --ore-gray-80: #313233;
+  --ore-gray-90: #242425;
+  --ore-gray-100: #1e1e1f;
+  --ore-black: #000000;
+
+  /* Typography */
+  --ore-font-body: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --ore-font-pixel: "Fusion Pixel", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ore-font-mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+
+  /* Semantic Surfaces (Bedrock Dark) */
+  --ore-bg-canvas: #1a1b1d;
+  --ore-bg-deep: var(--ore-gray-100);
+  --ore-bg-sunken: var(--ore-gray-90);
+  --ore-bg-raised: var(--ore-gray-80);
+  --ore-bg-surface: var(--ore-gray-70);
+  --ore-bg-overlay: rgba(0, 0, 0, 0.72);
+
+  /* Light NavigationBar Tokens (exact Bedrock 1.27 neutral20) */
+  --ore-nav-bg: var(--ore-gray-20);
+  --ore-nav-hover: var(--ore-gray-10);
+  --ore-nav-press: var(--ore-gray-30);
+  --ore-nav-lip: var(--ore-gray-40);
+  --ore-nav-fg: var(--ore-gray-100);
+
+  --ore-text-primary: var(--ore-white);
+  --ore-text-secondary: var(--ore-gray-30);
+  --ore-text-muted: var(--ore-gray-40);
+  --ore-text-disabled: var(--ore-gray-60);
+
+  --ore-border-default: var(--ore-gray-100);
+  --ore-border-focus: var(--ore-white);
+
+  /* Bedrock 1.27 + Motion-Prompt Timing */
+  --ore-dur-press: 50ms;
+  --ore-dur-focus: 80ms;
+  --ore-dur-collapse: 100ms;
+  --ore-dur-shake: 200ms;
+  --ore-dur-expand: 225ms;
+  --ore-dur-switch: 250ms;
+  --ore-dur-overlay: 275ms;
+  --ore-dur-toast: 300ms;
+  --ore-dur-drawer: 400ms;
+
+  --mp-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --mp-ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --mp-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --mp-ease-drawer: cubic-bezier(0.11, 1.2, 0.32, 1);
+  --mp-dur-reveal: 560ms;
+  --mp-dur-stagger-step: 70ms;
+}
+
+/* ============================================================================
+ * Utilities & Surfaces
+ * ============================================================================ */
+
+.ore-pixel-font {
+  font-family: var(--ore-font-pixel);
+}
+
+.ore-focus-ring:focus-visible {
+  outline: var(--u) solid var(--ore-border-focus);
+  outline-offset: 0px;
+}
+
+.ore-groove-divider {
+  height: 4px;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.45) 0px,
+    rgba(0, 0, 0, 0.45) 2px,
+    rgba(255, 255, 255, 0.12) 2px,
+    rgba(255, 255, 255, 0.12) 4px
+  );
+}
+
+/* Raised Card (#313233 with crisp 2px border & directional bevel) */
+.ore-surface-raised {
+  background-color: var(--ore-gray-80);
+  border: var(--u) solid var(--ore-gray-100);
+  box-shadow:
+    inset var(--u) var(--u) 0 rgba(255, 255, 255, 0.08),
+    inset calc(var(--u) * -1) calc(var(--u) * -1) 0 rgba(0, 0, 0, 0.35),
+    0 4px 0 rgba(0, 0, 0, 0.22);
+}
+
+/* Elevated Panel (#48494A Bedrock panel) */
+.ore-surface-panel {
+  background-color: var(--ore-gray-70);
+  border: var(--u) solid var(--ore-gray-100);
+  box-shadow:
+    inset var(--u) var(--u) 0 #5a5b5c,
+    inset calc(var(--u) * -1) calc(var(--u) * -1) 0 #323334,
+    0 4px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* Sunken Well (#242425 recessed container) */
+.ore-surface-sunken {
+  background-color: var(--ore-gray-90);
+  border: var(--u) solid var(--ore-gray-100);
+  box-shadow:
+    inset 0 4px 0 rgba(0, 0, 0, 0.38),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Classic Bedrock Light NavigationBar (matches 002.png header bar 1:1) */
+.ore-navbar {
+  background-color: var(--ore-nav-bg);
+  color: var(--ore-nav-fg);
+  border-bottom: var(--u) solid var(--ore-gray-100);
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-nav-lip),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.75),
+    0 3px 0 rgba(0, 0, 0, 0.28);
+}
+
+.ore-navbar-vdivider {
+  width: 4px;
+  align-self: stretch;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.18) 0px,
+    rgba(0, 0, 0, 0.18) 2px,
+    rgba(255, 255, 255, 0.85) 2px,
+    rgba(255, 255, 255, 0.85) 4px
+  );
+}
+
+/* ============================================================================
+ * 1. EXACT 1:1 OREUI 3D BUTTON (Outer 2px border wraps face + 4px inset lip!)
+ * ============================================================================ */
+
+.ore-btn {
+  --btn-bg: var(--ore-green-50);
+  --btn-bg-hover: var(--ore-green-60);
+  --btn-bg-press: var(--ore-green-70);
+  --btn-lip: var(--ore-green-70);
+  --btn-fg: var(--ore-white);
+  --btn-bd: var(--ore-gray-100);
+  --btn-tl: rgba(255, 255, 255, 0.22);
+  --btn-br: rgba(255, 255, 255, 0.12);
+  --btn-tl-hover: rgba(255, 255, 255, 0.42);
+  --btn-br-hover: rgba(255, 255, 255, 0.30);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  appearance: none;
+  border: var(--u) solid var(--btn-bd);
+  border-radius: 0;
+  color: var(--btn-fg);
+  background-color: var(--btn-bg);
+  font-family: var(--ore-font-body);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+
+  /* 4px 3D bottom lip INSIDE the 2px black border + 4-sided inner specular bevel */
+  padding-bottom: calc(var(--btn-py, 8px) + 4px);
+  padding-top: var(--btn-py, 8px);
+  padding-inline: var(--btn-px, 20px);
+  min-height: var(--btn-h, 48px);
+  height: var(--btn-h, 48px);
+
+  box-shadow:
+    inset 0 -4px 0 0 var(--btn-lip),
+    inset 0 2px 0 0 var(--btn-tl),
+    inset 2px 0 0 0 var(--btn-tl),
+    inset -2px 0 0 0 var(--btn-br),
+    inset 0 -6px 0 0 var(--btn-br);
+
+  transition:
+    background-color var(--ore-dur-press) ease-out,
+    box-shadow var(--ore-dur-press) ease-out,
+    padding var(--ore-dur-press) ease-out;
+}
+
+/* Strictly >= 44px minimum button target aligned to 4px pixel grid (44 / 48 / 56) */
+.ore-btn--sm {
+  --btn-h: 44px;
+  --btn-py: 8px;
+  --btn-px: 16px;
+  font-size: 14px;
+}
+
+.ore-btn--md {
+  --btn-h: 48px;
+  --btn-py: 10px;
+  --btn-px: 20px;
+  font-size: 14px;
+}
+
+.ore-btn--lg {
+  --btn-h: 56px;
+  --btn-py: 12px;
+  --btn-px: 24px;
+  font-size: 15px;
+}
+
+/* Strictly square OreUI IconButton (>= 44x44px minimum target, aligned to 4px grid) */
+.ore-icon-btn {
+  padding-inline: 0 !important;
+  aspect-ratio: 1 / 1;
+}
+
+.ore-icon-btn.ore-btn--sm {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.ore-icon-btn.ore-btn--md {
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+}
+
+.ore-icon-btn.ore-btn--lg {
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+}
+
+.ore-btn:hover:not(:disabled) {
+  background-color: var(--btn-bg-hover);
+  box-shadow:
+    inset 0 -4px 0 0 var(--btn-lip),
+    inset 0 2px 0 0 var(--btn-tl-hover),
+    inset 2px 0 0 0 var(--btn-tl-hover),
+    inset -2px 0 0 0 var(--btn-br-hover),
+    inset 0 -6px 0 0 var(--btn-br-hover);
+}
+
+.ore-btn:active:not(:disabled),
+.ore-btn[data-pressed="true"]:not(:disabled) {
+  background-color: var(--btn-bg-press);
+  padding-top: calc(var(--btn-py, 8px) + 3px);
+  padding-bottom: calc(var(--btn-py, 8px) + 1px);
+  box-shadow:
+    inset 0 2px 0 0 var(--btn-tl),
+    inset 2px 0 0 0 var(--btn-tl),
+    inset -2px 0 0 0 var(--btn-br),
+    inset 0 -2px 0 0 var(--btn-br);
+}
+
+.ore-btn:disabled {
+  --btn-bg: var(--ore-gray-60);
+  --btn-lip: var(--ore-gray-80);
+  --btn-fg: var(--ore-gray-40);
+  --btn-bd: var(--ore-gray-100);
+  box-shadow:
+    inset 0 -4px 0 0 var(--btn-lip),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.08);
+  cursor: not-allowed;
+}
+
+.ore-btn--secondary {
+  --btn-bg: var(--ore-gray-30);
+  --btn-bg-hover: var(--ore-gray-10);
+  --btn-bg-press: var(--ore-gray-40);
+  --btn-lip: var(--ore-gray-60);
+  --btn-fg: var(--ore-gray-100);
+  --btn-tl: rgba(255, 255, 255, 0.65);
+  --btn-br: rgba(255, 255, 255, 0.42);
+  --btn-tl-hover: rgba(255, 255, 255, 0.90);
+  --btn-br-hover: rgba(255, 255, 255, 0.65);
+}
+
+.ore-btn--neutral {
+  --btn-bg: var(--ore-gray-70);
+  --btn-bg-hover: var(--ore-gray-60);
+  --btn-bg-press: var(--ore-gray-80);
+  --btn-lip: var(--ore-gray-80);
+  --btn-fg: var(--ore-white);
+}
+
+.ore-btn--destructive {
+  --btn-bg: var(--ore-red-50);
+  --btn-bg-hover: var(--ore-red-60);
+  --btn-bg-press: var(--ore-red-80);
+  --btn-lip: var(--ore-red-80);
+  --btn-fg: var(--ore-white);
+}
+
+.ore-btn--realms {
+  --btn-bg: var(--ore-purple-50);
+  --btn-bg-hover: var(--ore-purple-60);
+  --btn-bg-press: var(--ore-purple-70);
+  --btn-lip: var(--ore-purple-70);
+  --btn-fg: var(--ore-white);
+}
+
+.ore-btn--gold {
+  --btn-bg: var(--ore-gold-30);
+  --btn-bg-hover: var(--ore-gold-40);
+  --btn-bg-press: var(--ore-gold-40);
+  --btn-lip: var(--ore-gold-50);
+  --btn-fg: var(--ore-gray-100);
+  --btn-tl: rgba(255, 255, 255, 0.60);
+  --btn-br: rgba(255, 255, 255, 0.35);
+}
+
+.ore-btn--legends {
+  --btn-bg: var(--ore-legends-30);
+  --btn-bg-hover: var(--ore-legends-40);
+  --btn-bg-press: var(--ore-legends-40);
+  --btn-lip: var(--ore-legends-50);
+  --btn-fg: var(--ore-gray-100);
+  --btn-tl: rgba(255, 255, 255, 0.65);
+  --btn-br: rgba(255, 255, 255, 0.40);
+}
+
+.ore-btn--dungeons {
+  --btn-bg: var(--ore-dungeons-30);
+  --btn-bg-hover: var(--ore-dungeons-40);
+  --btn-bg-press: var(--ore-dungeons-40);
+  --btn-lip: var(--ore-dungeons-50);
+  --btn-fg: var(--ore-gray-100);
+  --btn-tl: rgba(255, 255, 255, 0.55);
+  --btn-br: rgba(255, 255, 255, 0.32);
+}
+
+.ore-btn--ghost {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding-top: var(--btn-py, 8px);
+  padding-bottom: var(--btn-py, 8px);
+  color: var(--ore-text-primary);
+}
+
+.ore-btn--ghost:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.ore-btn--ghost:active:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+  padding-top: var(--btn-py, 8px);
+  padding-bottom: var(--btn-py, 8px);
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * 2. EXACT BEDROCK 3D DEPRESSED TABS (matches 001.png & preview.html 1:1!)
+ * ============================================================================ */
+
+.ore-bedrock-tabs {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.ore-bedrock-tabs--equal {
+  display: grid;
+  align-items: end;
+  gap: 0;
+  width: 100%;
+}
+
+.ore-bedrock-tab {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px 4px;
+  color: var(--ore-gray-20);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  background-color: var(--ore-gray-70);
+  border: var(--u) solid var(--ore-gray-100);
+  margin-left: calc(var(--u) * -1);
+  cursor: pointer;
+  user-select: none;
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-gray-80),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.20),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.16),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 -6px 0 0 rgba(255, 255, 255, 0.10);
+  transition:
+    background-color 60ms ease-out,
+    height 70ms ease-out,
+    padding 70ms ease-out;
+}
+
+.ore-bedrock-tab:first-child {
+  margin-left: 0;
+}
+
+.ore-bedrock-tab:hover:not([data-active="true"]) {
+  background-color: var(--ore-gray-60);
+  color: var(--ore-white);
+}
+
+.ore-bedrock-tab[data-active="true"] {
+  height: 44px;
+  padding-bottom: 0;
+  color: var(--ore-white);
+  background-color: var(--ore-gray-80);
+  box-shadow:
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.14),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.10),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 -2px 0 0 rgba(255, 255, 255, 0.08);
+  z-index: 2;
+}
+
+.ore-bedrock-tab[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28%;
+  min-width: 20px;
+  height: 2px;
+  background: var(--ore-white);
+}
+
+/* ============================================================================
+ * 3. EXACT BEDROCK SEGMENTED CONTROL (Raised Light Gray vs Depressed Green)
+ * ============================================================================ */
+
+.ore-segmented {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.ore-segmented--equal {
+  display: grid;
+  align-items: end;
+  gap: 0;
+  width: 100%;
+}
+
+.ore-segmented-item {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 16px 4px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ore-gray-100);
+  background-color: var(--ore-gray-30);
+  border: var(--u) solid var(--ore-gray-100);
+  margin-left: calc(var(--u) * -1);
+  cursor: pointer;
+  user-select: none;
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-gray-60),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.62),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.50),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.40),
+    inset 0 -6px 0 0 rgba(255, 255, 255, 0.40);
+  transition: background-color 60ms ease-out, height 70ms ease-out;
+}
+
+.ore-segmented-item:first-child {
+  margin-left: 0;
+}
+
+.ore-segmented-item:hover:not([data-active="true"]) {
+  background-color: var(--ore-gray-10);
+}
+
+.ore-segmented-item[data-active="true"] {
+  height: 42px;
+  padding-bottom: 0;
+  color: var(--ore-white);
+  background-color: var(--ore-green-50);
+  box-shadow:
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.24),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.18),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 0 rgba(255, 255, 255, 0.14);
+  z-index: 2;
+}
+
+.ore-segmented-item[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28%;
+  min-width: 18px;
+  height: 2px;
+  background: var(--ore-white);
+}
+
+/* ============================================================================
+ * 4. EXACT OREUI SWITCH (Bottom-aligned 26px track + 30px top-protruding thumb + I/O)
+ * ============================================================================ */
+
+.ore-switch {
+  position: relative;
+  width: 56px;
+  height: 30px;
+  display: inline-flex;
+  align-items: flex-end;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ore-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.ore-switch-track {
+  width: 56px;
+  height: 26px;
+  background: var(--ore-gray-50);
+  border: var(--u) solid var(--ore-gray-100);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  box-shadow: inset 0 0 0 var(--u) rgba(255, 255, 255, 0.18);
+  transition: background-color 120ms ease-out;
+}
+
+.ore-switch[aria-checked="true"] .ore-switch-track {
+  background: var(--ore-green-50);
+  box-shadow: inset 0 0 0 var(--u) rgba(255, 255, 255, 0.22);
+}
+
+.ore-switch-i {
+  width: 2px;
+  height: 10px;
+  background: var(--ore-white);
+  display: block;
+}
+
+.ore-switch-o {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ore-gray-90);
+  display: block;
+}
+
+.ore-switch-thumb {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  border: var(--u) solid var(--ore-gray-100);
+  background-color: var(--ore-gray-30);
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-gray-60),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.65),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.55),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.45),
+    inset 0 -6px 0 0 rgba(255, 255, 255, 0.45);
+}
+
+.ore-switch:hover:not(:disabled) .ore-switch-thumb {
+  background-color: var(--ore-gray-10);
+}
+
+/* ============================================================================
+ * 5. EXACT OREUI TEXTFIELD (4px recessed top shadow + #6cc349 caret)
+ * ============================================================================ */
+
+.ore-field-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px 6px;
+  font-family: var(--ore-font-body);
+  font-size: 14px;
+  color: var(--ore-white);
+  background: var(--ore-gray-80);
+  border: var(--u) solid var(--ore-gray-100);
+  box-shadow: inset 0 4px 0 var(--ore-gray-90);
+  caret-color: var(--ore-green-30);
+  outline: none;
+  border-radius: 0;
+}
+
+.ore-field-input::placeholder {
+  color: var(--ore-gray-40);
+}
+
+.ore-field-input:focus {
+  outline: var(--u) solid var(--ore-white);
+  outline-offset: 0px;
+}
+
+.ore-field-input[data-invalid="true"] {
+  border-color: var(--ore-red-50);
+  box-shadow: inset 0 4px 0 var(--ore-red-80);
+}
+
+/* ============================================================================
+ * 6. EXACT OREUI TINT TAGS (Compact borderless Bedrock tint pills)
+ * ============================================================================ */
+
+.ore-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+ * 7. EXACT OREUI CHECKBOX, 45° DIAMOND RADIO, SLIDER & KEYCAP
+ * ============================================================================ */
+
+.ore-checkbox-box {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--u) solid var(--ore-gray-100);
+  background: var(--ore-gray-50);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+
+.ore-checkbox-box[data-checked="true"] {
+  background: var(--ore-green-50);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), inset 0 -2px 0 var(--ore-green-70);
+}
+
+.ore-radio-diamond {
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  transform: rotate(45deg);
+  border: var(--u) solid var(--ore-gray-100);
+  background: var(--ore-gray-50);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ore-radio-diamond[data-checked="true"][data-tone="green"] {
+  background: var(--ore-green-50);
+}
+
+.ore-radio-diamond[data-checked="true"][data-tone="purple"] {
+  background: var(--ore-purple-50);
+}
+
+.ore-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px 3px;
+  font-family: var(--ore-font-pixel);
+  font-size: 12px;
+  color: var(--ore-gray-80);
+  background: var(--ore-gray-20);
+  border: var(--u) solid var(--ore-gray-90);
+  box-shadow:
+    inset 0 -3px 0 0 var(--ore-gray-40),
+    inset 0 2px 0 0 var(--ore-white);
+}
+
+/* ============================================================================
+ * 8. EXACT BEDROCK 1.27 3D SCROLLBAR + ZERO HORIZONTAL LAYOUT SHIFT
+ *
+ * - `overflow-y: scroll` + `scrollbar-gutter: stable` permanently reserves
+ *   the 16px scrollbar gutter so switching between short & tall pages/tabs
+ *   NEVER shifts left/centered layout horizontally.
+ * - `::-webkit-scrollbar` renders the exact 4px `#58585a` center rail + 16px
+ *   `#e6e8eb` 3D beveled pixel thumb with `#1e1e1f` 2px frame & 4px bottom lip.
+ * - Firefox fallback is scoped with `@supports not selector(::-webkit-scrollbar)`
+ *   so Chromium 121+ never overrides custom WebKit scrollbar rendering.
+ * ============================================================================ */
+
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #d0d1d4 #1e1e1f;
+  }
+}
+
+*::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+
+*::-webkit-scrollbar-track {
+  background:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      transparent 6px,
+      var(--ore-gray-60) 6px,
+      var(--ore-gray-60) 10px,
+      transparent 10px,
+      transparent 16px
+    ),
+    var(--ore-gray-100);
+  border-left: var(--u) solid var(--ore-black);
+}
+
+*::-webkit-scrollbar-track:horizontal {
+  background:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 6px,
+      var(--ore-gray-60) 6px,
+      var(--ore-gray-60) 10px,
+      transparent 10px,
+      transparent 16px
+    ),
+    var(--ore-gray-100);
+  border-left: none;
+  border-top: var(--u) solid var(--ore-black);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--ore-gray-20);
+  border: var(--u) solid var(--ore-black);
+  border-radius: 0;
+  min-height: 44px;
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-gray-60),
+    inset 0 2px 0 0 var(--ore-white),
+    inset 2px 0 0 0 var(--ore-white),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.78);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ore-gray-10);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--ore-gray-30);
+  box-shadow:
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 -2px 0 0 var(--ore-gray-60);
+}
+
+*::-webkit-scrollbar-corner {
+  background-color: var(--ore-gray-100);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}

@@ -14,6 +14,7 @@ pub mod core;
 pub mod engine;
 pub mod host_guard;
 pub mod path_lock;
+pub mod platform;
 pub mod probe;
 pub mod progress;
 pub mod transfer;

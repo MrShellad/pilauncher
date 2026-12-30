@@ -1,314 +1,37 @@
-import { Image, PanResponder, Text, View, cleanup, signal } from "nsh";
+import { PanResponder, Text, View, cleanup, signal } from "nsh";
+import { Button, ScrollArea, Tag } from "nsh-oreui";
 import {
-  Button,
-  DetailedCard,
-  ScrollArea,
-  Tag,
-} from "nsh-oreui";
-import {
-  LauncherAccounts,
+  accountsBridge,
   type AccountDto,
   type WardrobeCapeDto,
   type WardrobeSkinDto,
   type WardrobeSnapshotDto,
-} from "ore/launcher";
+} from "../bridge";
 import { OreIcon } from "../components/OreIcon";
-import { PixelHeadAvatar } from "../components/PlayerHeadAvatar";
-import {
-  Skin3DCanvas,
-  cachedSkinAsset,
-  primeSkinAssetCache,
-} from "../components/SkinShowcasePanel";
+import { Skin3DCanvas, cachedSkinAsset } from "../components/SkinShowcasePanel";
 import { FocusableSegmentedControl, useFocusScope, useFocusable } from "../focus";
+import { t } from "../i18n";
 import type { SubpageHeaderConfig } from "../layout/AppShell";
 import type { LayoutMetrics } from "../layout/breakpoints";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
 import { pxBorder, rem, scaled } from "../layout/uiScale";
 import { safeViewportSize } from "../layout/windowChrome";
-
-type WardrobeTabId = "skins" | "capes";
-
-const WARDROBE_SCOPE_ID = "wardrobe";
-
-// In-memory session cache keyed by active account ID so re-entering Wardrobe is 0ms instant.
-const wardrobeSessionCache = new Map<string, WardrobeSnapshotDto>();
-
-function chunkIntoRows<T>(items: readonly T[], cols: number): T[][] {
-  const safeCols = Math.max(1, cols);
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += safeCols) {
-    rows.push(items.slice(i, i + safeCols));
-  }
-  return rows;
-}
-
-function extractLayoutWidth(ev: unknown): number | null {
-  if (!ev || typeof ev !== "object") return null;
-  const obj = ev as Record<string, unknown>;
-  if (typeof obj.width === "number" && obj.width > 0) return obj.width;
-  if (obj.size && typeof obj.size === "object") {
-    const size = obj.size as Record<string, unknown>;
-    if (typeof size.width === "number" && size.width > 0) return size.width;
-  }
-  if (obj.bounds && typeof obj.bounds === "object") {
-    const bounds = obj.bounds as Record<string, unknown>;
-    if (bounds.size && typeof bounds.size === "object") {
-      const size = bounds.size as Record<string, unknown>;
-      if (typeof size.width === "number" && size.width > 0) return size.width;
-    }
-  }
-  return null;
-}
-
-function safeCachedWardrobeSync(): WardrobeSnapshotDto | null {
-  try {
-    return LauncherAccounts.cachedWardrobe();
-  } catch {
-    return null;
-  }
-}
-
-function pushSnapshotToHomeCache(
-  mcUuid: string | null | undefined,
-  snap: WardrobeSnapshotDto,
-): void {
-  if (!mcUuid) return;
-  const equippedSkin = snap.skins.find((s) => s.id === snap.equippedSkinId);
-  const equippedCape =
-    snap.equippedCapeId === "none"
-      ? null
-      : (snap.capes.find((c) => c.id === snap.equippedCapeId) ?? null);
-  const prev = cachedSkinAsset(mcUuid);
-  const skinPath = equippedSkin?.skinPath ?? prev?.skinPath ?? null;
-  const capePath =
-    snap.equippedCapeId === "none"
-      ? null
-      : (equippedCape?.capePath ?? prev?.capePath ?? null);
-  if (skinPath || capePath || prev) {
-    primeSkinAssetCache(mcUuid, {
-      skinPath,
-      capePath,
-      slim: equippedSkin?.slim ?? snap.equippedSlim,
-    });
-  }
-}
-
-interface WardrobeSkinCardProps {
-  skin: WardrobeSkinDto;
-  cardSide: () => number;
-  mediaHeight: () => number;
-  isPreviewing: () => boolean;
-  isEquipped: () => boolean;
-  onPreview: () => void;
-}
-
-/**
- * Square Bedrock 1.27 layered `DetailedCard` for a selectable skin entry:
- * - Upper recessed media layer with strictly centered crisp 64×64 head+hat preview;
- * - Lower separated info layer with single-line name & backend-detected Classic/Slim subtitle;
- * - Focus/click previews immediately without mutating server state.
- */
-function WardrobeSkinCard(props: WardrobeSkinCardProps) {
-  const pal = () => uiThemePalette();
-
-  const cardFocus = useFocusable(WARDROBE_SCOPE_ID, `wardrobe.skin.${props.skin.id}`, {
-    onActivate: props.onPreview,
-    onFocusChange: (isFocused) => {
-      if (isFocused) {
-        props.onPreview();
-      }
-    },
-  });
-
-  const isSelected = () => props.isPreviewing();
-  const isEquipped = () => props.isEquipped();
-  const thumbSize = () =>
-    Math.min(scaled(72), Math.max(scaled(44), Math.round(props.mediaHeight() * 0.68)));
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        minWidth: 0,
-        height: props.cardSide(),
-        flexDirection: "column",
-      }}
-    >
-      <DetailedCard
-        {...cardFocus}
-        title={props.skin.name}
-        subtitle={props.skin.slim ? "Slim 3px" : "Classic 4px"}
-        isSelected={isSelected()}
-        accessibilityLabel={`皮肤卡片：${props.skin.name}${isSelected() ? "（预览中）" : ""}${isEquipped() ? "（当前穿戴）" : ""}`}
-        onPress={props.onPreview}
-        badge={
-          isEquipped() ? (
-            <Tag tone="info" label="穿戴中" />
-          ) : isSelected() ? (
-            <Tag tone="primary" label="预览中" />
-          ) : null
-        }
-        media={
-          <View
-            style={{
-              width: "100%",
-              height: props.mediaHeight(),
-              backgroundColor: pal().level2Bg,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <View
-              style={{
-                width: thumbSize() + 4,
-                height: thumbSize() + 4,
-                borderWidth: pxBorder(2),
-                borderColor: pal().border,
-                backgroundColor: pal().level1Bg,
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-              }}
-            >
-              {props.skin.previewUri ? (
-                <Image
-                  src={props.skin.previewUri}
-                  style={{ width: thumbSize(), height: thumbSize() }}
-                  accessibilityLabel={`${props.skin.name} 预览头像`}
-                />
-              ) : (
-                <PixelHeadAvatar
-                  name={props.skin.name || (props.skin.slim ? "Alex" : "Steve")}
-                  size={thumbSize()}
-                />
-              )}
-            </View>
-          </View>
-        }
-      />
-    </View>
-  );
-}
-
-interface WardrobeCapeCardProps {
-  cape: WardrobeCapeDto;
-  cardSide: () => number;
-  mediaHeight: () => number;
-  isPreviewing: () => boolean;
-  isEquipped: () => boolean;
-  onPreview: () => void;
-}
-
-/**
- * Square Bedrock 1.27 layered `DetailedCard` for a selectable cape entry:
- * - Upper recessed media layer with strictly centered 10:16 crisp front cape artwork;
- * - Lower separated info layer with localized cape name;
- * - Focus/click previews immediately without mutating server state.
- */
-function WardrobeCapeCard(props: WardrobeCapeCardProps) {
-  const pal = () => uiThemePalette();
-
-  const cardFocus = useFocusable(WARDROBE_SCOPE_ID, `wardrobe.cape.${props.cape.id}`, {
-    onActivate: props.onPreview,
-    onFocusChange: (isFocused) => {
-      if (isFocused) {
-        props.onPreview();
-      }
-    },
-  });
-
-  const isSelected = () => props.isPreviewing();
-  const isEquipped = () => props.isEquipped();
-  const capeH = () =>
-    Math.min(scaled(96), Math.max(scaled(56), Math.round(props.mediaHeight() * 0.78)));
-  const capeW = () => Math.max(scaled(34), Math.round((capeH() * 10) / 16));
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        minWidth: 0,
-        height: props.cardSide(),
-        flexDirection: "column",
-      }}
-    >
-      <DetailedCard
-        {...cardFocus}
-        title={props.cape.name}
-        isSelected={isSelected()}
-        accessibilityLabel={`披风卡片：${props.cape.name}${isSelected() ? "（预览中）" : ""}${isEquipped() ? "（当前穿戴）" : ""}`}
-        onPress={props.onPreview}
-        badge={
-          isEquipped() ? (
-            <Tag tone="info" label="穿戴中" />
-          ) : isSelected() ? (
-            <Tag tone="primary" label="预览中" />
-          ) : null
-        }
-        media={
-          <View
-            style={{
-              width: "100%",
-              height: props.mediaHeight(),
-              backgroundColor: pal().level2Bg,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <View
-              style={{
-                width: capeW() + 4,
-                height: capeH() + 4,
-                borderWidth: pxBorder(2),
-                borderColor: pal().border,
-                backgroundColor: pal().level1Bg,
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-              }}
-            >
-              {props.cape.previewUri ? (
-                <Image
-                  src={props.cape.previewUri}
-                  style={{ width: capeW(), height: capeH() }}
-                  accessibilityLabel={`${props.cape.name} 披风纹理`}
-                />
-              ) : (
-                <OreIcon
-                  name={props.cape.id === "none" ? "x" : "sparkles"}
-                  size={scaled(22)}
-                  color={pal().textMuted}
-                />
-              )}
-            </View>
-          </View>
-        }
-      />
-    </View>
-  );
-}
-
-function SectionDividerHeader(props: { title: string; count: number; withDivider?: boolean }) {
-  const pal = () => uiThemePalette();
-  return (
-    <View style={{ width: "100%", flexDirection: "column", gap: scaled(8) }}>
-      {props.withDivider ? (
-        <View style={{ width: "100%", flexDirection: "column", paddingTop: scaled(4) }}>
-          <View style={{ width: "100%", height: pxBorder(2), backgroundColor: pal().dividerTop1 }} />
-          <View
-            style={{ width: "100%", height: pxBorder(2), backgroundColor: pal().dividerBottom1 }}
-          />
-        </View>
-      ) : null}
-      <View class="flex-row items-center justify-between w-full">
-        <Text style={{ ...TYPO.groupLabel, color: pal().textSecondary }}>
-          {`${props.title} (${props.count})`}
-        </Text>
-      </View>
-    </View>
-  );
-}
+import {
+  SectionDividerHeader,
+  WARDROBE_SCOPE_ID,
+  WardrobeCapeCard,
+  WardrobeSkinCard,
+  type WardrobeTabId,
+  capeDisplayName,
+  chunkIntoRows,
+  extractLayoutWidth,
+  pushSnapshotToHomeCache,
+  safeCachedWardrobeSync,
+  skinDisplayName,
+  snapshotSyncNote,
+  wardrobeSessionCache,
+} from "./wardrobe/WardrobeCards";
 
 export interface WardrobePageProps {
   activeAccount: () => AccountDto | null;
@@ -323,7 +46,7 @@ export interface WardrobePageProps {
 /**
  * Dedicated Bedrock-style Wardrobe subpage:
  * - Instant frame-0 render reusing HomePage's already-cached skin/cape + synchronous
- *   `LauncherAccounts.cachedWardrobe()`, followed by silent background refresh for missing assets.
+ *   `accountsBridge.cachedWardrobe()`, followed by silent background refresh for missing assets.
  * - Left column: Interactive 3D Minecraft character preview stage (drag-to-orbit);
  *   Classic vs Slim arm geometry is determined automatically by the backend from each
  *   skin's PNG pixels.
@@ -412,8 +135,9 @@ export function WardrobePage(props: WardrobePageProps) {
       draftSkinId.set(snap.equippedSkinId);
     }
     pushSnapshotToHomeCache(props.activeAccount()?.mcUuid, snap);
-    if (surfaceSyncNote && snap.syncNote) {
-      showTransientBanner(snap.syncNote, 3500);
+    if (surfaceSyncNote) {
+      const note = snapshotSyncNote(snap);
+      if (note) showTransientBanner(note, 3500);
     }
   };
 
@@ -423,7 +147,7 @@ export function WardrobePage(props: WardrobePageProps) {
     if (forceRefresh) {
       errorMessage.set(null);
     }
-    void LauncherAccounts.loadWardrobe(forceRefresh)
+    void accountsBridge.loadWardrobe(forceRefresh)
       .then((fresh) => {
         applySnapshot(fresh, !forceRefresh, forceRefresh);
       })
@@ -439,8 +163,10 @@ export function WardrobePage(props: WardrobePageProps) {
 
   // Register unified Bedrock subpage header in AppShell.
   props.onSubpageHeaderChange({
-    title: `更衣室 · ${props.activeAccount()?.username ?? "Steve"}`,
-    backLabel: "返回首页",
+    title: t("wardrobe.header_title", {
+      name: props.activeAccount()?.username ?? "Steve",
+    }),
+    backLabel: t("wardrobe.back_home"),
     onBack: props.onBack,
     action: null,
   });
@@ -503,15 +229,25 @@ export function WardrobePage(props: WardrobePageProps) {
     if (!snap) return "";
     const parts: string[] = [];
     if (draftSkinId() !== snap.equippedSkinId) {
-      const skinName = selectedSkinEntry()?.name ?? "自定义皮肤";
+      const selectedSkin = selectedSkinEntry();
+      const skinName = selectedSkin
+        ? skinDisplayName(selectedSkin)
+        : t("wardrobe.custom_skin_fallback");
       const modelTag = effectivePreviewSlim() ? "Slim 3px" : "Classic 4px";
-      parts.push(`皮肤「${skinName} · ${modelTag}」`);
+      parts.push(
+        t("wardrobe.pending_skin", { name: skinName, model: modelTag }),
+      );
     }
     if (draftCapeId() !== snap.equippedCapeId) {
-      const capeName = selectedCapeEntry()?.name ?? "无披风";
-      parts.push(`披风「${capeName}」`);
+      const selectedCape = selectedCapeEntry();
+      const capeName = selectedCape
+        ? capeDisplayName(selectedCape)
+        : t("wardrobe.no_cape_fallback");
+      parts.push(t("wardrobe.pending_cape", { name: capeName }));
     }
-    return parts.length > 0 ? `待保存变更：${parts.join(" · ")}` : "外观已修改";
+    return parts.length > 0
+      ? t("wardrobe.pending_summary", { parts: parts.join(" · ") })
+      : t("wardrobe.pending_modified");
   };
 
   const switchTab = (next: WardrobeTabId) => {
@@ -543,20 +279,20 @@ export function WardrobePage(props: WardrobePageProps) {
     if (!snap) return;
     syncDraftFromSnapshot(snap);
     errorMessage.set(null);
-    showTransientBanner("已取消未保存的外观预览，已还原为当前穿戴状态。", 2500);
+    showTransientBanner(t("wardrobe.cancelled_banner"), 2500);
   };
 
   const handleSaveChanges = () => {
     if (saving() || !hasPendingChanges()) return;
     saving.set(true);
     errorMessage.set(null);
-    void LauncherAccounts.saveWardrobe(draftSkinId(), draftCapeId())
+    void accountsBridge.saveWardrobe(draftSkinId(), draftCapeId())
       .then((updated) => {
         applySnapshot(updated, false, true);
         props.onAccountsChanged();
       })
       .catch((err) => {
-        errorMessage.set(`保存外观失败：${String(err)}`);
+        errorMessage.set(t("wardrobe.save_failed", { error: String(err) }));
       })
       .finally(() => {
         saving.set(false);
@@ -567,7 +303,7 @@ export function WardrobePage(props: WardrobePageProps) {
     if (importing()) return;
     importing.set(true);
     errorMessage.set(null);
-    void LauncherAccounts.pickAndImportSkin()
+    void accountsBridge.pickAndImportSkin()
       .then((maybeSnap) => {
         if (!maybeSnap) return;
         const prevIds = new Set((snapshot()?.skins ?? []).map((s) => s.id));
@@ -579,13 +315,16 @@ export function WardrobePage(props: WardrobePageProps) {
         if (imported) {
           draftSkinId.set(imported.id);
           showTransientBanner(
-            `已导入「${imported.name}」（自动识别为 ${imported.slim ? "Slim 3px" : "Classic 4px"}），点击底部「保存」即可应用。`,
+            t("wardrobe.imported_banner", {
+              name: imported.name,
+              model: imported.slim ? "Slim 3px" : "Classic 4px",
+            }),
             4500,
           );
         }
       })
       .catch((err) => {
-        errorMessage.set(`导入皮肤失败：${String(err)}`);
+        errorMessage.set(t("wardrobe.import_failed", { error: String(err) }));
       })
       .finally(() => {
         importing.set(false);
@@ -596,15 +335,18 @@ export function WardrobePage(props: WardrobePageProps) {
     const selected = selectedSkinEntry();
     if (!selected || !selected.removable) return;
     errorMessage.set(null);
-    void LauncherAccounts.deleteWardrobeSkin(selected.id)
+    void accountsBridge.deleteWardrobeSkin(selected.id)
       .then((updated) => {
         wardrobeSessionCache.set(updated.accountId ?? "guest", updated);
         snapshot.set(updated);
         draftSkinId.set(updated.equippedSkinId);
-        showTransientBanner(`已从本地衣柜移除「${selected.name}」。`, 2500);
+        showTransientBanner(
+          t("wardrobe.deleted_banner", { name: selected.name }),
+          2500,
+        );
       })
       .catch((err) => {
-        errorMessage.set(`删除本地皮肤失败：${String(err)}`);
+        errorMessage.set(t("wardrobe.delete_failed", { error: String(err) }));
       });
   };
 
@@ -631,12 +373,12 @@ export function WardrobePage(props: WardrobePageProps) {
     legend: () =>
       hasPendingChanges()
         ? [
-            { action: "confirm", label: "选择/预览" },
-            { action: "back", label: "返回首页" },
+            { action: "confirm", label: t("wardrobe.legend_select_preview") },
+            { action: "back", label: t("wardrobe.back_home") },
           ]
         : [
-            { action: "confirm", label: "预览" },
-            { action: "back", label: "返回首页" },
+            { action: "confirm", label: t("wardrobe.legend_preview") },
+            { action: "back", label: t("wardrobe.back_home") },
           ],
   });
 
@@ -785,21 +527,32 @@ export function WardrobePage(props: WardrobePageProps) {
         <View class="flex-row items-center justify-between gap-2 shrink-0">
           <View class="flex-col" style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-              {selectedSkinEntry()?.name ?? "当前皮肤"}
+              {(() => {
+                const selected = selectedSkinEntry();
+                return selected
+                  ? skinDisplayName(selected)
+                  : t("wardrobe.current_skin_fallback");
+              })()}
             </Text>
             <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-              {effectivePreviewSlim() ? "Slim 3px（自动识别）" : "Classic 4px（自动识别）"}
+              {effectivePreviewSlim()
+                ? t("wardrobe.model_auto_slim")
+                : t("wardrobe.model_auto_classic")}
             </Text>
           </View>
           <Tag
             tone={hasPendingChanges() ? "primary" : "info"}
-            label={hasPendingChanges() ? "预览中 · 未保存" : "当前穿戴"}
+            label={
+              hasPendingChanges()
+                ? t("wardrobe.tag_preview_unsaved")
+                : t("wardrobe.tag_equipped")
+            }
           />
         </View>
 
         <View
           {...stagePan.panHandlers}
-          accessibilityLabel="更衣室 3D 玩家预览模型（拖拽旋转）"
+          accessibilityLabel={t("wardrobe.stage_3d_a11y")}
           style={{
             flex: 1,
             minHeight: compact() ? 150 : 300,
@@ -874,10 +627,17 @@ export function WardrobePage(props: WardrobePageProps) {
               groupId="wardrobe.tab"
               size="sm"
               value={activeTab}
-              accessibilityLabel="在皮肤衣柜与披风之间切换"
+              accessibilityLabel={t("wardrobe.tabs_a11y")}
               options={() => [
-                { value: "skins", label: `皮肤 (${mySkins().length})`, autoFocus: true },
-                { value: "capes", label: `披风 (${ownedCapes().length})` },
+                {
+                  value: "skins",
+                  label: t("wardrobe.tab_skins", { count: mySkins().length }),
+                  autoFocus: true,
+                },
+                {
+                  value: "capes",
+                  label: t("wardrobe.tab_capes", { count: ownedCapes().length }),
+                },
               ]}
               onChange={(value) => {
                 if (value === "skins" || value === "capes") {
@@ -896,7 +656,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 minWidth={92}
                 onPress={handleDeleteSelectedLocalSkin}
               >
-                移除皮肤
+                {t("wardrobe.remove_skin")}
               </Button>
             ) : null}
             {activeTab() === "skins" ? (
@@ -908,7 +668,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 isLoading={importing()}
                 onPress={handleImportSkin}
               >
-                导入皮肤
+                {t("wardrobe.import_skin")}
               </Button>
             ) : null}
             <Button
@@ -919,7 +679,7 @@ export function WardrobePage(props: WardrobePageProps) {
               isLoading={syncing()}
               onPress={() => refreshWardrobeInBackground(true)}
             >
-              刷新
+              {t("common.refresh")}
             </Button>
             {!snapshot()?.isMicrosoft ? (
               <Button
@@ -929,7 +689,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 minWidth={112}
                 onPress={props.onOpenAccounts}
               >
-                登录正版账号
+                {t("wardrobe.sign_in_official")}
               </Button>
             ) : null}
           </View>
@@ -980,7 +740,10 @@ export function WardrobePage(props: WardrobePageProps) {
               <View style={{ width: "100%", flexDirection: "column", gap: scaled(14) }}>
                 {mySkins().length > 0 ? (
                   <View style={{ width: "100%", flexDirection: "column", gap: scaled(10) }}>
-                    <SectionDividerHeader title="我的皮肤" count={mySkins().length} />
+                    <SectionDividerHeader
+                      title={t("wardrobe.section_my_skins")}
+                      count={mySkins().length}
+                    />
                     {renderSkinRows(mySkins())}
                   </View>
                 ) : null}
@@ -988,7 +751,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 {officialDefaultSkins().length > 0 ? (
                   <View style={{ width: "100%", flexDirection: "column", gap: scaled(10) }}>
                     <SectionDividerHeader
-                      title="官方通用皮肤"
+                      title={t("wardrobe.section_default_skins")}
                       count={officialDefaultSkins().length}
                       withDivider={mySkins().length > 0}
                     />
@@ -1009,8 +772,8 @@ export function WardrobePage(props: WardrobePageProps) {
                     }}
                   >
                     {snapshot()?.isMicrosoft
-                      ? "当前账号在 Minecraft 官方服务器上暂未拥有可用披风。"
-                      : "登录微软正版账号后，这里会自动展示你拥有的全部官方披风。"}
+                      ? t("wardrobe.no_capes_microsoft")
+                      : t("wardrobe.no_capes_guest")}
                   </Text>
                 ) : null}
               </View>
@@ -1021,7 +784,7 @@ export function WardrobePage(props: WardrobePageProps) {
         {/* Dynamic Bottom Save / Cancel Action Bar (shown ONLY while preview differs from saved state) */}
         {hasPendingChanges() ? (
           <View
-            accessibilityLabel="更衣室待保存更改操作栏"
+            accessibilityLabel={t("wardrobe.pending_bar_a11y")}
             style={{
               flexShrink: 0,
               width: "100%",
@@ -1058,7 +821,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 isDisabled={saving()}
                 onPress={handleCancelChanges}
               >
-                取消
+                {t("common.cancel")}
               </Button>
               <Button
                 {...saveChangesFocus}
@@ -1068,7 +831,7 @@ export function WardrobePage(props: WardrobePageProps) {
                 isLoading={saving()}
                 onPress={handleSaveChanges}
               >
-                保存
+                {t("common.save")}
               </Button>
             </View>
           </View>

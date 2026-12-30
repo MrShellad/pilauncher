@@ -11,9 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ore-android-sensors.workspace = true
 ore-domain.workspace = true
 ore-ports.workspace = true
 parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]

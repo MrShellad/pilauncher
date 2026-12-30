@@ -8,12 +8,13 @@ import {
   StatItem,
 } from "nsh-oreui";
 import {
-  LauncherInstances,
+  instancesBridge,
   type InstanceDto,
   type InstanceReadinessDto,
   type SettingsDto,
-} from "ore/launcher";
+} from "../bridge";
 import { useFocusScope, useFocusable } from "../focus";
+import { t } from "../i18n";
 
 interface InstanceRequirementsDialogProps {
   open: () => boolean;
@@ -51,20 +52,22 @@ export function requiredJavaMajorForVersion(mcVersion: string): number {
 }
 
 function statusText(status: string, readiness: InstanceReadinessDto | null): string {
-  if (status === "installing") return "正在部署下载中...";
+  if (status === "installing") return t("instances.requirements.status_installing");
   if (readiness) {
-    if (readiness.isReady) return "已就绪 · 全部核心与资源完整";
-    return `缺失 ${readiness.totalMissingFiles} 项文件，需部署或修复`;
+    if (readiness.isReady) return t("instances.requirements.status_ready_all");
+    return t("instances.requirements.status_missing_files", {
+      count: readiness.totalMissingFiles,
+    });
   }
   switch (status) {
     case "ready":
-      return "已就绪";
+      return t("instances.requirements.status_ready");
     case "broken":
-      return "文件异常 · 建议修复";
+      return t("instances.requirements.status_broken");
     case "running":
-      return "运行中";
+      return t("instances.requirements.status_running");
     default:
-      return "待部署（未下载核心与资源）";
+      return t("instances.requirements.status_draft");
   }
 }
 
@@ -84,8 +87,8 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
       defaultFocusId: "req.close",
       onBack: props.onClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭弹窗" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("instances.selector.legend_close_dialog") },
       ],
     },
     props.open,
@@ -108,7 +111,7 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
   const runVerify = (instId: string) => {
     if (verifying()) return;
     verifying.set(true);
-    void LauncherInstances.verify(instId)
+    void instancesBridge.verify(instId)
       .then((rep) => {
         readiness.set(rep);
       })
@@ -135,7 +138,7 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
   return (
     <Dialog
       open={props.open()}
-      title="实例运行需求与环境检查"
+      title={t("instances.requirements.title")}
       footerLayout="stacked"
       onOpenChange={({ open }) => {
         if (!open) props.onClose();
@@ -155,30 +158,30 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
                 onPress={() => props.onDeploy?.(inst.id)}
               >
                 {isInstalling
-                  ? "正在部署中..."
+                  ? t("instances.requirements.deploying")
                   : inst.status === "ready"
                     ? isVanilla
-                      ? "校验并修复原版文件"
-                      : "校验并修复实例文件"
+                      ? t("instances.requirements.verify_repair_vanilla")
+                      : t("instances.requirements.verify_repair_instance")
                     : isVanilla
-                      ? "立即下载并部署原版"
-                      : "立即下载并部署实例"}
+                      ? t("instances.requirements.deploy_now_vanilla")
+                      : t("instances.requirements.deploy_now_instance")}
               </Button>
             );
           })()}
           <Button {...closeReqFocus} variant="secondary" onPress={props.onClose}>
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
     >
-      <ScrollArea maxHeight={340} accessibilityLabel="实例需求详情">
+      <ScrollArea maxHeight={340} accessibilityLabel={t("instances.requirements.scroll_a11y")}>
         <View class="flex-col gap-3 p-1">
           {currentInstance() === null ? (
             <CalloutBanner
               tone="warning"
-              title="尚未选择实例"
-              description="请先点击「选择实例」创建或选中一个原版 Java 实例，系统将自动计算所需的 Java 版本、资源清单与内存需求。"
+              title={t("instances.requirements.no_instance_title")}
+              description={t("instances.requirements.no_instance_desc")}
             />
           ) : (
             (() => {
@@ -187,36 +190,62 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
               const javaMajor =
                 rep?.requiredJavaMajor ?? requiredJavaMajorForVersion(inst.gameVersion);
               const javaValue = rep?.javaReady
-                ? `Java ${javaMajor} 已就绪 (${rep.resolvedJavaVersion ?? "本地绑定"})`
-                : `Java ${javaMajor} (部署时自动检测或托管下载)`;
+                ? t("instances.requirements.java_ready_value", {
+                    major: javaMajor,
+                    version:
+                      rep.resolvedJavaVersion ??
+                      t("instances.requirements.java_local_binding"),
+                  })
+                : t("instances.requirements.java_auto_value", { major: javaMajor });
               return (
                 <View class="flex-col gap-3">
-                  <DescriptionList title="当前实例需求清单" bordered={true}>
-                    <StatItem label="实例名称" value={inst.name} />
+                  <DescriptionList
+                    title={t("instances.requirements.list_title")}
+                    bordered={true}
+                  >
                     <StatItem
-                      label="游戏版本 / 引擎"
+                      label={t("instances.requirements.stat_name")}
+                      value={inst.name}
+                    />
+                    <StatItem
+                      label={t("instances.requirements.stat_version_engine")}
                       value={`Java ${inst.gameVersion} (${inst.loaderKind})`}
                       striped={true}
                     />
-                    <StatItem label="所需 Java 运行时" value={javaValue} />
                     <StatItem
-                      label="推荐最大内存 (Xmx)"
-                      value={`${inst.memoryMaxMb ?? props.settings().defaultMemoryMaxMb} MB`}
+                      label={t("instances.requirements.stat_java")}
+                      value={javaValue}
+                    />
+                    <StatItem
+                      label={t("instances.requirements.stat_memory")}
+                      value={`${inst.javaConfig?.memoryMaxMb ?? props.settings().defaultMemoryMaxMb} MB`}
                       striped={true}
                     />
                     <StatItem
-                      label="部署完整性状态"
-                      value={verifying() ? "正在检查本地文件..." : statusText(inst.status, rep)}
+                      label={t("instances.requirements.stat_integrity")}
+                      value={
+                        verifying()
+                          ? t("instances.requirements.checking_local_files")
+                          : statusText(inst.status, rep)
+                      }
                     />
                     {rep && rep.librariesTotal > 0 ? (
                       <StatItem
-                        label="核心与依赖库"
-                        value={`${rep.clientJarOk ? "Client ✓" : "Client 缺失"} · 依赖 ${rep.librariesOk}/${rep.librariesTotal} · 资源 ${rep.assetsOk}/${rep.assetsTotal}`}
+                        label={t("instances.requirements.stat_core_libs")}
+                        value={t("instances.requirements.core_libs_value", {
+                          client: rep.clientJarOk
+                            ? t("instances.requirements.client_ok")
+                            : t("instances.requirements.client_missing"),
+                          libsOk: rep.librariesOk,
+                          libsTotal: rep.librariesTotal,
+                          assetsOk: rep.assetsOk,
+                          assetsTotal: rep.assetsTotal,
+                        })}
                         striped={true}
                       />
                     ) : null}
                     <StatItem
-                      label="独立实例目录"
+                      label={t("instances.requirements.stat_dir")}
                       value={`instances/${inst.slug}`}
                       striped={!(rep && rep.librariesTotal > 0)}
                     />
@@ -224,8 +253,12 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
 
                   <CalloutBanner
                     tone="info"
-                    title={props.isSteamDeck ? "Steam Deck / Gamescope 兼容就绪" : "跨平台隔离部署"}
-                    description="资产池（assets / libraries / versions）全局共享并执行 SHA-1 校验，实例存档、Natives 与配置完全隔离。"
+                    title={
+                      props.isSteamDeck
+                        ? t("instances.requirements.steam_deck_banner_title")
+                        : t("instances.requirements.cross_platform_banner_title")
+                    }
+                    description={t("instances.requirements.banner_desc")}
                   />
                 </View>
               );

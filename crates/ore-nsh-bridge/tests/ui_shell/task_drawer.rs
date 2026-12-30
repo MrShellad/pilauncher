@@ -51,6 +51,120 @@ fn task_drawer_opens_from_bottom_shows_multistep_pipeline_and_navigates_to_netwo
     Ok(())
 }
 
+#[test]
+fn localized_backend_task_snapshot_switches_live_between_zh_cn_and_en() -> TestResult {
+    let _session = acquire_session()?;
+    let mut app = start_desktop_app()?;
+
+    let task_id = uuid::Uuid::new_v4();
+    let title_loc =
+        ore_domain::LocalizedText::new("tasks.title.deploy_instance", "Deploy Survival 1.21.4")
+            .with_param("name", "Survival 1.21.4");
+    let status_loc = ore_domain::LocalizedText::new(
+        "tasks.msg.checking_java",
+        "Checking compatible Java 21 runtime...",
+    )
+    .with_param("major", 21_u32);
+
+    ore_nsh_bridge::record_task_snapshot_for_test(ore_domain::TaskProgressSnapshot {
+        task_id,
+        instance_id: None,
+        title: title_loc.fallback.clone(),
+        title_i18n: Some(title_loc),
+        task_kind: ore_domain::TaskKind::InstallInstance,
+        resource_kind: ore_domain::ResourceKind::MinecraftClient,
+        phase: ore_domain::TaskPhase::Preparing,
+        stage: ore_domain::TaskStage::ResolvingJava,
+        current_step_index: 1,
+        steps: vec![
+            ore_domain::TaskStepSnapshot {
+                id: "metadata".to_owned(),
+                label: "Fetch Manifest".to_owned(),
+                label_i18n: Some(ore_domain::LocalizedText::new(
+                    "tasks.steps.metadata",
+                    "Fetch Manifest",
+                )),
+                phase: ore_domain::TaskPhase::Preparing,
+                state: ore_domain::TaskStepState::Completed,
+                completed_units: 0,
+                total_units: 0,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "core".to_owned(),
+                label: "Core & Libraries".to_owned(),
+                label_i18n: Some(ore_domain::LocalizedText::new(
+                    "tasks.steps.core",
+                    "Core & Libraries",
+                )),
+                phase: ore_domain::TaskPhase::Downloading,
+                state: ore_domain::TaskStepState::Running,
+                completed_units: 0,
+                total_units: 0,
+                detail: None,
+                detail_i18n: None,
+            },
+        ],
+        status_message: Some(status_loc.fallback.clone()),
+        status_i18n: Some(status_loc),
+        completed_items: 0,
+        total_items: 0,
+        failed_items: 0,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        speed_bytes_per_sec: 0,
+        eta_secs: None,
+        active_file: None,
+        cancellable: true,
+        state: ore_domain::TaskRunState::Running,
+    })?;
+    tick_ms(&mut app, 350)?;
+
+    // Open TaskDrawer in zh-CN and verify localized Rust payload renders in Chinese.
+    app.press_keys(&["mod+j"])?;
+    app.settle();
+    for expected in [
+        "部署 Survival 1.21.4",
+        "✓ 拉取清单",
+        "核心与依赖",
+        "正在检查匹配的 Java 21 运行时...",
+    ] {
+        assert!(
+            app.screen().layout(&format!("text:{expected}"))?.is_some(),
+            "Structured backend task must render `{expected}` under zh-CN; on screen: {:?}",
+            app.screen().texts()
+        );
+    }
+
+    // Close drawer, switch app locale to English live in Settings, and reopen TaskDrawer.
+    app.press("label:关闭任务管理")?;
+    tick_ms(&mut app, 260)?;
+    app.press("text:设置")?;
+    app.settle();
+    app.press("text:English")?;
+    app.settle();
+
+    app.press_keys(&["mod+j"])?;
+    app.settle();
+    for expected in [
+        "Deploy Survival 1.21.4",
+        "✓ Fetch Manifest",
+        "Core & Libraries",
+        "Checking compatible Java 21 runtime...",
+    ] {
+        assert!(
+            app.screen().layout(&format!("text:{expected}"))?.is_some(),
+            "Structured backend task must live-switch to `{expected}` under en; on screen: {:?}",
+            app.screen().texts()
+        );
+    }
+
+    complete_and_clear_task(task_id)?;
+    tick_ms(&mut app, 350)?;
+    Ok(())
+}
+
 fn assert_no_titlebar_or_idle_bottom_bar(app: &Headless) -> TestResult {
     assert!(
         app.screen().layout("label:打开任务管理")?.is_none(),
@@ -307,6 +421,7 @@ fn make_downloading_snapshot(
         task_id,
         instance_id: None,
         title: "下载 Minecraft 26.4.1".to_owned(),
+        title_i18n: None,
         task_kind: ore_domain::TaskKind::InstallInstance,
         resource_kind: ore_domain::ResourceKind::MinecraftAsset,
         phase: ore_domain::TaskPhase::Downloading,
@@ -314,6 +429,7 @@ fn make_downloading_snapshot(
         current_step_index: 1,
         steps: Vec::new(),
         status_message: Some("下载共享游戏资源".to_owned()),
+        status_i18n: None,
         completed_items: 120,
         total_items: 240,
         failed_items: 0,
@@ -336,6 +452,7 @@ fn make_extracting_snapshot(
         task_id,
         instance_id: None,
         title: "安装 Java 21 (Adoptium)".to_owned(),
+        title_i18n: None,
         task_kind: ore_domain::TaskKind::InstallJava,
         resource_kind: ore_domain::ResourceKind::JavaRuntime,
         phase: ore_domain::TaskPhase::Extracting,
@@ -345,41 +462,50 @@ fn make_extracting_snapshot(
             ore_domain::TaskStepSnapshot {
                 id: "resolve".to_owned(),
                 label: "解析源".to_owned(),
+                label_i18n: None,
                 phase: ore_domain::TaskPhase::Preparing,
                 state: ore_domain::TaskStepState::Completed,
                 completed_units: 0,
                 total_units: 0,
                 detail: None,
+                detail_i18n: None,
             },
             ore_domain::TaskStepSnapshot {
                 id: "download".to_owned(),
                 label: "下载".to_owned(),
+                label_i18n: None,
                 phase: ore_domain::TaskPhase::Downloading,
                 state: ore_domain::TaskStepState::Completed,
                 completed_units: 1,
                 total_units: 1,
                 detail: None,
+                detail_i18n: None,
             },
             ore_domain::TaskStepSnapshot {
                 id: "verify_extract".to_owned(),
                 label: "校验与解压".to_owned(),
+                label_i18n: None,
                 phase: ore_domain::TaskPhase::Extracting,
                 state: ore_domain::TaskStepState::Running,
                 completed_units: extracted_units,
                 total_units: 420,
                 detail: Some(active_file.to_owned()),
+                detail_i18n: None,
             },
             ore_domain::TaskStepSnapshot {
                 id: "register".to_owned(),
                 label: "探测注册".to_owned(),
+                label_i18n: None,
                 phase: ore_domain::TaskPhase::Installing,
                 state: ore_domain::TaskStepState::Pending,
                 completed_units: 0,
                 total_units: 0,
                 detail: None,
+                detail_i18n: None,
             },
         ],
         status_message: Some(format!("下载完成，正在解压 ({extracted_units} / 420)")),
+        status_i18n: None,
         completed_items: 1,
         total_items: 1,
         failed_items: 0,
@@ -398,6 +524,7 @@ fn complete_and_clear_task(task_id: uuid::Uuid) -> TestResult {
         task_id,
         instance_id: None,
         title: "安装 Java 21 (Adoptium)".to_owned(),
+        title_i18n: None,
         task_kind: ore_domain::TaskKind::InstallJava,
         resource_kind: ore_domain::ResourceKind::JavaRuntime,
         phase: ore_domain::TaskPhase::Completed,
@@ -405,6 +532,7 @@ fn complete_and_clear_task(task_id: uuid::Uuid) -> TestResult {
         current_step_index: 3,
         steps: Vec::new(),
         status_message: Some("已完成".to_owned()),
+        status_i18n: None,
         completed_items: 1,
         total_items: 1,
         failed_items: 0,

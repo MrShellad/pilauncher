@@ -1,4 +1,4 @@
-import type { BackdropStateDto } from "ore/launcher";
+import type { BackdropStateDto, ResolvedInstanceBackdropDto } from "../../bridge";
 
 export type BackdropMode = "off" | "scenic" | "panorama" | "custom_image";
 
@@ -33,6 +33,8 @@ export interface BackdropStageProps {
   isHomeActive: () => boolean;
   /** `true` whenever any Minecraft instance is running (freezes GPU panorama animation). */
   isGameRunning: () => boolean;
+  /** Optional `.pipack` instance-scoped backdrop override (layered parallax, 3D panorama, or static image). */
+  instanceBackdrop?: () => ResolvedInstanceBackdropDto | null;
   /** Optional plug-in mid-ground parallax layers (Layer 2 slot). */
   extraMidLayers?: () => readonly ParallaxLayerSpec[];
   /** Optional plug-in near-ground parallax layers (Layer 3 slot). */

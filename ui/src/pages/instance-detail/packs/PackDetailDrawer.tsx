@@ -9,6 +9,7 @@ import {
 } from "../../../components/BedrockSideDrawer";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusable, useSwitchFocus } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { formatPackFileSize, type PacksStore } from "./packsState";
 
@@ -61,17 +62,17 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
       scopeId={DRAWER_SCOPE_ID}
       defaultFocusId="pack_detail.toggle"
       title={copy.drawerTitle}
-      accessibilityLabel={`${copy.singular}详情抽屉`}
-      scrollLabel={`${copy.singular}详情内容`}
+      accessibilityLabel={copy.drawerA11y}
+      scrollLabel={copy.drawerScrollA11y}
       onClose={() => store.selectedPackFile.set(null)}
       topStrip={
         activePack() ? (
           <DrawerStatusStrip
-            label={`启用此${copy.singular}`}
+            label={copy.enableLabel}
             sublabel={
               activePack()?.enabled
-                ? `位于 ${copy.dirName}/，游戏内可直接选用`
-                : "当前已附加 .disabled 后缀，启动时隐藏"
+                ? t("instanceDetail.packs.enabled_sublabel", { dir: copy.dirName })
+                : t("instanceDetail.packs.disabled_sublabel")
             }
             trailing={
               <Switch
@@ -80,7 +81,7 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
                 isDisabled={
                   store.togglingFile() === (activePack()?.fileName ?? "")
                 }
-                accessibilityLabel={`详情抽屉切换${copy.singular} ${activePack()?.name ?? ""}`}
+                accessibilityLabel={copy.drawerToggleA11y(activePack()?.name ?? "")}
                 onChange={({ checked }) => {
                   const target = store.selectedPack();
                   if (target) void store.togglePack(target, checked);
@@ -101,7 +102,7 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
               prefix={<OreIcon name="package-open" size={16} color="#FFFFFF" />}
               onPress={() => void store.openPacksDir()}
             >
-              打开目录
+              {t("instanceDetail.packs.open_dir")}
             </Button>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -144,7 +145,9 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
                   <Image
                     src={activePack()?.iconUri ?? ""}
                     style={{ width: 48, height: 48, objectFit: "contain" }}
-                    accessibilityLabel={`${activePack()?.name ?? ""} 详情图标`}
+                    accessibilityLabel={t("instanceDetail.packs.detail_icon_a11y", {
+                      name: activePack()?.name ?? "",
+                    })}
                   />
                 ) : (
                   <OreIcon
@@ -163,14 +166,14 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
                   {activePack()?.version
                     ? `v${activePack()!.version}`
                     : activePack()?.isDirectory
-                      ? "本地文件夹"
-                      : "本地 .zip 压缩包"}
+                      ? t("instanceDetail.packs.local_folder")
+                      : t("instanceDetail.packs.local_zip")}
                 </Text>
               </View>
 
               <Tag
                 tone={activePack()?.enabled ? "primary" : "neutral"}
-                label={activePack()?.enabled ? "已启用" : "已禁用"}
+                label={activePack()?.enabled ? t("common.enabled") : t("common.disabled")}
               />
             </View>
           </DrawerSectionCard>
@@ -178,7 +181,7 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
           {/* Description */}
           {activePack()?.description ? (
             <DrawerSectionCard>
-              <Text style={TYPO.caption}>{`${copy.singular}简介`}</Text>
+              <Text style={TYPO.caption}>{copy.sectionDesc}</Text>
               <Text style={{ ...TYPO.meta, lineHeight: 20 }}>
                 {activePack()?.description ?? ""}
               </Text>
@@ -188,30 +191,37 @@ export function PackDetailDrawer(props: { store: PacksStore }) {
           {/* Technical details */}
           <DrawerSectionCard>
             {activePack()?.version ? (
-              <DrawerMetaField label="版本" value={activePack()!.version!} />
+              <DrawerMetaField
+                label={t("instanceDetail.packs.meta_version")}
+                value={activePack()!.version!}
+              />
             ) : null}
             {activePack()?.packFormat != null ? (
               <DrawerMetaField
-                label="资源格式版本"
+                label={t("instanceDetail.packs.meta_pack_format")}
                 value={`pack_format ${activePack()!.packFormat}`}
               />
             ) : null}
             <DrawerMetaField
-              label="存储形态"
-              value={activePack()?.isDirectory ? "解压文件夹" : "ZIP 压缩包"}
+              label={t("instanceDetail.packs.meta_storage_kind")}
+              value={
+                activePack()?.isDirectory
+                  ? t("instanceDetail.packs.storage_folder")
+                  : t("instanceDetail.packs.storage_zip")
+              }
             />
             <DrawerMetaField
-              label="文件大小"
+              label={t("instanceDetail.packs.meta_file_size")}
               value={formatPackFileSize(activePack()?.sizeBytes ?? 0)}
             />
             <DrawerMetaField
-              label="文件名"
+              label={t("instanceDetail.packs.meta_file_name")}
               value={activePack()?.fileName ?? ""}
               stacked={true}
             />
             {activePack()?.sha1 ? (
               <DrawerMetaField
-                label="SHA-1 校验值"
+                label={t("instanceDetail.packs.meta_sha1")}
                 value={activePack()!.sha1}
                 stacked={true}
               />

@@ -1,4 +1,4 @@
-//! Safe archive extraction (`.zip` and `.tar.gz`) with Zip-Slip path traversal protection.
+//! Safe archive extraction (`.zip`, `.tar.gz`, and `.tar.xz`) with Zip-Slip path traversal protection.
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -25,20 +25,7 @@ pub fn safe_join(base: &Path, relative: &Path) -> OreResult<PathBuf> {
     Ok(out)
 }
 
-/// Grants Unix executable bits (`0o755`) to `path` (no-op on Windows).
-#[cfg(unix)]
-pub fn ensure_executable_permission(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(meta) = std::fs::metadata(path) {
-        let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o755);
-        let _ = std::fs::set_permissions(path, perms);
-    }
-}
-
-/// Grants Unix executable bits (`0o755`) to `path` (no-op on Windows).
-#[cfg(not(unix))]
-pub fn ensure_executable_permission(_path: &Path) {}
+pub use crate::platform::ensure_executable_permission;
 
 /// Executes a [`PostDownloadAction`] synchronously (intended for `tokio::task::spawn_blocking`),
 /// reporting per-entry extraction progress `(completed_entries, total_entries, entry_name)` and
@@ -82,6 +69,23 @@ where
                 clear_directory_except(dest_dir, archive_path)?;
             }
             extract_tar_gz_archive_with_progress(archive_path, dest_dir, cancel, &mut on_entry)?;
+            if *remove_archive {
+                let _ = std::fs::remove_file(archive_path);
+            }
+            Ok(())
+        }
+        PostDownloadAction::ExtractTarXz {
+            dest_dir,
+            clean_dest,
+            remove_archive,
+        } => {
+            if cancel.is_cancelled() {
+                return Err(OreError::Cancelled);
+            }
+            if *clean_dest {
+                clear_directory_except(dest_dir, archive_path)?;
+            }
+            extract_tar_xz_archive_with_progress(archive_path, dest_dir, cancel, &mut on_entry)?;
             if *remove_archive {
                 let _ = std::fs::remove_file(archive_path);
             }
@@ -204,11 +208,52 @@ pub fn extract_tar_gz_archive_with_progress<F>(
 where
     F: FnMut(u64, u64, &str),
 {
-    std::fs::create_dir_all(dest_root).map_err(|err| extract_err(dest_root, err.to_string()))?;
     let file = std::fs::File::open(archive_path)
         .map_err(|err| extract_err(archive_path, err.to_string()))?;
     let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
+    extract_tar_stream_with_progress(archive_path, decoder, dest_root, cancel, on_entry)
+}
+
+/// Extracts a `.tar.xz` archive into `dest_root` safely.
+pub fn extract_tar_xz_archive(archive_path: &Path, dest_root: &Path) -> OreResult<()> {
+    extract_tar_xz_archive_with_progress(
+        archive_path,
+        dest_root,
+        &CancellationToken::new(),
+        &mut |_, _, _| {},
+    )
+}
+
+/// Extracts a `.tar.xz` archive into `dest_root` safely while reporting per-entry progress and
+/// honouring `cancel`.
+pub fn extract_tar_xz_archive_with_progress<F>(
+    archive_path: &Path,
+    dest_root: &Path,
+    cancel: &CancellationToken,
+    on_entry: &mut F,
+) -> OreResult<()>
+where
+    F: FnMut(u64, u64, &str),
+{
+    let file = std::fs::File::open(archive_path)
+        .map_err(|err| extract_err(archive_path, err.to_string()))?;
+    let decoder = lzma_rust2::XzReader::new(io::BufReader::new(file), true);
+    extract_tar_stream_with_progress(archive_path, decoder, dest_root, cancel, on_entry)
+}
+
+fn extract_tar_stream_with_progress<R, F>(
+    archive_path: &Path,
+    reader: R,
+    dest_root: &Path,
+    cancel: &CancellationToken,
+    on_entry: &mut F,
+) -> OreResult<()>
+where
+    R: io::Read,
+    F: FnMut(u64, u64, &str),
+{
+    std::fs::create_dir_all(dest_root).map_err(|err| extract_err(dest_root, err.to_string()))?;
+    let mut archive = tar::Archive::new(reader);
 
     let entries = archive
         .entries()
@@ -239,10 +284,69 @@ where
             if entry.header().mode().ok().is_some_and(|m| m & 0o111 != 0) {
                 ensure_executable_permission(&target);
             }
+        } else if entry.header().entry_type().is_symlink()
+            && let Ok(Some(link_target)) = entry.link_name()
+        {
+            validate_and_create_safe_symlink(dest_root, &target, &link_target)?;
         }
         count = count.saturating_add(1);
         on_entry(count, 0, &entry_label);
     }
+    Ok(())
+}
+
+fn validate_and_create_safe_symlink(
+    dest_root: &Path,
+    link_path: &Path,
+    link_target: &Path,
+) -> OreResult<()> {
+    if link_target.is_absolute() {
+        return Err(extract_err(
+            link_path,
+            format!(
+                "unsafe absolute symlink target rejected: {}",
+                link_target.display()
+            ),
+        ));
+    }
+    let parent = link_path.parent().unwrap_or(dest_root);
+    let rel_parent = parent.strip_prefix(dest_root).unwrap_or(Path::new(""));
+    let mut depth: i32 = rel_parent
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)))
+        .count() as i32;
+    for comp in link_target.components() {
+        match comp {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                depth -= 1;
+                if depth < 0 {
+                    return Err(extract_err(
+                        link_path,
+                        format!(
+                            "unsafe symlink escaping extraction root rejected: {}",
+                            link_target.display()
+                        ),
+                    ));
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(extract_err(
+                    link_path,
+                    format!(
+                        "unsafe rooted symlink target rejected: {}",
+                        link_target.display()
+                    ),
+                ));
+            }
+        }
+    }
+
+    if let Some(p) = link_path.parent() {
+        std::fs::create_dir_all(p).map_err(|err| extract_err(p, err.to_string()))?;
+    }
+    crate::platform::create_safe_relative_symlink(link_target, link_path);
     Ok(())
 }
 
@@ -266,6 +370,14 @@ mod tests {
         assert!(safe_join(base, Path::new("../evil")).is_err());
         assert!(safe_join(base, Path::new("a/../../evil")).is_err());
         assert!(safe_join(base, Path::new("/abs/path")).is_err());
+
+        // Safe relative symlink inside dest_root succeeds; escaping or absolute target fails.
+        let dir = std::env::temp_dir().join(format!("ore-symlink-test-{}", uuid::Uuid::new_v4()));
+        let link = dir.join("lib").join("jli").join("libjli.so");
+        assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("../libjli.so")).is_ok());
+        assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("../../../etc/passwd")).is_err());
+        assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("/etc/passwd")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -313,6 +425,43 @@ mod tests {
         );
         assert!(matches!(res, Err(OreError::Cancelled)));
 
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn tar_xz_extraction_unpacks_android_jre_layout_safely()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("ore-tarxz-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir)?;
+        let archive_path = dir.join("jre21-arm64.tar.xz");
+        {
+            let file = std::fs::File::create(&archive_path)?;
+            let xz_writer = lzma_rust2::XzWriter::new(file, lzma_rust2::XzOptions::default())?;
+            let mut tar_builder = tar::Builder::new(xz_writer);
+
+            let release_bytes = b"JAVA_VERSION=\"21.0.5\"\nOS_ARCH=\"aarch64\"\n";
+            let mut header = tar::Header::new_gnu();
+            header.set_size(release_bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar_builder.append_data(&mut header, "release", &release_bytes[..])?;
+
+            let lib_bytes = b"ELF";
+            let mut lib_header = tar::Header::new_gnu();
+            lib_header.set_size(lib_bytes.len() as u64);
+            lib_header.set_mode(0o755);
+            lib_header.set_cksum();
+            tar_builder.append_data(&mut lib_header, "lib/libjli.so", &lib_bytes[..])?;
+
+            let xz_writer = tar_builder.into_inner()?;
+            xz_writer.finish()?;
+        }
+
+        let dest = dir.join("out");
+        extract_tar_xz_archive(&archive_path, &dest)?;
+        assert!(dest.join("release").is_file());
+        assert!(dest.join("lib/libjli.so").is_file());
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

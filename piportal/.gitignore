@@ -1,0 +1,8 @@
+# PiPortal generated/runtime files
+node_modules/
+server/target/
+server/data/
+ore-ui-web/node_modules/
+web/node_modules/
+web/.next/
+.env

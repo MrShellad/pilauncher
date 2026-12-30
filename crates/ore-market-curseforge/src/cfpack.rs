@@ -101,25 +101,25 @@ pub fn parse_cfpack_file(archive_path: &Path) -> OreResult<CfpackManifest> {
     let file = std::fs::File::open(archive_path).map_err(|err| {
         OreError::Download(DownloadError::ArchiveExtraction {
             path: archive_path.to_path_buf(),
-            message: format!("无法打开 CurseForge 整合包文件：{err}"),
+            message: format!("Failed to open CurseForge modpack archive: {err}"),
         })
     })?;
     let mut archive = zip::ZipArchive::new(file).map_err(|err| {
         OreError::Download(DownloadError::ArchiveExtraction {
             path: archive_path.to_path_buf(),
-            message: format!("整合包不是有效的 ZIP 压缩包：{err}"),
+            message: format!("Modpack is not a valid ZIP archive: {err}"),
         })
     })?;
 
     let mut manifest_entry = archive.by_name("manifest.json").map_err(|err| {
         OreError::Validation(format!(
-            "CurseForge 整合包缺少 manifest.json 清单文件：{err}"
+            "CurseForge modpack is missing manifest.json: {err}"
         ))
     })?;
     let mut json_buf = String::new();
     manifest_entry
         .read_to_string(&mut json_buf)
-        .map_err(|err| OreError::Validation(format!("读取 manifest.json 失败：{err}")))?;
+        .map_err(|err| OreError::Validation(format!("Failed to read manifest.json: {err}")))?;
 
     parse_cfpack_manifest_json(&json_buf)
 }
@@ -127,18 +127,18 @@ pub fn parse_cfpack_file(archive_path: &Path) -> OreResult<CfpackManifest> {
 /// Pure parser for CurseForge `manifest.json` text (unit-testable without disk IO).
 pub fn parse_cfpack_manifest_json(raw_json: &str) -> OreResult<CfpackManifest> {
     let raw: RawCfManifest = serde_json::from_str(raw_json.trim_start_matches('\u{feff}'))
-        .map_err(|err| OreError::Validation(format!("解析 manifest.json 失败：{err}")))?;
+        .map_err(|err| OreError::Validation(format!("Failed to parse manifest.json: {err}")))?;
 
     if !raw.manifest_type.is_empty() && !raw.manifest_type.eq_ignore_ascii_case("minecraftModpack")
     {
         return Err(OreError::Validation(format!(
-            "不支持的 CurseForge 整合包类型：{}",
+            "Unsupported CurseForge modpack type: {}",
             raw.manifest_type
         )));
     }
     if raw.manifest_version != 0 && raw.manifest_version != 1 {
         return Err(OreError::Validation(format!(
-            "不支持的 CurseForge 整合包清单版本：{}",
+            "Unsupported CurseForge modpack manifest version: {}",
             raw.manifest_version
         )));
     }
@@ -146,7 +146,7 @@ pub fn parse_cfpack_manifest_json(raw_json: &str) -> OreResult<CfpackManifest> {
     let game_version = raw.minecraft.version.trim().to_owned();
     if game_version.is_empty() {
         return Err(OreError::Validation(
-            "CurseForge 整合包清单未声明 Minecraft 版本".to_owned(),
+            "CurseForge modpack manifest does not declare a Minecraft version".to_owned(),
         ));
     }
 
@@ -342,6 +342,65 @@ where
     }
 
     Ok(extracted)
+}
+
+/// Pluggable [`ore_ports::ModpackFormatAdapter`] implementation for CurseForge `.zip` modpacks.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CurseForgeModpackAdapter;
+
+impl ore_ports::ModpackFormatAdapter for CurseForgeModpackAdapter {
+    fn format_id(&self) -> &'static str {
+        "curseforge_zip"
+    }
+
+    fn matches_archive(&self, archive_path: &Path) -> bool {
+        let Ok(file) = std::fs::File::open(archive_path) else {
+            return false;
+        };
+        let Ok(mut archive) = zip::ZipArchive::new(file) else {
+            return false;
+        };
+        archive.by_name("manifest.json").is_ok()
+    }
+
+    fn parse_archive(&self, archive_path: &Path) -> OreResult<ore_ports::ParsedModpackArchive> {
+        let manifest = parse_cfpack_file(archive_path)?;
+        let deferred_files = manifest
+            .files
+            .into_iter()
+            .map(|f| ore_ports::ModpackDeferredFileRef {
+                project_id: f.project_id,
+                file_id: f.file_id,
+                required: f.required,
+            })
+            .collect();
+        Ok(ore_ports::ParsedModpackArchive {
+            format_id: self.format_id(),
+            name: manifest.name,
+            game_version: manifest.game_version,
+            loader_kind: manifest.loader_kind,
+            loader_version: manifest.loader_version,
+            overrides_dir: Some(manifest.overrides_dir),
+            direct_files: Vec::new(),
+            deferred_files,
+        })
+    }
+
+    fn extract_overrides(
+        &self,
+        archive_path: &Path,
+        overrides_dir: Option<&str>,
+        dest_dir: &Path,
+        cancel: &CancellationToken,
+    ) -> OreResult<u64> {
+        extract_cfpack_overrides_blocking(
+            archive_path,
+            overrides_dir.unwrap_or("overrides"),
+            dest_dir,
+            cancel,
+            |_, _, _| {},
+        )
+    }
 }
 
 #[cfg(test)]

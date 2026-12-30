@@ -1,4 +1,5 @@
 import type { InstanceDto, PlaySessionDto } from "ore/launcher";
+import { t } from "../../../i18n";
 
 export type HeatIntensity = 0 | 1 | 2 | 3 | 4;
 
@@ -211,7 +212,7 @@ export function formatCompactDuration(secs: number): string {
 
 /** Formats a UTC epoch ms timestamp into `YYYY-MM-DD HH:MM`. */
 export function formatDateTimeLabel(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "未知";
+  if (!Number.isFinite(ms) || ms <= 0) return t("common.unknown");
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
@@ -223,15 +224,15 @@ export function formatClockTime(ms: number): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** Formats a friendly Chinese relative recency headline + exact date caption. */
+/** Formats a localized relative recency headline + exact date caption. */
 export function formatRelativePlayed(
   lastPlayedAtMs: number | null,
   now: Date = new Date(),
 ): { headline: string; detail: string } {
   if (lastPlayedAtMs == null || !Number.isFinite(lastPlayedAtMs) || lastPlayedAtMs <= 0) {
     return {
-      headline: "尚未游玩",
-      detail: "点击左侧「启动游戏」开启首次冒险",
+      headline: t("instanceDetail.overview.relative.never_headline"),
+      detail: t("instanceDetail.overview.relative.never_detail"),
     };
   }
   const target = new Date(lastPlayedAtMs);
@@ -243,10 +244,26 @@ export function formatRelativePlayed(
   ).getTime();
   const diffDays = Math.round((startToday - startTarget) / 86_400_000);
   const detail = formatDateTimeLabel(lastPlayedAtMs);
-  if (diffDays <= 0) return { headline: "今天", detail };
-  if (diffDays === 1) return { headline: "昨天", detail };
-  if (diffDays < 7) return { headline: `${diffDays} 天前`, detail };
-  if (diffDays < 30) return { headline: `${Math.floor(diffDays / 7)} 周前`, detail };
+  if (diffDays <= 0) {
+    return { headline: t("instanceDetail.overview.relative.today"), detail };
+  }
+  if (diffDays === 1) {
+    return { headline: t("instanceDetail.overview.relative.yesterday"), detail };
+  }
+  if (diffDays < 7) {
+    return {
+      headline: t("instanceDetail.overview.relative.days_ago", { count: diffDays }),
+      detail,
+    };
+  }
+  if (diffDays < 30) {
+    return {
+      headline: t("instanceDetail.overview.relative.weeks_ago", {
+        count: Math.floor(diffDays / 7),
+      }),
+      detail,
+    };
+  }
   return {
     headline: `${target.getFullYear()}/${pad2(target.getMonth() + 1)}/${pad2(target.getDate())}`,
     detail,

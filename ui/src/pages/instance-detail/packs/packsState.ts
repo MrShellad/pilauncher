@@ -1,10 +1,11 @@
 import { signal } from "nsh";
 import {
-  LauncherPacks,
+  packsBridge,
   type InstalledPackDto,
   type InstanceDto,
-} from "ore/launcher";
+} from "../../../bridge";
 import type { OreIconName } from "../../../components/OreIcon";
+import { t } from "../../../i18n";
 import { formatModFileSize } from "../mods/modsState";
 
 export type ContentPackKind = "resourcepack" | "shader";
@@ -17,47 +18,98 @@ export interface PackFilterCounts {
 }
 
 export interface PackKindCopy {
-  singular: string;
-  dirName: string;
-  addButtonLabel: string;
-  importButtonLabel: string;
-  searchPlaceholder: string;
-  emptyTitle: string;
-  drawerTitle: string;
-  deleteButtonLabel: string;
-  deleteDialogTitle: string;
-  fallbackIcon: OreIconName;
-  fallbackIconColor: string;
+  readonly singular: string;
+  readonly dirName: string;
+  readonly addButtonLabel: string;
+  readonly importButtonLabel: string;
+  readonly searchPlaceholder: string;
+  readonly searchA11y: string;
+  readonly filterA11y: string;
+  readonly refreshA11y: string;
+  readonly scanningLabel: string;
+  readonly emptyTitle: string;
+  readonly emptyDesc: (slug: string) => string;
+  readonly noMatchTitle: string;
+  readonly noMatchDesc: string;
+  readonly inspectA11y: (name: string) => string;
+  readonly toggleA11y: (name: string) => string;
+  readonly drawerTitle: string;
+  readonly drawerA11y: string;
+  readonly drawerScrollA11y: string;
+  readonly enableLabel: string;
+  readonly drawerToggleA11y: (name: string) => string;
+  readonly sectionDesc: string;
+  readonly deleteButtonLabel: string;
+  readonly deleteDialogTitle: string;
+  readonly fallbackIcon: OreIconName;
+  readonly fallbackIconColor: string;
 }
 
 export function packKindCopy(kind: ContentPackKind): PackKindCopy {
-  if (kind === "resourcepack") {
-    return {
-      singular: "资源包",
-      dirName: "resourcepacks",
-      addButtonLabel: "添加资源包",
-      importButtonLabel: "导入本地 .zip",
-      searchPlaceholder: "搜索已安装资源包名称、简介或文件名...",
-      emptyTitle: "暂无已安装的资源包",
-      drawerTitle: "资源包详情",
-      deleteButtonLabel: "删除资源包",
-      deleteDialogTitle: "确认删除资源包",
-      fallbackIcon: "layers",
-      fallbackIconColor: "#C4B5FD",
-    };
-  }
+  const prefix = `instanceDetail.packs.${kind}`;
+  const isResource = kind === "resourcepack";
   return {
-    singular: "光影包",
-    dirName: "shaderpacks",
-    addButtonLabel: "添加光影包",
-    importButtonLabel: "导入本地 .zip",
-    searchPlaceholder: "搜索已安装光影包名称、简介或文件名...",
-    emptyTitle: "暂无已安装的光影包",
-    drawerTitle: "光影包详情",
-    deleteButtonLabel: "删除光影包",
-    deleteDialogTitle: "确认删除光影包",
-    fallbackIcon: "sparkles",
-    fallbackIconColor: "#FFE066",
+    get singular() {
+      return t(`${prefix}.singular`);
+    },
+    dirName: isResource ? "resourcepacks" : "shaderpacks",
+    get addButtonLabel() {
+      return t(`${prefix}.add_button`);
+    },
+    get importButtonLabel() {
+      return t(`${prefix}.import_button`);
+    },
+    get searchPlaceholder() {
+      return t(`${prefix}.search_placeholder`);
+    },
+    get searchA11y() {
+      return t(`${prefix}.search_a11y`);
+    },
+    get filterA11y() {
+      return t(`${prefix}.filter_a11y`);
+    },
+    get refreshA11y() {
+      return t(`${prefix}.refresh_a11y`);
+    },
+    get scanningLabel() {
+      return t(`${prefix}.scanning`);
+    },
+    get emptyTitle() {
+      return t(`${prefix}.empty_title`);
+    },
+    emptyDesc: (slug: string) => t(`${prefix}.empty_desc`, { slug }),
+    get noMatchTitle() {
+      return t(`${prefix}.no_match_title`);
+    },
+    get noMatchDesc() {
+      return t(`${prefix}.no_match_desc`);
+    },
+    inspectA11y: (name: string) => t(`${prefix}.inspect_a11y`, { name }),
+    toggleA11y: (name: string) => t(`${prefix}.toggle_a11y`, { name }),
+    get drawerTitle() {
+      return t(`${prefix}.drawer_title`);
+    },
+    get drawerA11y() {
+      return t(`${prefix}.drawer_a11y`);
+    },
+    get drawerScrollA11y() {
+      return t(`${prefix}.drawer_scroll_a11y`);
+    },
+    get enableLabel() {
+      return t(`${prefix}.enable_label`);
+    },
+    drawerToggleA11y: (name: string) => t(`${prefix}.drawer_toggle_a11y`, { name }),
+    get sectionDesc() {
+      return t(`${prefix}.section_desc`);
+    },
+    get deleteButtonLabel() {
+      return t(`${prefix}.delete_button`);
+    },
+    get deleteDialogTitle() {
+      return t(`${prefix}.delete_dialog_title`);
+    },
+    fallbackIcon: isResource ? "layers" : "sparkles",
+    fallbackIconColor: isResource ? "#C4B5FD" : "#FFE066",
   };
 }
 
@@ -99,7 +151,7 @@ export function createPacksStore(
     loading.set(true);
     error.set(null);
     try {
-      const list = await LauncherPacks.list(inst.id, kind);
+      const list = await packsBridge.list(inst.id, kind);
       if (seq !== loadSeq) return;
       packs.set(list);
       const currentSelected = selectedPackFile();
@@ -170,7 +222,7 @@ export function createPacksStore(
     error.set(null);
     notice.set(null);
     try {
-      const updated = await LauncherPacks.setEnabled(
+      const updated = await packsBridge.setEnabled(
         inst.id,
         kind,
         pack.fileName,
@@ -183,7 +235,7 @@ export function createPacksStore(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       error.set(msg);
-      onNotify?.("danger", `切换${copy.singular}状态失败`, msg);
+      onNotify?.("danger", t(`instanceDetail.packs.${kind}.toggle_failed`), msg);
     } finally {
       togglingFile.set(null);
     }
@@ -196,13 +248,18 @@ export function createPacksStore(
     error.set(null);
     notice.set(null);
     try {
-      const imported = await LauncherPacks.pickAndImport(inst.id, kind);
+      const imported = await packsBridge.pickAndImport(inst.id, kind);
       if (imported.length > 0) {
         const first = imported[0];
         const msg =
           imported.length === 1
-            ? `已导入${copy.singular}「${first.name}」（${first.fileName}）。`
-            : `已导入 ${imported.length} 个本地${copy.singular}文件。`;
+            ? t(`instanceDetail.packs.${kind}.imported_one`, {
+                name: first.name,
+                fileName: first.fileName,
+              })
+            : t(`instanceDetail.packs.${kind}.imported_many`, {
+                count: imported.length,
+              });
         notice.set(msg);
         onNotify?.("success", msg);
         await refresh();
@@ -210,7 +267,7 @@ export function createPacksStore(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       error.set(msg);
-      onNotify?.("danger", `导入${copy.singular}失败`, msg);
+      onNotify?.("danger", t(`instanceDetail.packs.${kind}.import_failed`), msg);
     } finally {
       importing.set(false);
     }
@@ -220,13 +277,13 @@ export function createPacksStore(
     const inst = instance();
     error.set(null);
     try {
-      const opened = await LauncherPacks.openDir(inst.id, kind);
-      notice.set(`已打开${copy.singular}目录：${opened}`);
-      onNotify?.("info", `已打开${copy.singular}目录`, opened);
+      const opened = await packsBridge.openDir(inst.id, kind);
+      notice.set(t(`instanceDetail.packs.${kind}.dir_opened_notice`, { path: opened }));
+      onNotify?.("info", t(`instanceDetail.packs.${kind}.dir_opened_title`), opened);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       error.set(msg);
-      onNotify?.("danger", `打开${copy.singular}目录失败`, msg);
+      onNotify?.("danger", t(`instanceDetail.packs.${kind}.dir_open_failed`), msg);
     }
   };
 
@@ -237,19 +294,21 @@ export function createPacksStore(
     deleting.set(true);
     error.set(null);
     try {
-      await LauncherPacks.deletePack(inst.id, kind, target.fileName);
+      await packsBridge.deletePack(inst.id, kind, target.fileName);
       if (selectedPackFile() === target.fileName) {
         selectedPackFile.set(null);
       }
       pendingDeletePack.set(null);
-      const msg = `已删除${copy.singular}「${target.name}」。`;
+      const msg = t(`instanceDetail.packs.${kind}.deleted_one`, {
+        name: target.name,
+      });
       notice.set(msg);
       onNotify?.("info", msg);
       await refresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       error.set(msg);
-      onNotify?.("danger", `删除${copy.singular}失败`, msg);
+      onNotify?.("danger", t(`instanceDetail.packs.${kind}.delete_failed`), msg);
     } finally {
       deleting.set(false);
     }

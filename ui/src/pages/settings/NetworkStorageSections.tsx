@@ -13,6 +13,7 @@ import {
   useSliderFocus,
   useTextFieldFocus,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   SettingsGroupHeader,
@@ -90,18 +91,18 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
 
   return (
     <View style={{ flexDirection: "column", width: "100%" }}>
-      <SettingsGroupHeader first={true} title="下载源与镜像" />
+      <SettingsGroupHeader first={true} title={t("settings.network.group_mirror")} />
       {/* Parent mirror selector on Level 0 (#48494A) */}
-      <SettingsRow title="元数据与资源下载源">
+      <SettingsRow title={t("settings.network.mirror_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.network.mirror"
           value={store.mirrorSource}
           options={() => [
-            { value: "official", label: "官方源" },
+            { value: "official", label: t("settings.network.mirror_official") },
             { value: "bmclapi", label: "BMCLAPI" },
-            { value: "auto_fallback", label: "自动回退" },
-            { value: "custom", label: "自定义" },
+            { value: "auto_fallback", label: t("settings.network.mirror_auto_fallback") },
+            { value: "custom", label: t("settings.network.mirror_custom") },
           ]}
           onChange={(value) => store.setDownloadMirrorSource(value)}
         />
@@ -110,23 +111,25 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
       {/* Linked custom mirror URL input on Level 1 recessed surface (#313233) */}
       {store.mirrorSource() === "custom" ? (
         <SettingsLinkedGroup level={1}>
-          <SettingsRow title="自定义镜像根地址">
+          <SettingsRow title={t("settings.network.custom_mirror_title")}>
             <TextField
               {...customMirrorFocus}
               value={store.customMirrorUrl()}
               placeholder="https://mirror.example.com"
               clearable={true}
-              accessibilityLabel="自定义镜像根地址"
+              accessibilityLabel={t("settings.network.custom_mirror_title")}
               onChange={({ value }) => store.setDownloadCustomMirrorUrl(value)}
             />
           </SettingsRow>
         </SettingsLinkedGroup>
       ) : null}
 
-      <SettingsGroupHeader title="并发与重试策略" />
+      <SettingsGroupHeader title={t("settings.network.group_concurrency")} />
       <SettingsRow
-        title="最大并发下载数"
-        valueLabel={`${store.maxConcurrency()} 并发`}
+        title={t("settings.network.max_concurrency_title")}
+        valueLabel={t("settings.network.concurrency_value", {
+          count: store.maxConcurrency(),
+        })}
       >
         <Slider
           {...maxConcurrencySliderFocus}
@@ -135,7 +138,7 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
           step={2}
           segmented={false}
           showValue={false}
-          accessibilityLabel="最大并发下载数"
+          accessibilityLabel={t("settings.network.max_concurrency_title")}
           value={store.maxConcurrency()}
           onChange={({ value }) => store.setDownloadMaxConcurrencyPreview(value)}
           onChangeEnd={({ value }) => store.setDownloadMaxConcurrency(value)}
@@ -143,8 +146,10 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
       </SettingsRow>
 
       <SettingsRow
-        title="最大并发磁盘写入数"
-        valueLabel={`${store.maxConcurrentWrites()} 并发`}
+        title={t("settings.network.max_writes_title")}
+        valueLabel={t("settings.network.concurrency_value", {
+          count: store.maxConcurrentWrites(),
+        })}
       >
         <Slider
           {...maxWritesSliderFocus}
@@ -153,37 +158,37 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
           step={2}
           segmented={false}
           showValue={false}
-          accessibilityLabel="最大并发磁盘写入数"
+          accessibilityLabel={t("settings.network.max_writes_title")}
           value={store.maxConcurrentWrites()}
           onChange={({ value }) => store.setDownloadMaxConcurrentWritesPreview(value)}
           onChangeEnd={({ value }) => store.setDownloadMaxConcurrentWrites(value)}
         />
       </SettingsRow>
 
-      <SettingsRow title="失败自动重试次数">
+      <SettingsRow title={t("settings.network.retry_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.network.retry"
           value={store.retryCount}
           options={() => [
-            { value: "1", label: "1 次" },
-            { value: "3", label: "3 次" },
-            { value: "5", label: "5 次" },
+            { value: "1", label: t("settings.network.retry_times", { count: 1 }) },
+            { value: "3", label: t("settings.network.retry_times", { count: 3 }) },
+            { value: "5", label: t("settings.network.retry_times", { count: 5 }) },
           ]}
           onChange={(value) => store.setDownloadRetryCount(value)}
         />
       </SettingsRow>
 
-      <SettingsGroupHeader title="网络代理" />
+      <SettingsGroupHeader title={t("settings.network.group_proxy")} />
       {/* Parent proxy mode selector on Level 0 (#48494A) */}
-      <SettingsRow title="代理模式">
+      <SettingsRow title={t("settings.network.proxy_mode_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.network.proxy"
           value={store.proxyMode}
           options={() => [
-            { value: "system", label: "跟随系统" },
-            { value: "direct", label: "直连" },
+            { value: "system", label: t("common.system") },
+            { value: "direct", label: t("settings.network.proxy_direct") },
             { value: "http", label: "HTTP" },
             { value: "socks5", label: "SOCKS5" },
           ]}
@@ -194,12 +199,12 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
       {/* Linked custom proxy endpoint & credentials on Level 1 recessed surface (#313233) */}
       {usesCustomProxy() ? (
         <SettingsLinkedGroup level={1}>
-          <SettingsRow title="代理服务器地址">
+          <SettingsRow title={t("settings.network.proxy_address_title")}>
             <View class="flex-row items-center gap-3 w-full">
               <View style={{ flex: 2 }}>
                 <TextField
                   {...proxyHostFocus}
-                  label="代理主机"
+                  label={t("settings.network.proxy_host_label")}
                   value={store.proxyHost()}
                   placeholder="127.0.0.1"
                   clearable={true}
@@ -209,7 +214,7 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
               <View style={{ flex: 1 }}>
                 <TextField
                   {...proxyPortFocus}
-                  label="端口"
+                  label={t("settings.network.proxy_port_label")}
                   value={store.proxyPort()}
                   placeholder="7890"
                   onChange={({ value }) => store.setDownloadProxyPort(value)}
@@ -217,24 +222,28 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
               </View>
             </View>
           </SettingsRow>
-          <SettingsRow title="代理认证（可选）">
+          <SettingsRow title={t("settings.network.proxy_auth_title")}>
             <View class="flex-row items-center gap-3 w-full">
               <View style={{ flex: 1 }}>
                 <TextField
                   {...proxyUserFocus}
-                  label="用户名"
+                  label={t("settings.network.proxy_user_label")}
                   value={store.proxyUsername()}
-                  placeholder="留空无需认证"
+                  placeholder={t("settings.network.proxy_user_placeholder")}
                   onChange={({ value }) => store.setDownloadProxyUsername(value)}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <TextField
                   {...proxyPassFocus}
-                  label="密码"
+                  label={t("settings.network.proxy_pass_label")}
                   isPassword={true}
                   value={store.proxyPassword()}
-                  placeholder={store.hasProxyPassword() ? "已加密保存（输入以覆盖）" : "安全加密存储"}
+                  placeholder={
+                    store.hasProxyPassword()
+                      ? t("settings.network.proxy_pass_saved_placeholder")
+                      : t("settings.network.proxy_pass_default_placeholder")
+                  }
                   onChange={({ value }) => store.setDownloadProxyPassword(value)}
                 />
               </View>
@@ -247,7 +256,7 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
                 fullWidth={true}
                 onPress={store.clearDownloadProxyPassword}
               >
-                清除已加密保存的代理密码
+                {t("settings.network.clear_proxy_password")}
               </Button>
             ) : null}
           </SettingsRow>
@@ -262,7 +271,7 @@ export function NetworkSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={store.openConnectivityDialog}
         >
-          测试下载源连通性（DNS · 源 · CDN）
+          {t("settings.network.test_connectivity")}
         </Button>
       </SettingsRow>
     </View>
@@ -308,22 +317,34 @@ export function StorageSection(props: { store: SettingsUiStore }) {
   const openRootDirFocus = useFocusable(
     SETTINGS_SCOPE_ID,
     "settings.storage.dir_root",
-    { onActivate: () => void store.openStorageDir("root", "数据根目录") },
+    {
+      onActivate: () =>
+        void store.openStorageDir("root", t("settings.storage.dir_root")),
+    },
   );
   const openInstancesDirFocus = useFocusable(
     SETTINGS_SCOPE_ID,
     "settings.storage.dir_instances",
-    { onActivate: () => void store.openStorageDir("instances", "实例目录") },
+    {
+      onActivate: () =>
+        void store.openStorageDir("instances", t("settings.storage.dir_instances")),
+    },
   );
   const openPoolsDirFocus = useFocusable(
     SETTINGS_SCOPE_ID,
     "settings.storage.dir_pools",
-    { onActivate: () => void store.openStorageDir("shared_pools", "资源池目录") },
+    {
+      onActivate: () =>
+        void store.openStorageDir("shared_pools", t("settings.storage.dir_pools")),
+    },
   );
   const openLogsDirFocus = useFocusable(
     SETTINGS_SCOPE_ID,
     "settings.storage.dir_logs",
-    { onActivate: () => void store.openStorageDir("logs", "日志目录") },
+    {
+      onActivate: () =>
+        void store.openStorageDir("logs", t("settings.storage.dir_logs")),
+    },
   );
   const clearCacheFocus = useFocusable(
     SETTINGS_SCOPE_ID,
@@ -336,16 +357,20 @@ export function StorageSection(props: { store: SettingsUiStore }) {
 
   return (
     <View style={{ flexDirection: "column", width: "100%" }}>
-      <SettingsGroupHeader first={true} title="数据根目录" />
-      <SettingsRow title="启动器数据目录">
+      <SettingsGroupHeader first={true} title={t("settings.storage.group_data_root")} />
+      <SettingsRow title={t("settings.storage.data_root_title")}>
         <TextFieldWithButton
           {...dataRootFocus}
           value={store.dataRootPath()}
           isReadOnly={store.isAndroid}
           isButtonDisabled={store.isChangingDataRoot()}
-          buttonLabel={store.isAndroid ? "复制路径" : "更改目录"}
+          buttonLabel={
+            store.isAndroid
+              ? t("settings.storage.btn_copy_path")
+              : t("settings.storage.btn_change_dir")
+          }
           buttonVariant="secondary"
-          accessibilityLabel="启动器数据目录路径"
+          accessibilityLabel={t("settings.storage.data_root_a11y")}
           onChange={({ value }) => store.dataRootPath.set(value)}
           onSubmit={({ value }) => {
             if (!store.isAndroid) {
@@ -368,8 +393,12 @@ export function StorageSection(props: { store: SettingsUiStore }) {
             level={1}
             text={
               store.dataRootRestartRequired()
-                ? `新数据根目录将在重启启动器后生效（当前会话仍运行于：${store.activeDataRootPath()}）。`
-                : `当前使用自定义数据根目录（默认路径：${store.defaultDataRootPath()}）。`
+                ? t("settings.storage.notice_restart_required", {
+                    active: store.activeDataRootPath(),
+                  })
+                : t("settings.storage.notice_custom_active", {
+                    defaultPath: store.defaultDataRootPath(),
+                  })
             }
           />
           <SettingsRow>
@@ -381,38 +410,46 @@ export function StorageSection(props: { store: SettingsUiStore }) {
               isLoading={store.isChangingDataRoot()}
               onPress={() => void store.resetDataRootToDefault()}
             >
-              恢复默认数据目录
+              {t("settings.storage.reset_data_root")}
             </Button>
           </SettingsRow>
         </SettingsLinkedGroup>
       ) : null}
 
       <SettingsGroupHeader
-        title="空间占用明细"
+        title={t("settings.storage.group_usage")}
         trailing={
           <Text style={TYPO.caption}>
-            {stats().loaded ? `总计 ${stats().total}` : "待统计"}
+            {stats().loaded
+              ? t("settings.storage.total_summary", { total: stats().total })
+              : t("settings.state.storage_pending")}
           </Text>
         }
       />
       <SettingsRow>
         <DescriptionList bordered={false}>
-          <StatItem label="实例隔离目录（instances/）" value={stats().instances} />
           <StatItem
-            label="全局共享资源池（assets · libraries · versions）"
+            label={t("settings.storage.stat_instances")}
+            value={stats().instances}
+          />
+          <StatItem
+            label={t("settings.storage.stat_shared_pools")}
             value={stats().sharedPools}
             striped={true}
           />
-          <StatItem label="托管 Java 运行时（runtime/java/）" value={stats().managedJava} />
           <StatItem
-            label="元数据与下载缓存（cache/）"
+            label={t("settings.storage.stat_managed_java")}
+            value={stats().managedJava}
+          />
+          <StatItem
+            label={t("settings.storage.stat_cache")}
             value={stats().cache}
             striped={true}
           />
-          <StatItem label="运行日志（logs/）" value={stats().logs} />
+          <StatItem label={t("settings.storage.stat_logs")} value={stats().logs} />
           <StatItem
-            label="全局配置文件"
-            value="settings.json（内存缓存）"
+            label={t("settings.storage.stat_config_file")}
+            value={t("settings.storage.stat_config_value")}
             striped={true}
           />
         </DescriptionList>
@@ -425,13 +462,13 @@ export function StorageSection(props: { store: SettingsUiStore }) {
           isLoading={store.isLoadingStorageStats()}
           onPress={() => void store.refreshStorageStats(true)}
         >
-          刷新空间占用统计
+          {t("settings.storage.refresh_stats")}
         </Button>
       </SettingsRow>
 
       {!store.isAndroid ? (
         <View style={{ flexDirection: "column", width: "100%" }}>
-          <SettingsGroupHeader title="快捷打开目录" />
+          <SettingsGroupHeader title={t("settings.storage.group_quick_dirs")} />
           <SettingsRow>
             <View class="flex-col gap-3 w-full">
               <View class="flex-row items-center gap-3 w-full">
@@ -442,9 +479,11 @@ export function StorageSection(props: { store: SettingsUiStore }) {
                     size="md"
                     fullWidth={true}
                     isLoading={store.openingStorageDir() === "root"}
-                    onPress={() => void store.openStorageDir("root", "数据根目录")}
+                    onPress={() =>
+                      void store.openStorageDir("root", t("settings.storage.dir_root"))
+                    }
                   >
-                    数据根目录
+                    {t("settings.storage.dir_root")}
                   </Button>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -454,9 +493,14 @@ export function StorageSection(props: { store: SettingsUiStore }) {
                     size="md"
                     fullWidth={true}
                     isLoading={store.openingStorageDir() === "instances"}
-                    onPress={() => void store.openStorageDir("instances", "实例目录")}
+                    onPress={() =>
+                      void store.openStorageDir(
+                        "instances",
+                        t("settings.storage.dir_instances"),
+                      )
+                    }
                   >
-                    实例目录
+                    {t("settings.storage.dir_instances")}
                   </Button>
                 </View>
               </View>
@@ -468,9 +512,14 @@ export function StorageSection(props: { store: SettingsUiStore }) {
                     size="md"
                     fullWidth={true}
                     isLoading={store.openingStorageDir() === "shared_pools"}
-                    onPress={() => void store.openStorageDir("shared_pools", "资源池目录")}
+                    onPress={() =>
+                      void store.openStorageDir(
+                        "shared_pools",
+                        t("settings.storage.dir_pools"),
+                      )
+                    }
                   >
-                    资源池目录
+                    {t("settings.storage.dir_pools")}
                   </Button>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -480,9 +529,11 @@ export function StorageSection(props: { store: SettingsUiStore }) {
                     size="md"
                     fullWidth={true}
                     isLoading={store.openingStorageDir() === "logs"}
-                    onPress={() => void store.openStorageDir("logs", "日志目录")}
+                    onPress={() =>
+                      void store.openStorageDir("logs", t("settings.storage.dir_logs"))
+                    }
                   >
-                    日志目录
+                    {t("settings.storage.dir_logs")}
                   </Button>
                 </View>
               </View>
@@ -491,7 +542,7 @@ export function StorageSection(props: { store: SettingsUiStore }) {
         </View>
       ) : null}
 
-      <SettingsGroupHeader title="缓存清理与维护" />
+      <SettingsGroupHeader title={t("settings.storage.group_maintenance")} />
       <SettingsRow>
         <Button
           {...clearCacheFocus}
@@ -501,7 +552,7 @@ export function StorageSection(props: { store: SettingsUiStore }) {
           isLoading={store.isClearingCache()}
           onPress={() => store.clearCacheDialogOpen.set(true)}
         >
-          清理下载临时文件与元数据缓存
+          {t("settings.storage.clear_cache")}
         </Button>
       </SettingsRow>
     </View>

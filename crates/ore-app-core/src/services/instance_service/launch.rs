@@ -8,10 +8,9 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use ore_domain::{
     AuthProviderKind, CpuArch, EditionInstanceConfig, Instance, InstanceStatus, JavaError,
-    JavaRuntime, LaunchError, OreError, OreResult,
+    JavaRuntime, LaunchError, OreError, OreResult, select_best_runtime,
 };
 use ore_event::{EventBus, OreEvent};
-use ore_java::select_best_runtime;
 use ore_ports::{
     GameExitOutcome, GameLogCallback, GameLogLine, GameLogStream, InstanceRepository,
     LaunchRequest, PlaySessionRecord, PlaySessionRepository, RunningGameHandle,
@@ -55,6 +54,8 @@ pub struct InstanceRuntimeSnapshot {
     pub last_exit_code: Option<i32>,
     /// Sanitized crash hint or exit summary from the most recent session, if abnormal.
     pub last_crash_summary: Option<String>,
+    /// Optional structured localization payload for [`Self::last_crash_summary`].
+    pub last_crash_i18n: Option<ore_domain::LocalizedText>,
 }
 
 pub(super) struct RunningGameControl {
@@ -72,14 +73,14 @@ impl InstanceService {
         })?;
         if instance.status == InstanceStatus::Installing {
             return Err(OreError::Validation(format!(
-                "实例「{}」正在部署中，请等待部署完成后启动",
+                "Instance \"{}\" is currently deploying; please wait until deployment completes.",
                 instance.name
             )));
         }
         if instance.status == InstanceStatus::Running || self.running_games.read().contains_key(&id)
         {
             return Err(OreError::Validation(format!(
-                "实例「{}」已在运行中",
+                "Instance \"{}\" is already running.",
                 instance.name
             )));
         }
@@ -91,7 +92,7 @@ impl InstanceService {
             return Err(OreError::Launch(LaunchError::MissingRequiredFiles {
                 instance_id: id,
                 detail: format!(
-                    "实例「{}」尚有 {} 个必要文件缺失或未完成部署，请先部署或修复",
+                    "Instance \"{}\" is missing {} required file(s) or deployment is incomplete; please deploy or repair first.",
                     instance.name,
                     readiness.total_missing_files.max(1)
                 ),
@@ -114,8 +115,8 @@ impl InstanceService {
             .map(|rt| rt.path.clone())
             .unwrap_or_default();
         let mode_label = match account.provider {
-            AuthProviderKind::Microsoft => "微软正版",
-            AuthProviderKind::Offline => "离线模式",
+            AuthProviderKind::Microsoft => "Microsoft",
+            AuthProviderKind::Offline => "Offline",
         };
 
         self.last_exits.write().remove(&id);
@@ -131,7 +132,7 @@ impl InstanceService {
                     timestamp: started_at,
                     stream: GameLogStream::Launcher,
                     line: format!(
-                        "正在启动 {} (Minecraft {}) · 账号: {} [{}] · Java: {}",
+                        "Launching {} (Minecraft {}) · Account: {} [{}] · Java: {}",
                         instance.name,
                         instance.game_version,
                         account.username,
@@ -203,7 +204,7 @@ impl InstanceService {
         self.append_launcher_log(
             id,
             format!(
-                "游戏进程已启动 (PID: {})",
+                "Game process started (PID: {})",
                 pid.map(|v| v.to_string())
                     .unwrap_or_else(|| "unknown".to_owned())
             ),
@@ -275,7 +276,8 @@ impl InstanceService {
             pid,
             logs,
             last_exit_code: last_exit.as_ref().and_then(|e| e.exit_code),
-            last_crash_summary: last_exit.and_then(|e| e.crash_summary),
+            last_crash_summary: last_exit.as_ref().and_then(|e| e.crash_summary.clone()),
+            last_crash_i18n: last_exit.and_then(|e| e.crash_summary_i18n),
         })
     }
 
@@ -292,6 +294,7 @@ impl InstanceService {
             ore_ports::GameExitOutcome {
                 exit_code,
                 crash_summary,
+                crash_summary_i18n: None,
                 duration_secs: 1,
             },
         );
@@ -331,13 +334,14 @@ impl InstanceService {
         session_start: &PlaySessionRecord,
         err_msg: &str,
     ) {
-        self.append_launcher_log(id, format!("启动失败：{err_msg}"));
+        self.append_launcher_log(id, format!("Launch failed: {err_msg}"));
         self.last_exits.write().insert(
             id,
             GameExitOutcome {
                 exit_code: None,
                 duration_secs: 0,
                 crash_summary: Some(err_msg.to_owned()),
+                crash_summary_i18n: None,
             },
         );
         let _ = self.repo.update_status(id, InstanceStatus::Ready).await;
@@ -396,7 +400,7 @@ fn spawn_exit_supervisor(
                             GameLogLine {
                                 timestamp: Utc::now(),
                                 stream: GameLogStream::Launcher,
-                                line: "已收到停止请求，正在终止游戏进程...".to_owned(),
+                                line: "Stop requested; terminating game process...".to_owned(),
                             },
                         );
                     }
@@ -417,21 +421,22 @@ fn spawn_exit_supervisor(
                     .signed_duration_since(started_at)
                     .num_seconds()
                     .max(0) as u64,
-                crash_summary: Some(format!("进程监控异常：{err}")),
+                crash_summary: Some(format!("Process supervisor error: {err}")),
+                crash_summary_i18n: None,
             },
         };
 
         let exit_note = match (&final_outcome.exit_code, &final_outcome.crash_summary) {
             (Some(0), None) => format!(
-                "游戏正常退出 (退出码 0，本次游玩 {} 秒)",
+                "Game exited cleanly (exit code 0, played {}s)",
                 final_outcome.duration_secs
             ),
             (code, Some(summary)) => format!(
-                "游戏异常退出 (退出码 {:?}，耗时 {} 秒)：{}",
+                "Game exited abnormally (exit code {:?}, {}s): {}",
                 code, final_outcome.duration_secs, summary
             ),
             (code, None) => format!(
-                "游戏已退出 (退出码 {:?}，耗时 {} 秒)",
+                "Game exited (exit code {:?}, {}s)",
                 code, final_outcome.duration_secs
             ),
         };

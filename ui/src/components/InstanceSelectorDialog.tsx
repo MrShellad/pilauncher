@@ -14,6 +14,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../focus";
+import { t } from "../i18n";
 import { InstanceListRow } from "./InstanceListRow";
 
 interface InstanceSelectorDialogProps {
@@ -73,8 +74,18 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
         }
       },
       legend: () => [
-        { action: "confirm", label: creating() ? "确认创建" : "选择 / 确认" },
-        { action: "back", label: creating() ? "返回列表" : "关闭弹窗" },
+        {
+          action: "confirm",
+          label: creating()
+            ? t("instances.selector.legend_confirm_create")
+            : t("instances.selector.legend_select_confirm"),
+        },
+        {
+          action: "back",
+          label: creating()
+            ? t("instances.selector.legend_back_list")
+            : t("instances.selector.legend_close_dialog"),
+        },
       ],
     },
     props.open,
@@ -104,7 +115,7 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
   return (
     <Dialog
       open={props.open()}
-      title="选择或管理游戏实例"
+      title={t("instances.selector.title")}
       footerLayout="stacked"
       maxWidth={680}
       onOpenChange={({ open }) => {
@@ -117,11 +128,11 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
         <View class="flex-col gap-2 w-full">
           {creating() ? (
             <Button {...primaryFocus} variant="hero" onPress={handleConfirmCreate}>
-              确认创建并选中
+              {t("instances.selector.confirm_create_select")}
             </Button>
           ) : (
             <Button {...primaryFocus} variant="primary" onPress={() => creating.set(true)}>
-              新建原版 Java 实例
+              {t("instances.selector.new_vanilla_cta")}
             </Button>
           )}
           <Button
@@ -135,12 +146,12 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
               }
             }}
           >
-            {creating() ? "返回实例列表" : "关闭"}
+            {creating() ? t("instances.list.back_to_list") : t("common.close")}
           </Button>
         </View>
       }
     >
-      <ScrollArea maxHeight={340} accessibilityLabel="实例选择弹窗内容">
+      <ScrollArea maxHeight={340} accessibilityLabel={t("instances.selector.scroll_a11y")}>
         <View
           onMouseMove={handlePointerMotionEvent}
           onMouseUp={recordPointerClick}
@@ -149,18 +160,18 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
           {creating() ? (
             <View class="flex-col gap-3 w-full">
               <Text style={{ fontSize: 13, color: "#D0D1D4" }}>
-                已预填默认名称与版本，手柄用户可直接点击下方「确认创建并选中」。
+                {t("instances.selector.prefilled_hint")}
               </Text>
               <TextField
                 {...nameFieldFocus}
-                label="实例名称"
+                label={t("instances.selector.name_label")}
                 isRequired={true}
                 value={draftName()}
                 onChange={({ value }) => draftName.set(value)}
               />
               <TextField
                 {...versionFieldFocus}
-                label="Minecraft 版本 (Vanilla)"
+                label={t("instances.selector.version_vanilla_label")}
                 isRequired={true}
                 value={draftVersion()}
                 onChange={({ value }) => draftVersion.set(value)}
@@ -168,8 +179,8 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
             </View>
           ) : props.instances().length === 0 ? (
             <EmptyState
-              title="暂无可用实例"
-              description="点击下方「新建原版 Java 实例」创建你的第一个 Minecraft 实例。"
+              title={t("instances.selector.empty_title")}
+              description={t("instances.selector.empty_desc")}
               compact={true}
               bordered={true}
             />
@@ -186,7 +197,7 @@ export function InstanceSelectorDialog(props: InstanceSelectorDialogProps) {
                     focusId={`selector.inst.${inst.id}`}
                     autoFocus={isSelected || (props.selectedId() === null && idx === 0)}
                     compact={true}
-                    selectedBadgeLabel="★ 当前实例"
+                    selectedBadgeLabel={t("instances.badge.current")}
                     onPress={() => {
                       props.onSelect(inst.id);
                       props.onClose();

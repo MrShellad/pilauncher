@@ -439,6 +439,7 @@ fn make_install_snapshot(
         task_id,
         instance_id: Some(inst_uuid),
         title: "部署 Minecraft 1.21.4 (1.21.4)".to_owned(),
+        title_i18n: None,
         task_kind: ore_domain::TaskKind::InstallInstance,
         resource_kind: ore_domain::ResourceKind::MinecraftClient,
         phase: if completed {
@@ -454,6 +455,7 @@ fn make_install_snapshot(
         current_step_index: if completed { 4 } else { 1 },
         steps: Vec::new(),
         status_message: None,
+        status_i18n: None,
         completed_items,
         total_items: 60,
         failed_items: 0,

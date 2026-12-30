@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use ore_domain::{
-    ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot, TaskRunState, TaskStage,
-    TaskStepSnapshot, TaskStepState,
+    LocalizedText, ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot, TaskRunState,
+    TaskStage, TaskStepSnapshot, TaskStepState,
 };
 use ore_event::{EventBus, OreEvent};
 use ore_ports::ProgressCallback;
@@ -23,6 +23,7 @@ pub struct ProgressTracker {
     task_id: Uuid,
     instance_id: Option<Uuid>,
     title: String,
+    title_i18n: Option<LocalizedText>,
     task_kind: TaskKind,
     resource_kind: ResourceKind,
     total_items: u64,
@@ -33,6 +34,7 @@ pub struct ProgressTracker {
     stage: Mutex<TaskStage>,
     active_file: Mutex<Option<String>>,
     status_message: Mutex<Option<String>>,
+    status_i18n: Mutex<Option<LocalizedText>>,
     steps: Mutex<Vec<TaskStepSnapshot>>,
     current_step_index: AtomicU64,
     speed: Mutex<SpeedEstimator>,
@@ -56,6 +58,7 @@ impl ProgressTracker {
         task_id: Uuid,
         instance_id: Option<Uuid>,
         title: String,
+        title_i18n: Option<LocalizedText>,
         task_kind: TaskKind,
         resource_kind: ResourceKind,
         initial_stage: TaskStage,
@@ -71,6 +74,7 @@ impl ProgressTracker {
             task_id,
             instance_id,
             title,
+            title_i18n,
             task_kind,
             resource_kind,
             total_items,
@@ -81,6 +85,7 @@ impl ProgressTracker {
             stage: Mutex::new(initial_stage),
             active_file: Mutex::new(None),
             status_message: Mutex::new(None),
+            status_i18n: Mutex::new(None),
             steps: Mutex::new(initial_steps),
             current_step_index: AtomicU64::new(0),
             speed: Mutex::new(SpeedEstimator::default()),
@@ -139,17 +144,34 @@ impl ProgressTracker {
     /// Updates the concise human-readable status message for non-transfer phases.
     pub fn set_status_message(&self, msg: Option<String>) {
         *self.status_message.lock() = msg;
+        *self.status_i18n.lock() = None;
+    }
+
+    /// Updates the status message with a structured [`LocalizedText`] payload.
+    pub fn set_status_i18n(&self, loc: LocalizedText) {
+        *self.status_message.lock() = Some(loc.fallback.clone());
+        *self.status_i18n.lock() = Some(loc);
     }
 
     /// Updates per-entry archive extraction progress (throttled by the 100ms ticker).
     pub fn set_extraction_progress(&self, done: u64, total: u64, entry_name: &str) {
         *self.active_file.lock() = Some(entry_name.to_owned());
-        let msg = if total > 0 {
-            format!("下载完成，正在解压 ({done} / {total})")
+        let loc = if total > 0 {
+            LocalizedText::new(
+                "tasks.msg.extracting_progress_total",
+                format!("Download complete, extracting ({done} / {total})"),
+            )
+            .with_param("done", done)
+            .with_param("total", total)
         } else {
-            format!("下载完成，正在解压 ({done} 项)")
+            LocalizedText::new(
+                "tasks.msg.extracting_progress_done",
+                format!("Download complete, extracting ({done} items)"),
+            )
+            .with_param("done", done)
         };
-        *self.status_message.lock() = Some(msg);
+        *self.status_message.lock() = Some(loc.fallback.clone());
+        *self.status_i18n.lock() = Some(loc);
         self.sync_steps_for_phase(
             TaskPhase::Extracting,
             Some((done, total)),
@@ -293,6 +315,7 @@ impl ProgressTracker {
             task_id: self.task_id,
             instance_id: self.instance_id,
             title: self.title.clone(),
+            title_i18n: self.title_i18n.clone(),
             task_kind: self.task_kind,
             resource_kind: self.resource_kind,
             phase,
@@ -300,6 +323,7 @@ impl ProgressTracker {
             current_step_index: self.current_step_index.load(Ordering::Relaxed) as u32,
             steps: steps_snapshot,
             status_message: self.status_message.lock().clone(),
+            status_i18n: self.status_i18n.lock().clone(),
             completed_items,
             total_items: self.total_items,
             failed_items,

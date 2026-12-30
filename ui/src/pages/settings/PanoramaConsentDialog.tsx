@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button, Dialog } from "nsh-oreui";
 import { useFocusScope, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { uiThemePalette } from "../../layout/themePalette";
 import { TYPO } from "../../layout/typography";
 import { pxBorder, rem } from "../../layout/uiScale";
@@ -24,8 +25,8 @@ export function PanoramaConsentDialog(props: { store: SettingsUiStore }) {
       defaultFocusId: "panorama_consent.confirm",
       onBack: closeDialog,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("common.cancel") },
       ],
     },
     () => store.panoramaConsentDialogOpen(),
@@ -50,7 +51,7 @@ export function PanoramaConsentDialog(props: { store: SettingsUiStore }) {
   return (
     <Dialog
       open={store.panoramaConsentDialogOpen()}
-      title="授权读取本机游戏全景背景"
+      title={t("settings.panorama_consent.title")}
       footerLayout="stacked"
       maxWidth={560}
       onOpenChange={({ open }) => store.panoramaConsentDialogOpen.set(open)}
@@ -63,7 +64,7 @@ export function PanoramaConsentDialog(props: { store: SettingsUiStore }) {
             fullWidth={true}
             onPress={store.confirmGamePanoramaConsent}
           >
-            同意并启用 MC 动态全景
+            {t("settings.panorama_consent.confirm_btn")}
           </Button>
           <Button
             {...cancelFocus}
@@ -72,14 +73,14 @@ export function PanoramaConsentDialog(props: { store: SettingsUiStore }) {
             fullWidth={true}
             onPress={closeDialog}
           >
-            取消
+            {t("common.cancel")}
           </Button>
         </View>
       }
     >
       <View style={{ flexDirection: "column", gap: rem(1.2), width: "100%" }}>
         <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
-          启用前请确认以下只读访问与版权说明：
+          {t("settings.panorama_consent.intro")}
         </Text>
         <View
           style={{
@@ -94,14 +95,13 @@ export function PanoramaConsentDialog(props: { store: SettingsUiStore }) {
           }}
         >
           <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-            • 启动器不内置、不联网下载、不复制或导出任何游戏全景贴图文件。
+            {t("settings.panorama_consent.bullet_1")}
           </Text>
           <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-            • 仅在已登录微软正版账号状态下，只读加载本机已安装 Minecraft Java
-            版客户端核心或实例材质包中的标准 PNG 全景图（panorama_0..5.png）。
+            {t("settings.panorama_consent.bullet_2")}
           </Text>
           <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-            • 贴图版权归 Mojang / Microsoft 及对应材质包作者所有，仅限个人本机展示；切换至非首页或运行游戏时将自动暂停旋转以节省功耗，可随时关闭或撤回授权。
+            {t("settings.panorama_consent.bullet_3")}
           </Text>
         </View>
       </View>

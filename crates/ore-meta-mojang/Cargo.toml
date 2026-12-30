@@ -15,7 +15,6 @@ chrono.workspace = true
 hex.workspace = true
 ore-domain.workspace = true
 ore-ports.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true

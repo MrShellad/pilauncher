@@ -28,6 +28,16 @@ pub trait MusicCatalogSource: Send + Sync {
     fn scan(&self) -> OreResult<Vec<AudioTrackEntry>>;
 }
 
+/// Port coordinating read-only scanning of both local game menu music and user custom folders,
+/// keeping `ore-app-core`'s `AudioService` decoupled from concrete `ore-audio` catalog types.
+pub trait MusicCatalogScanner: Send + Sync {
+    /// Scans read-only local Minecraft Java Edition main menu music assets.
+    fn scan_local_game_menu(&self) -> OreResult<Vec<AudioTrackEntry>>;
+
+    /// Scans a user-selected custom music folder (returns empty when `folder` is `None`).
+    fn scan_custom_folder(&self, folder: Option<&Path>) -> OreResult<Vec<AudioTrackEntry>>;
+}
+
 /// Pluggable low-level audio playback engine (`rodio` in production, `null` in headless tests).
 pub trait AudioPlaybackBackend: Send + Sync {
     /// Starts streaming `path` from the beginning at `volume` (`0.0..=1.0`), replacing any

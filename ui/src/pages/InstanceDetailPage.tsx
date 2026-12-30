@@ -13,8 +13,10 @@ import {
   useFocusScope,
   useFocusable,
 } from "../focus";
+import { t } from "../i18n";
 import { DownloadsPage } from "./DownloadsPage";
 import { EnvironmentSection } from "./instance-detail/EnvironmentSection";
+import { ExportSection } from "./instance-detail/ExportSection";
 import { IntegrityCheckDialog } from "./instance-detail/IntegrityCheckDialog";
 import { InstanceInfoSection } from "./instance-detail/InstanceInfoSection";
 import { OverviewSection } from "./instance-detail/overview/OverviewSection";
@@ -79,12 +81,20 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
       const currentFocus = getScopeFocusedId(DETAIL_SCOPE_ID);
       const inRightPane = Boolean(currentFocus && !isSidebarNode(currentFocus));
       return [
-        { action: "confirm", label: "确认" },
+        { action: "confirm", label: t("common.confirm") },
         {
           action: "primary_action",
-          label: store.instance().status === "running" ? "快速停止" : "快速启动",
+          label:
+            store.instance().status === "running"
+              ? t("instanceDetail.legend_quick_stop")
+              : t("instanceDetail.legend_quick_launch"),
         },
-        { action: "back", label: inRightPane ? "返回导航栏" : "返回" },
+        {
+          action: "back",
+          label: inRightPane
+            ? t("instanceDetail.legend_back_nav")
+            : t("common.back"),
+        },
       ];
     },
   });
@@ -123,7 +133,7 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
         onCoverRef={props.onCoverRef}
         hideCover={props.hideCover}
         instantCover={Boolean(props.onCoverRef)}
-        sidebarLabel="实例详情导航栏"
+        sidebarLabel={t("instanceDetail.sidebar_a11y")}
         sidebarHeaderExtra={
           <View style={{ width: "100%", paddingTop: 2, paddingBottom: 4 }}>
             <Button
@@ -141,7 +151,9 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
               }
               onPress={store.handleLaunchInstance}
             >
-              {store.instance().status === "running" ? "停止游戏" : "启动游戏"}
+              {store.instance().status === "running"
+                ? t("instanceDetail.cta_stop_game")
+                : t("instanceDetail.cta_launch_game")}
             </Button>
           </View>
         }
@@ -191,7 +203,7 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
             <LogsSection store={store} />
           </View>
         ) : (
-          <ScrollArea accessibilityLabel="实例详情内容">
+          <ScrollArea accessibilityLabel={t("instanceDetail.content_scroll_a11y")}>
             <View class="flex-col gap-4 pb-4 w-full">
               {store.effectiveSection() === "overview" ? (
                 <OverviewSection store={store} />
@@ -201,6 +213,9 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
               ) : null}
               {store.effectiveSection() === "environment" ? (
                 <EnvironmentSection store={store} />
+              ) : null}
+              {store.effectiveSection() === "export" ? (
+                <ExportSection store={store} />
               ) : null}
               {store.effectiveSection() === "mods" ? (
                 <ModsSection store={store} />

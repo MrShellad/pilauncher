@@ -9,6 +9,7 @@ import {
 } from "../../../components/BedrockSideDrawer";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusable, useSwitchFocus } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import {
   formatModFileSize,
@@ -85,18 +86,18 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
       open={isOpen()}
       scopeId={DRAWER_SCOPE_ID}
       defaultFocusId="mod_detail.toggle"
-      title="模组详情"
-      accessibilityLabel="模组详情抽屉"
-      scrollLabel="模组详情内容"
+      title={t("instanceDetail.mods.drawer_title")}
+      accessibilityLabel={t("instanceDetail.mods.drawer_a11y")}
+      scrollLabel={t("instanceDetail.mods.drawer_scroll_a11y")}
       onClose={() => store.selectedModFile.set(null)}
       topStrip={
         activeMod() ? (
           <DrawerStatusStrip
-            label="启用此模组"
+            label={t("instanceDetail.mods.enable_mod")}
             sublabel={
               activeMod()?.enabled
-                ? "当前以 .jar 参与游戏加载"
-                : "当前已重命名为 .jar.disabled，启动时跳过"
+                ? t("instanceDetail.mods.enabled_sublabel")
+                : t("instanceDetail.mods.disabled_sublabel")
             }
             trailing={
               <Switch
@@ -106,7 +107,9 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                   store.isFileBusy(activeMod()?.fileName ?? "") ||
                   store.isFileUpdating(activeMod()?.fileName ?? "")
                 }
-                accessibilityLabel={`详情抽屉切换模组 ${activeMod()?.name ?? ""}`}
+                accessibilityLabel={t("instanceDetail.mods.drawer_toggle_a11y", {
+                  name: activeMod()?.name ?? "",
+                })}
                 onChange={({ checked }) => {
                   const target = store.selectedMod();
                   if (target) void store.toggleMod(target, checked);
@@ -127,7 +130,7 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
               prefix={<OreIcon name="package-open" size={16} color="#FFFFFF" />}
               onPress={() => void store.openModsDir()}
             >
-              打开目录
+              {t("instanceDetail.mods.open_dir")}
             </Button>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -142,7 +145,7 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                 if (target) store.pendingDeleteMod.set(target);
               }}
             >
-              删除模组
+              {t("instanceDetail.mods.delete_mod")}
             </Button>
           </View>
         </View>
@@ -170,7 +173,9 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                   <Image
                     src={activeMod()?.iconUri ?? ""}
                     style={{ width: 48, height: 48, objectFit: "contain" }}
-                    accessibilityLabel={`${activeMod()?.name ?? ""} 详情图标`}
+                    accessibilityLabel={t("instanceDetail.mods.detail_icon_a11y", {
+                      name: activeMod()?.name ?? "",
+                    })}
                   />
                 ) : (
                   <OreIcon name="package" size={24} color="#FFA94D" />
@@ -182,13 +187,17 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                   {activeMod()?.name ?? ""}
                 </Text>
                 <Text class="truncate" style={TYPO.caption}>
-                  {`v${activeMod()?.version ?? ""} · ${metadataKindLabel(activeMod()?.metadataKind ?? "unknown")}`}
+                  {`${
+                    (activeMod()?.version ?? "").trim().toLowerCase() === "unknown"
+                      ? t("instanceDetail.mods.unknown_version")
+                      : `v${activeMod()?.version ?? ""}`
+                  } · ${metadataKindLabel(activeMod()?.metadataKind ?? "unknown")}`}
                 </Text>
               </View>
 
               <Tag
                 tone={activeMod()?.enabled ? "primary" : "neutral"}
-                label={activeMod()?.enabled ? "已启用" : "已禁用"}
+                label={activeMod()?.enabled ? t("common.enabled") : t("common.disabled")}
               />
             </View>
           </DrawerSectionCard>
@@ -198,14 +207,20 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
             <DrawerSectionCard tone="recessed">
               <View class="flex-col gap-2 w-full">
                 <View class="flex-row items-center justify-between gap-2 w-full">
-                  <Text style={TYPO.bodyActive}>发现可用更新</Text>
+                  <Text style={TYPO.bodyActive}>{t("instanceDetail.mods.update_card_title")}</Text>
                   <Tag
                     tone="primary"
                     label={`v${activeMod()?.updateVersionNumber ?? ""}`}
                   />
                 </View>
                 <Text style={TYPO.caption}>
-                  {`当前版本 v${activeMod()?.version ?? ""} → 最新兼容版本 v${activeMod()?.updateVersionNumber ?? ""}`}
+                  {t("instanceDetail.mods.update_card_desc", {
+                    current:
+                      (activeMod()?.version ?? "").trim().toLowerCase() === "unknown"
+                        ? t("instanceDetail.mods.unknown_version")
+                        : activeMod()?.version ?? "",
+                    latest: activeMod()?.updateVersionNumber ?? "",
+                  })}
                 </Text>
                 <Button
                   {...updateFocus}
@@ -219,7 +234,9 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                     if (target) void store.updateMod(target);
                   }}
                 >
-                  {`更新至 v${activeMod()?.updateVersionNumber ?? ""}`}
+                  {t("instanceDetail.mods.update_to_ver", {
+                    version: activeMod()?.updateVersionNumber ?? "",
+                  })}
                 </Button>
               </View>
             </DrawerSectionCard>
@@ -228,7 +245,7 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
           {/* Description */}
           {activeMod()?.description ? (
             <DrawerSectionCard>
-              <Text style={TYPO.caption}>模组简介</Text>
+              <Text style={TYPO.caption}>{t("instanceDetail.mods.section_desc")}</Text>
               <Text style={{ ...TYPO.meta, lineHeight: 20 }}>
                 {activeMod()?.description ?? ""}
               </Text>
@@ -237,9 +254,9 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
 
           {/* Required dependencies */}
           <DrawerSectionCard>
-            <Text style={TYPO.caption}>必需前置依赖</Text>
+            <Text style={TYPO.caption}>{t("instanceDetail.mods.section_deps")}</Text>
             {(activeMod()?.requiredDeps.length ?? 0) === 0 ? (
-              <Text style={TYPO.meta}>无外部必需前置依赖</Text>
+              <Text style={TYPO.meta}>{t("instanceDetail.mods.no_deps")}</Text>
             ) : (
               <View class="flex-col gap-2 w-full">
                 {(activeMod()?.requiredDeps ?? []).map((dep) => {
@@ -274,7 +291,11 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
                               : "primary"
                         }
                         label={
-                          !enabled ? "未校验" : isMissing ? "缺失" : "已满足"
+                          !enabled
+                            ? t("instanceDetail.mods.dep_unchecked")
+                            : isMissing
+                              ? t("instanceDetail.mods.dep_missing")
+                              : t("instanceDetail.mods.dep_satisfied")
                         }
                       />
                     </View>
@@ -287,26 +308,33 @@ export function ModDetailDrawer(props: { store: ModsStore }) {
           {/* File & technical details */}
           <DrawerSectionCard>
             <DrawerMetaField label="Mod ID" value={activeMod()?.modId ?? ""} />
-            <DrawerMetaField label="版本" value={activeMod()?.version ?? ""} />
             <DrawerMetaField
-              label="作者"
+              label={t("instanceDetail.mods.meta_version")}
               value={
-                (activeMod()?.authors.length ?? 0) > 0
-                  ? (activeMod()?.authors ?? []).join("、")
-                  : "未标注"
+                (activeMod()?.version ?? "").trim().toLowerCase() === "unknown"
+                  ? t("instanceDetail.mods.unknown_version")
+                  : activeMod()?.version ?? ""
               }
             />
             <DrawerMetaField
-              label="文件大小"
+              label={t("instanceDetail.mods.meta_authors")}
+              value={
+                (activeMod()?.authors.length ?? 0) > 0
+                  ? (activeMod()?.authors ?? []).join(t("instanceDetail.mods.authors_sep"))
+                  : t("instanceDetail.mods.authors_unknown")
+              }
+            />
+            <DrawerMetaField
+              label={t("instanceDetail.mods.meta_file_size")}
               value={formatModFileSize(activeMod()?.sizeBytes ?? 0)}
             />
             <DrawerMetaField
-              label="文件名"
+              label={t("instanceDetail.mods.meta_file_name")}
               value={activeMod()?.fileName ?? ""}
               stacked={true}
             />
             <DrawerMetaField
-              label="SHA-1 校验值"
+              label={t("instanceDetail.mods.meta_sha1")}
               value={activeMod()?.sha1 ?? ""}
               stacked={true}
             />

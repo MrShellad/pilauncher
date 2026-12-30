@@ -7,6 +7,7 @@ import {
 import { OreIcon } from "../../../components/OreIcon";
 import { PlayerHeadAvatar } from "../../../components/PlayerHeadAvatar";
 import { useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -82,27 +83,31 @@ export function AccountStep(props: {
       leftWidthCompact="33%"
       leftWidthRegular="36%"
       leftMinWidth={250}
-      leftScrollLabel="微软账号登录说明"
+      leftScrollLabel={t("onboarding.account.left_scroll_a11y")}
       rightScrollable={true}
-      rightScrollLabel="微软扫码登录面板区"
+      rightScrollLabel={t("onboarding.account.right_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="user" size={18} color="#FFE066" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              微软正版账号
+              {t("onboarding.account.title")}
             </Text>
           </View>
           <Tag
             tone={isSignedIn() ? "primary" : "neutral"}
-            label={isSignedIn() ? "已登录" : "可跳过"}
+            label={
+              isSignedIn()
+                ? t("onboarding.account.badge_signed_in")
+                : t("onboarding.account.badge_skippable")
+            }
           />
         </View>
       }
       leftBody={
         <>
           <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-            使用官方 Microsoft Device Code 扫码或输入验证码完成授权，无需在掌机上输入微软密码。
+            {t("onboarding.account.intro_desc")}
           </Text>
 
           <View
@@ -116,13 +121,13 @@ export function AccountStep(props: {
             }}
           >
             <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-              • 解锁正版 Minecraft: Java Edition 一键启动与皮肤/披风同步
+              {t("onboarding.account.bullet_launch")}
             </Text>
             <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-              • 支持自动续期与多账号切换，令牌仅保存在系统密钥链/加密库
+              {t("onboarding.account.bullet_vault")}
             </Text>
             <Text style={{ ...TYPO.caption, color: pal().textSecondary }}>
-              • 若暂不登录，仍可继续完成引导、浏览模组与下载游戏资源
+              {t("onboarding.account.bullet_skip")}
             </Text>
           </View>
         </>
@@ -149,12 +154,13 @@ export function AccountStep(props: {
             <View style={{ flex: 1, flexDirection: "column", gap: rem(0.5) }}>
               <View class="flex-row items-center gap-2">
                 <Text style={{ ...TYPO.header5, color: pal().textPrimary }}>
-                  {store.activeAccount()?.username ?? "玩家"}
+                  {store.activeAccount()?.username ??
+                    t("onboarding.account.fallback_player_name")}
                 </Text>
-                <Tag tone="primary" label="微软正版已验证" />
+                <Tag tone="primary" label={t("onboarding.account.verified_badge")} />
               </View>
               <Text style={{ ...TYPO.bodyDimmer, color: pal().textSecondary }}>
-                欢迎回来！您的正版账号已激活，接下来将检查 Java 运行环境并创建首个实例。
+                {t("onboarding.account.welcome_back_desc")}
               </Text>
             </View>
           </View>
@@ -164,7 +170,7 @@ export function AccountStep(props: {
               controller={ctrl}
               msaClientConfigured={store.platformInfo.msaClientConfigured}
               compact={compact}
-              waitingCaption="等待微软授权完成，通过后自动切换为已登录状态..."
+              waitingCaption={t("onboarding.account.waiting_caption")}
             />
 
             {ctrl.showAuthCard() ? (
@@ -178,7 +184,7 @@ export function AccountStep(props: {
                     isDisabled={!ctrl.isWaiting()}
                     onPress={ctrl.handleOpenBrowser}
                   >
-                    打开验证网页
+                    {t("accounts.msa.open_browser")}
                   </Button>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -190,7 +196,9 @@ export function AccountStep(props: {
                     isDisabled={!ctrl.isWaiting()}
                     onPress={ctrl.handleCopyCode}
                   >
-                    {ctrl.manualCopyFeedback() ? "已重新复制验证码" : "复制验证码"}
+                    {ctrl.manualCopyFeedback()
+                      ? t("accounts.msa.code_recopied")
+                      : t("accounts.msa.copy_code")}
                   </Button>
                 </View>
               </View>
@@ -203,13 +211,13 @@ export function AccountStep(props: {
                 isLoading={ctrl.starting()}
                 onPress={ctrl.beginLogin}
               >
-                重新获取验证码
+                {t("accounts.msa.retry_code")}
               </Button>
             ) : !store.platformInfo.msaClientConfigured ? (
               <CalloutBanner
                 tone="info"
-                title="开发模式可直接跳过此步"
-                description="配置 ORE_MSA_CLIENT_ID 后可在首页头像菜单或「设置 → 账号与安全」随时登录。"
+                title={t("onboarding.account.dev_skip_title")}
+                description={t("onboarding.account.dev_skip_desc")}
               />
             ) : null}
           </View>
@@ -224,7 +232,7 @@ export function AccountStep(props: {
             minWidth={compact() ? undefined : 130}
             onPress={handleBack}
           >
-            上一步
+            {t("onboarding.back_prev")}
           </Button>
 
           <Button
@@ -234,7 +242,9 @@ export function AccountStep(props: {
             minWidth={compact() ? undefined : 210}
             onPress={handleSkipOrNext}
           >
-            {isSignedIn() ? "下一步：环境自检" : "稍后登录，继续下一步"}
+            {isSignedIn()
+              ? t("onboarding.account.next_signed_in")
+              : t("onboarding.account.next_skip")}
           </Button>
         </>
       }

@@ -1,5 +1,6 @@
 import { platform, safeArea, windowSize } from "nsh";
 import { Menu, isAvailable as isDesktopAvailable, titleBar } from "nsh/desktop";
+import { t } from "../i18n";
 import { activeUiScale } from "./uiScale";
 
 /**
@@ -108,7 +109,7 @@ export function setupDesktopMenuBar(): void {
       ],
     },
     {
-      label: "编辑",
+      label: t("menu.edit"),
       submenu: [
         { role: "undo" },
         { role: "redo" },
@@ -120,7 +121,7 @@ export function setupDesktopMenuBar(): void {
       ],
     },
     {
-      label: "窗口",
+      label: t("menu.window"),
       submenu: [
         { role: "minimize" },
         { role: "zoom" },

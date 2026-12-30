@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ore_domain::{
-    EditionInstanceConfig, Instance, InstanceStatus, ModLoaderKind, OreError, OreResult,
-    ResourceKind, TaskKind, TaskPhase, TaskStage,
-};
-use ore_edition_java::{
-    cleanup_incomplete_version_dir, instance_has_preserved_user_data, remove_instance_dir_safely,
+    EditionInstanceConfig, Instance, InstanceStatus, LocalizedText, ModLoaderKind, OreError,
+    OreResult, ResourceKind, TaskKind, TaskPhase, TaskStage,
 };
 use ore_event::{EventBus, OreEvent};
-use ore_ports::{EditionRuntime, InstanceReadinessReport, InstanceRepository, java_profile_id};
+use ore_ports::{
+    EditionRuntime, InstanceFilesystemGuard, InstanceReadinessReport, InstanceRepository,
+    java_profile_id,
+};
 use parking_lot::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -30,26 +30,36 @@ impl InstanceService {
         for inst in instances {
             if inst.status == InstanceStatus::Installing {
                 let instance_dir = self.paths.instance_dir(&inst.slug);
-                if instance_has_preserved_user_data(&instance_dir).await {
+                if self
+                    .fs_guard
+                    .instance_has_preserved_user_data(&instance_dir)
+                    .await
+                {
                     self.repo
                         .update_status(inst.id, InstanceStatus::Broken)
                         .await?;
                 } else {
-                    let _ =
-                        remove_instance_dir_safely(&self.paths.instances_dir, &instance_dir).await;
+                    let _ = self
+                        .fs_guard
+                        .remove_instance_dir_safely(&self.paths.instances_dir, &instance_dir)
+                        .await;
                     let profile_id = java_profile_id(
                         &inst.game_version,
                         inst.loader_kind,
                         inst.loader_version.as_deref(),
                     );
-                    let _ =
-                        cleanup_incomplete_version_dir(&self.paths.versions_dir, &profile_id).await;
-                    if profile_id != inst.game_version {
-                        let _ = cleanup_incomplete_version_dir(
-                            &self.paths.versions_dir,
-                            &inst.game_version,
-                        )
+                    let _ = self
+                        .fs_guard
+                        .cleanup_incomplete_version_dir(&self.paths.versions_dir, &profile_id)
                         .await;
+                    if profile_id != inst.game_version {
+                        let _ = self
+                            .fs_guard
+                            .cleanup_incomplete_version_dir(
+                                &self.paths.versions_dir,
+                                &inst.game_version,
+                            )
+                            .await;
                     }
                     let _ = self.repo.delete(inst.id).await;
                 }
@@ -77,6 +87,7 @@ impl InstanceService {
 
         let repo = self.repo.clone();
         let java = self.java.clone();
+        let fs_guard = self.fs_guard.clone();
         let paths = self.paths.clone();
         let events = self.events.clone();
         let active_deploys = self.active_deploys.clone();
@@ -89,6 +100,7 @@ impl InstanceService {
                 runtime.as_ref(),
                 &repo,
                 &java,
+                fs_guard.as_ref(),
                 &paths,
                 &events,
                 &active_deploys,
@@ -131,6 +143,7 @@ impl InstanceService {
             runtime.as_ref(),
             &self.repo,
             &self.java,
+            self.fs_guard.as_ref(),
             &self.paths,
             &self.events,
             &self.active_deploys,
@@ -199,13 +212,13 @@ impl InstanceService {
         })?;
         if instance.status == InstanceStatus::Installing {
             return Err(OreError::Validation(format!(
-                "实例「{}」正在部署中，请等待当前任务完成",
+                "Instance \"{}\" is currently deploying; please wait for the active task to finish.",
                 instance.name
             )));
         }
         if instance.status == InstanceStatus::Running {
             return Err(OreError::Validation(format!(
-                "实例「{}」正在运行，无法同时修复或重部署",
+                "Instance \"{}\" is currently running and cannot be repaired or redeployed.",
                 instance.name
             )));
         }
@@ -226,33 +239,96 @@ impl InstanceService {
         } else {
             format!("{} ({})", instance.name, instance.game_version)
         };
-        let title = if instance.status == InstanceStatus::Ready
+        let title_i18n = if instance.status == InstanceStatus::Ready
             || instance.status == InstanceStatus::Broken
         {
-            format!("修复并校验 {display_name}")
+            LocalizedText::new(
+                "tasks.title.repair_instance",
+                format!("Repair & Verify {display_name}"),
+            )
+            .with_param("name", display_name)
         } else {
-            format!("部署 {display_name}")
+            LocalizedText::new(
+                "tasks.title.deploy_instance",
+                format!("Deploy {display_name}"),
+            )
+            .with_param("name", display_name)
         };
         let steps = if is_modded {
             vec![
-                TaskStepSpec::new("metadata", "拉取清单", TaskPhase::Preparing),
-                TaskStepSpec::new("core", "核心与依赖", TaskPhase::Downloading),
-                TaskStepSpec::new("assets", "游戏资源", TaskPhase::Downloading),
-                TaskStepSpec::new("loader", "引导器安装", TaskPhase::Installing),
-                TaskStepSpec::new("deploy", "部署环境", TaskPhase::Extracting),
-                TaskStepSpec::new("verify", "校验就绪", TaskPhase::Installing),
+                TaskStepSpec::localized(
+                    "metadata",
+                    "tasks.steps.metadata",
+                    "Fetch Manifest",
+                    TaskPhase::Preparing,
+                ),
+                TaskStepSpec::localized(
+                    "core",
+                    "tasks.steps.core",
+                    "Core & Libraries",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "assets",
+                    "tasks.steps.assets",
+                    "Game Assets",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "loader",
+                    "tasks.steps.loader",
+                    "Mod Loader",
+                    TaskPhase::Installing,
+                ),
+                TaskStepSpec::localized(
+                    "deploy",
+                    "tasks.steps.deploy",
+                    "Deploy Env",
+                    TaskPhase::Extracting,
+                ),
+                TaskStepSpec::localized(
+                    "verify",
+                    "tasks.steps.verify_ready",
+                    "Verify Ready",
+                    TaskPhase::Installing,
+                ),
             ]
         } else {
             vec![
-                TaskStepSpec::new("metadata", "拉取清单", TaskPhase::Preparing),
-                TaskStepSpec::new("core", "核心与依赖", TaskPhase::Downloading),
-                TaskStepSpec::new("assets", "游戏资源", TaskPhase::Downloading),
-                TaskStepSpec::new("deploy", "部署环境", TaskPhase::Extracting),
-                TaskStepSpec::new("verify", "校验就绪", TaskPhase::Installing),
+                TaskStepSpec::localized(
+                    "metadata",
+                    "tasks.steps.metadata",
+                    "Fetch Manifest",
+                    TaskPhase::Preparing,
+                ),
+                TaskStepSpec::localized(
+                    "core",
+                    "tasks.steps.core",
+                    "Core & Libraries",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "assets",
+                    "tasks.steps.assets",
+                    "Game Assets",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "deploy",
+                    "tasks.steps.deploy",
+                    "Deploy Env",
+                    TaskPhase::Extracting,
+                ),
+                TaskStepSpec::localized(
+                    "verify",
+                    "tasks.steps.verify_ready",
+                    "Verify Ready",
+                    TaskPhase::Installing,
+                ),
             ]
         };
-        let spec = TaskSpec::new(
-            title,
+        let spec = TaskSpec::new_localized(
+            title_i18n,
             TaskKind::InstallInstance,
             if is_modded {
                 ResourceKind::ModLoader
@@ -283,6 +359,7 @@ async fn handle_cancelled_deploy(
     instance: &Instance,
     previous_status: InstanceStatus,
     repo: &Arc<dyn InstanceRepository>,
+    fs_guard: &dyn InstanceFilesystemGuard,
     paths: &AppPaths,
     events: &EventBus,
     handle: TaskHandle,
@@ -293,17 +370,26 @@ async fn handle_cancelled_deploy(
         instance.loader_kind,
         instance.loader_version.as_deref(),
     );
-    let _ = cleanup_incomplete_version_dir(&paths.versions_dir, &profile_id).await;
+    let _ = fs_guard
+        .cleanup_incomplete_version_dir(&paths.versions_dir, &profile_id)
+        .await;
     if profile_id != instance.game_version {
-        let _ = cleanup_incomplete_version_dir(&paths.versions_dir, &instance.game_version).await;
+        let _ = fs_guard
+            .cleanup_incomplete_version_dir(&paths.versions_dir, &instance.game_version)
+            .await;
     }
 
     let should_remove_instance = previous_status == InstanceStatus::Draft
         || (previous_status == InstanceStatus::Broken
-            && !instance_has_preserved_user_data(&instance_dir).await);
+            && !fs_guard
+                .instance_has_preserved_user_data(&instance_dir)
+                .await);
 
     if should_remove_instance {
-        if let Err(err) = remove_instance_dir_safely(&paths.instances_dir, &instance_dir).await {
+        if let Err(err) = fs_guard
+            .remove_instance_dir_safely(&paths.instances_dir, &instance_dir)
+            .await
+        {
             warn!(
                 instance_id = %instance.id,
                 slug = %instance.slug,
@@ -318,7 +404,10 @@ async fn handle_cancelled_deploy(
             slug = %instance.slug,
             "Cancelled initial deployment and safely removed incomplete instance"
         );
-        handle.cancel_with_message("已取消部署，已安全移除未完成实例与临时文件");
+        handle.cancel_with_i18n(LocalizedText::new(
+            "tasks.msg.deploy_cancelled_removed",
+            "Deployment cancelled; incomplete instance and temporary files removed",
+        ));
     } else {
         let restore = if previous_status == InstanceStatus::Ready {
             InstanceStatus::Ready
@@ -327,7 +416,10 @@ async fn handle_cancelled_deploy(
         };
         let _ = repo.update_status(instance.id, restore).await;
         events.publish(OreEvent::InstancesChanged);
-        handle.cancel_with_message("已取消修复并清理临时文件（原有实例与存档已保留）");
+        handle.cancel_with_i18n(LocalizedText::new(
+            "tasks.msg.repair_cancelled_preserved",
+            "Repair cancelled and temporary files cleaned (instance and saves preserved)",
+        ));
     }
 }
 
@@ -338,6 +430,7 @@ async fn execute_deploy_pipeline(
     runtime: &dyn EditionRuntime,
     repo: &Arc<dyn InstanceRepository>,
     java: &Arc<JavaService>,
+    fs_guard: &dyn InstanceFilesystemGuard,
     paths: &AppPaths,
     events: &EventBus,
     active_deploys: &Arc<RwLock<HashMap<Uuid, Uuid>>>,
@@ -373,10 +466,14 @@ async fn execute_deploy_pipeline(
                     .await
                     .map(|r| r.required_java_major)
                     .unwrap_or(21);
-                handle.start_step(
+                handle.start_step_i18n(
                     deploy_step_idx,
                     TaskStage::ResolvingJava,
-                    Some(format!("正在检查匹配的 Java {required_major} 运行时...")),
+                    LocalizedText::new(
+                        "tasks.msg.checking_java",
+                        format!("Checking compatible Java {required_major} runtime..."),
+                    )
+                    .with_param("major", required_major),
                 );
                 match java
                     .ensure_for_major(
@@ -399,6 +496,7 @@ async fn execute_deploy_pipeline(
                             instance,
                             previous_status,
                             repo,
+                            fs_guard,
                             paths,
                             events,
                             handle,
@@ -414,26 +512,52 @@ async fn execute_deploy_pipeline(
                         );
                         let _ = repo.update_status(instance.id, InstanceStatus::Ready).await;
                         events.publish(OreEvent::InstancesChanged);
-                        handle.complete(Some(format!(
-                            "{display_summary} 已部署就绪（Java {required_major} 需手动配置）"
-                        )));
+                        handle.complete_i18n(
+                            LocalizedText::new(
+                                "tasks.msg.deploy_ready_manual_java",
+                                format!(
+                                    "{display_summary} is ready (Java {required_major} requires manual setup)"
+                                ),
+                            )
+                            .with_param("summary", display_summary.clone())
+                            .with_param("major", required_major),
+                        );
                         return Ok(());
                     }
                 }
             }
 
-            handle.start_step(
+            handle.start_step_i18n(
                 verify_step_idx,
                 TaskStage::RegisteringRuntime,
-                Some(format!("{display_summary} 部署完成")),
+                LocalizedText::new(
+                    "tasks.msg.deploy_completed",
+                    format!("{display_summary} deployment completed"),
+                )
+                .with_param("summary", display_summary.clone()),
             );
             let _ = repo.update_status(instance.id, InstanceStatus::Ready).await;
             events.publish(OreEvent::InstancesChanged);
-            handle.complete(Some(format!("{display_summary} 已部署就绪")));
+            handle.complete_i18n(
+                LocalizedText::new(
+                    "tasks.msg.deploy_ready",
+                    format!("{display_summary} is ready"),
+                )
+                .with_param("summary", display_summary),
+            );
             Ok(())
         }
         Err(OreError::Cancelled) => {
-            handle_cancelled_deploy(instance, previous_status, repo, paths, events, handle).await;
+            handle_cancelled_deploy(
+                instance,
+                previous_status,
+                repo,
+                fs_guard,
+                paths,
+                events,
+                handle,
+            )
+            .await;
             Err(OreError::Cancelled)
         }
         Err(err) => {

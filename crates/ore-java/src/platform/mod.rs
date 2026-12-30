@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use ore_domain::{JavaDownloadProvider, JavaRuntime, OreResult};
+
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -54,12 +56,33 @@ pub(crate) fn discover_candidate_paths(managed_root: &Path) -> Vec<PathBuf> {
     android::collect_candidates(&mut set);
 
     // 3. Launcher-managed runtimes under `<data_root>/runtime/java/**`.
+    #[cfg(target_os = "android")]
+    android::collect_managed_android_candidates(managed_root, &mut set);
+    #[cfg(not(target_os = "android"))]
     collect_managed_candidates(managed_root, &mut set);
 
     set.into_iter().collect()
 }
 
+/// Returns the default managed Java download provider for the active host OS.
+pub(crate) const fn default_download_provider() -> JavaDownloadProvider {
+    #[cfg(target_os = "android")]
+    {
+        JavaDownloadProvider::AndroidOpenJdk
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        JavaDownloadProvider::Adoptium
+    }
+}
+
+/// Returns `true` when compiled for Android (routing managed downloads to Android OpenJDK).
+pub(crate) const fn is_android_target() -> bool {
+    cfg!(target_os = "android")
+}
+
 /// Recursively collects managed Java `bin/` directories under `<managed_root>` (max depth 5).
+#[cfg(not(target_os = "android"))]
 pub(crate) fn collect_managed_candidates(root: &Path, out: &mut HashSet<PathBuf>) {
     fn walk(dir: &Path, depth: usize, out: &mut HashSet<PathBuf>) {
         if depth > 5 {
@@ -101,6 +124,19 @@ pub(crate) fn collect_managed_candidates(root: &Path, out: &mut HashSet<PathBuf>
 /// Resolves a user-supplied or discovered path (which may be a JDK root, `bin/` folder,
 /// `java.exe`, or `javaw.exe`) into `(canonical_launch_binary, probe_binary)`.
 pub(crate) fn resolve_launch_and_probe_paths(input: &Path) -> Option<(PathBuf, PathBuf)> {
+    #[cfg(target_os = "android")]
+    {
+        android::resolve_android_paths(input)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        resolve_desktop_launch_and_probe_paths(input)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn resolve_desktop_launch_and_probe_paths(input: &Path) -> Option<(PathBuf, PathBuf)> {
     let candidate = if input.is_dir() {
         let bin_dir = if input.join("bin").is_dir() {
             input.join("bin")
@@ -179,6 +215,24 @@ pub(crate) fn normalize_display_path(path: PathBuf) -> PathBuf {
     path
 }
 
+/// Probes a resolved Java installation using the host OS's safe inspection method
+/// (`java -XshowSettings:properties -version` on desktop; `execve`-free `release` + `.so` check on Android).
+pub(crate) async fn probe_runtime(
+    launch_path: &Path,
+    probe_path: &Path,
+    is_managed: bool,
+) -> OreResult<JavaRuntime> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = probe_path;
+        android::probe_android_runtime(launch_path, is_managed).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        crate::service::probe_desktop_pair(launch_path, probe_path, is_managed).await
+    }
+}
+
 /// Configures a `tokio::process::Command` so Windows never flashes console windows when probing.
 pub(crate) fn configure_hidden_command(cmd: &mut tokio::process::Command) {
     #[cfg(target_os = "windows")]
@@ -189,5 +243,21 @@ pub(crate) fn configure_hidden_command(cmd: &mut tokio::process::Command) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = cmd;
+    }
+}
+
+/// Creates a Unix symbolic link required by Mojang Java runtime manifests (no-op on Windows).
+pub(crate) async fn create_runtime_symlink(target: &str, dest: &Path) {
+    #[cfg(unix)]
+    {
+        if let Some(parent) = dest.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        let _ = tokio::fs::remove_file(dest).await;
+        let _ = tokio::fs::symlink(target, dest).await;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, dest);
     }
 }

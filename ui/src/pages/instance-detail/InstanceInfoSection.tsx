@@ -3,6 +3,7 @@ import { Button, Tag, TextField } from "nsh-oreui";
 import { OreIcon } from "../../components/OreIcon";
 import { formatLoaderLabel } from "../../data/gameVersions";
 import { useFocusable, useTextFieldFocus } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import { DetailSurfacePanel } from "./DetailPrimitives";
 import {
@@ -45,15 +46,15 @@ function statusTagMeta(status: string): {
 } {
   switch (status) {
     case "ready":
-      return { tone: "success", label: "已就绪" };
+      return { tone: "success", label: t("instanceDetail.info.status_ready") };
     case "running":
-      return { tone: "info", label: "运行中" };
+      return { tone: "info", label: t("instanceDetail.info.status_running") };
     case "installing":
-      return { tone: "warning", label: "部署中" };
+      return { tone: "warning", label: t("instanceDetail.info.status_installing") };
     case "broken":
-      return { tone: "danger", label: "文件异常" };
+      return { tone: "danger", label: t("instanceDetail.info.status_broken") };
     default:
-      return { tone: "neutral", label: "未部署" };
+      return { tone: "neutral", label: t("instanceDetail.info.status_draft") };
   }
 }
 
@@ -114,9 +115,11 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
       <DetailSurfacePanel gap={12}>
         <View class="flex-row items-center justify-between gap-3 w-full">
           <View class="flex-col gap-0.5 flex-1 min-w-0">
-            <Text style={TYPO.bodyActive}>版本与核心信息</Text>
+            <Text style={TYPO.bodyActive}>
+              {t("instanceDetail.info.version_core_title")}
+            </Text>
             <Text style={TYPO.caption}>
-              查看当前实例的游戏版本、模组加载器与目录标识
+              {t("instanceDetail.info.version_core_desc")}
             </Text>
           </View>
           <Tag tone={statusTag().tone} label={statusTag().label} />
@@ -124,44 +127,44 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
 
         <View class="flex-row items-stretch gap-3 w-full">
           <InfoMetaTile
-            label="游戏版本"
+            label={t("instanceDetail.info.tile_version")}
             value={`Minecraft ${inst().gameVersion}`}
             caption={inst().edition === "java" ? "Java Edition" : "Bedrock Edition"}
           />
           <InfoMetaTile
-            label="模组加载器"
+            label={t("instanceDetail.info.tile_loader")}
             value={formatLoaderLabel(inst().loaderKind, inst().loaderVersion)}
             caption={
               inst().loaderKind === "vanilla"
-                ? "官方原版核心"
-                : "支持模组扩展与独立目录隔离"
+                ? t("instanceDetail.info.loader_caption_vanilla")
+                : t("instanceDetail.info.loader_caption_modded")
             }
           />
         </View>
 
         <View class="flex-row items-stretch gap-3 w-full">
           <InfoMetaTile
-            label="安装时间"
+            label={t("instanceDetail.info.tile_installed_at")}
             value={formatDateTimeLabel(inst().createdAtMs)}
-            caption="实例创建日期"
+            caption={t("instanceDetail.info.tile_installed_caption")}
           />
           <InfoMetaTile
-            label="实例目录"
+            label={t("instanceDetail.info.tile_dir")}
             value={`instances/${inst().slug}/`}
-            caption="独立隔离运行目录"
+            caption={t("instanceDetail.info.tile_dir_caption")}
           />
         </View>
       </DetailSurfacePanel>
 
       {/* 基本标识 */}
       <DetailSurfacePanel>
-        <Text style={TYPO.bodyActive}>基本标识</Text>
+        <Text style={TYPO.bodyActive}>{t("instanceDetail.info.identity_title")}</Text>
         <TextField
           {...nameFocus}
-          label="实例名称"
-          description="修改后立即自动保存至实例配置。"
+          label={t("createInstance.overview.name_label")}
+          description={t("instanceDetail.info.name_desc")}
           value={store.draftName()}
-          placeholder="例如：Minecraft 1.21.4 原版生存"
+          placeholder={t("instanceDetail.info.name_placeholder")}
           isInvalid={store.nameError() !== null}
           errorMessage={store.nameError() ?? undefined}
           onChange={({ value }) => store.handleNameChange(value)}
@@ -173,7 +176,9 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
       <DetailSurfacePanel>
         <View class="flex-row items-center justify-between gap-3 w-full">
           <View class="flex-col gap-1 flex-1 min-w-0">
-            <Text style={TYPO.bodyActive}>部署与文件完整性</Text>
+            <Text style={TYPO.bodyActive}>
+              {t("instanceDetail.info.integrity_title")}
+            </Text>
             <Text style={TYPO.meta}>
               {deployStatusText(inst().status, inst().loaderKind)}
             </Text>
@@ -200,7 +205,9 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
               }
               onPress={store.openIntegrityCheck}
             >
-              {inst().status === "installing" ? "查看部署进度" : "检查与修复"}
+              {inst().status === "installing"
+                ? t("instanceDetail.info.view_deploy_progress")
+                : t("instanceDetail.info.check_and_repair")}
             </Button>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -212,7 +219,7 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
               prefix={<OreIcon name="folder-input" size={16} color="#FFFFFF" />}
               onPress={store.handleOpenInstanceDir}
             >
-              打开实例目录
+              {t("instanceDetail.info.open_dir")}
             </Button>
           </View>
         </View>
@@ -220,10 +227,8 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
 
       {/* 危险操作 */}
       <DetailSurfacePanel>
-        <Text style={TYPO.bodyActive}>危险操作</Text>
-        <Text style={TYPO.meta}>
-          删除实例会移除数据库中的实例记录；操作前请确认已备份重要存档。
-        </Text>
+        <Text style={TYPO.bodyActive}>{t("instanceDetail.info.danger_title")}</Text>
+        <Text style={TYPO.meta}>{t("instanceDetail.info.danger_desc")}</Text>
         {store.confirmDelete() ? (
           <View class="flex-row items-center gap-3 w-full">
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -234,7 +239,7 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
                 fullWidth={true}
                 onPress={() => store.confirmDelete.set(false)}
               >
-                取消
+                {t("common.cancel")}
               </Button>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -245,7 +250,7 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
                 fullWidth={true}
                 onPress={() => store.onDelete(inst().id)}
               >
-                确认永久删除
+                {t("instanceDetail.info.confirm_delete_forever")}
               </Button>
             </View>
           </View>
@@ -257,7 +262,7 @@ export function InstanceInfoSection(props: { store: InstanceDetailStore }) {
             fullWidth={true}
             onPress={() => store.confirmDelete.set(true)}
           >
-            删除此实例
+            {t("instanceDetail.info.delete_instance")}
           </Button>
         )}
       </DetailSurfacePanel>

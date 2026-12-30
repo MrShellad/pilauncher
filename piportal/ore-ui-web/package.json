@@ -1,0 +1,20 @@
+{
+  "name": "@piportal/ore-ui-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web Ore UI component library derived from nsh-oreui tokens with showheyohtaki/motion-prompt inspired choreography.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/styles/tokens.css",
+    "./motion.css": "./src/styles/motion.css"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.6",
+    "react": "^19.1.0"
+  }
+}

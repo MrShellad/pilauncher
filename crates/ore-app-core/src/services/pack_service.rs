@@ -9,10 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ore_domain::{ContentPackKind, InstalledContentPack, OreError, OreResult, StorageError};
-use ore_edition_java::inspect_content_pack_blocking;
 use ore_ports::{
-    Downloader, InstanceRepository, MarketplaceProvider, MetaCacheRepository,
-    ModDependencyRepository,
+    ContentArchiveInspector, Downloader, InstanceRepository, MarketplaceProvider,
+    MetaCacheRepository, ModDependencyRepository,
 };
 use uuid::Uuid;
 
@@ -31,7 +30,7 @@ pub fn validate_pack_entry_name(file_name: &str) -> OreResult<()> {
         || trimmed.starts_with('.')
     {
         return Err(OreError::Validation(format!(
-            "非法内容包文件名：{file_name}"
+            "Invalid content pack file name: {file_name}"
         )));
     }
     Ok(())
@@ -42,7 +41,7 @@ pub fn validate_pack_zip_name(file_name: &str) -> OreResult<()> {
     validate_pack_entry_name(file_name)?;
     if !(file_name.ends_with(".zip") || file_name.ends_with(".zip.disabled")) {
         return Err(OreError::Validation(format!(
-            "仅支持 .zip 或 .zip.disabled 格式的内容包：{file_name}"
+            "Only .zip or .zip.disabled content packs are supported: {file_name}"
         )));
     }
     Ok(())
@@ -67,18 +66,21 @@ pub fn toggled_pack_entry_name(file_name: &str, enabled: bool) -> OreResult<Stri
 pub struct ContentPackService {
     instances: Arc<dyn InstanceRepository>,
     mod_deps: Arc<dyn ModDependencyRepository>,
+    inspector: Arc<dyn ContentArchiveInspector>,
     icons: ModIconResolver,
     paths: AppPaths,
 }
 
 impl ContentPackService {
     /// Creates a new [`ContentPackService`] sharing the unified content-addressed icon cache.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         instances: Arc<dyn InstanceRepository>,
         mod_deps: Arc<dyn ModDependencyRepository>,
         meta_cache: Arc<dyn MetaCacheRepository>,
         markets: Vec<Arc<dyn MarketplaceProvider>>,
         downloader: Arc<dyn Downloader>,
+        inspector: Arc<dyn ContentArchiveInspector>,
         paths: AppPaths,
         allow_platform_network: bool,
     ) -> Self {
@@ -87,12 +89,14 @@ impl ContentPackService {
             meta_cache,
             markets,
             downloader,
+            inspector.clone(),
             paths.cache_dir.join("mod-icons"),
             allow_platform_network,
         );
         Self {
             instances,
             mod_deps,
+            inspector,
             icons,
             paths,
         }
@@ -141,15 +145,17 @@ impl ContentPackService {
         let scan_dir = packs_dir.clone();
         let err_dir = packs_dir.clone();
 
-        let mut packs =
-            tokio::task::spawn_blocking(move || scan_packs_dir_blocking(&scan_dir, kind))
-                .await
-                .map_err(|err| {
-                    OreError::Storage(StorageError::Io {
-                        path: err_dir,
-                        message: format!("content pack scan worker failed: {err}"),
-                    })
-                })??;
+        let inspector = self.inspector.clone();
+        let mut packs = tokio::task::spawn_blocking(move || {
+            scan_packs_dir_blocking(&scan_dir, kind, inspector.as_ref())
+        })
+        .await
+        .map_err(|err| {
+            OreError::Storage(StorageError::Io {
+                path: err_dir,
+                message: format!("content pack scan worker failed: {err}"),
+            })
+        })??;
 
         self.icons
             .resolve_pack_icons(instance_id, &packs_dir, &mut packs)
@@ -187,7 +193,7 @@ impl ContentPackService {
         if src != dst {
             if tokio::fs::try_exists(&dst).await.unwrap_or(false) {
                 return Err(OreError::Validation(format!(
-                    "目标文件已存在，无法切换状态：{target_name}"
+                    "Target file already exists; cannot toggle state: {target_name}"
                 )));
             }
             tokio::fs::rename(&src, &dst).await.map_err(|err| {
@@ -203,8 +209,9 @@ impl ContentPackService {
         }
 
         let dst_err = dst.clone();
+        let inspector = self.inspector.clone();
         let mut entry =
-            tokio::task::spawn_blocking(move || inspect_content_pack_blocking(&dst, kind))
+            tokio::task::spawn_blocking(move || inspector.inspect_content_pack(&dst, kind))
                 .await
                 .map_err(|err| {
                     OreError::Storage(StorageError::Io {
@@ -271,7 +278,7 @@ impl ContentPackService {
 
         for source in source_paths {
             let raw_name = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-                OreError::Validation(format!("无效的源文件路径：{}", source.display()))
+                OreError::Validation(format!("Invalid source file path: {}", source.display()))
             })?;
             validate_pack_zip_name(raw_name)?;
 
@@ -292,8 +299,9 @@ impl ContentPackService {
 
             let target_clone = target.clone();
             let target_err = target.clone();
+            let inspector = self.inspector.clone();
             let entry = tokio::task::spawn_blocking(move || {
-                inspect_content_pack_blocking(&target_clone, kind)
+                inspector.inspect_content_pack(&target_clone, kind)
             })
             .await
             .map_err(|err| {
@@ -315,6 +323,7 @@ impl ContentPackService {
 fn scan_packs_dir_blocking(
     packs_dir: &Path,
     kind: ContentPackKind,
+    inspector: &dyn ContentArchiveInspector,
 ) -> OreResult<Vec<InstalledContentPack>> {
     if !packs_dir.is_dir() {
         return Ok(Vec::new());
@@ -350,7 +359,7 @@ fn scan_packs_dir_blocking(
         if !is_valid {
             continue;
         }
-        if let Ok(parsed) = inspect_content_pack_blocking(&path, kind) {
+        if let Ok(parsed) = inspector.inspect_content_pack(&path, kind) {
             items.push(parsed);
         }
     }

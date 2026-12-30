@@ -159,14 +159,14 @@ pub(super) async fn launch_instance_impl(
             timestamp: Utc::now(),
             stream: GameLogStream::Launcher,
             line: format!(
-                "启动 Minecraft {} [{}]（账号：{} / {}，Java {}：{}）",
+                "Starting Minecraft {} [{}] (Account: {} / {}, Java {}: {})",
                 req.instance.game_version,
                 loader_label,
                 req.account.username,
                 if req.account.provider == ore_domain::AuthProviderKind::Offline {
-                    "离线模式"
+                    "Offline"
                 } else {
-                    "微软正版"
+                    "Microsoft"
                 },
                 java_rt.major_version,
                 java_rt.path.display()
@@ -176,7 +176,7 @@ pub(super) async fn launch_instance_impl(
             timestamp: Utc::now(),
             stream: GameLogStream::Launcher,
             line: format!(
-                "工作目录：{} · 主类：{} · 依赖数：{}",
+                "Working directory: {} · Main class: {} · Libraries: {}",
                 spec.working_dir.display(),
                 metadata.main_class,
                 metadata.classpath_entries.len()

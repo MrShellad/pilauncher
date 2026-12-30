@@ -182,18 +182,7 @@ fn clear_dir_contents(dir: &Path) -> OreResult<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn set_native_permissions(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(meta) = std::fs::metadata(path) {
-        let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o755);
-        let _ = std::fs::set_permissions(path, perms);
-    }
-}
-
-#[cfg(not(unix))]
-fn set_native_permissions(_path: &Path) {}
+use crate::platform::set_native_permissions;
 
 fn extract_err(path: &Path, err: io::Error) -> OreError {
     OreError::Download(DownloadError::ArchiveExtraction {

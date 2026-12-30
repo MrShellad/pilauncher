@@ -164,6 +164,7 @@ impl Downloader for UniversalDownloader {
             plan.options.task_id,
             plan.options.instance_id,
             plan.options.title.clone(),
+            plan.options.title_i18n.clone(),
             task_kind,
             plan.options.resource_kind,
             initial_stage,
@@ -585,33 +586,48 @@ fn build_default_steps(plan: &DownloadPlan) -> Vec<TaskStepSnapshot> {
 
     let mut steps = vec![TaskStepSnapshot {
         id: "download".to_owned(),
-        label: "下载".to_owned(),
+        label: "Download".to_owned(),
+        label_i18n: Some(ore_domain::LocalizedText::new(
+            "tasks.steps.download",
+            "Download",
+        )),
         phase: TaskPhase::Downloading,
         state: TaskStepState::Running,
         completed_units: 0,
         total_units: plan.total_jobs(),
         detail: None,
+        detail_i18n: None,
     }];
     if has_checksums {
         steps.push(TaskStepSnapshot {
             id: "verify".to_owned(),
-            label: "校验".to_owned(),
+            label: "Verify".to_owned(),
+            label_i18n: Some(ore_domain::LocalizedText::new(
+                "tasks.steps.verify",
+                "Verify",
+            )),
             phase: TaskPhase::Verifying,
             state: TaskStepState::Pending,
             completed_units: 0,
             total_units: 0,
             detail: None,
+            detail_i18n: None,
         });
     }
     if has_extraction {
         steps.push(TaskStepSnapshot {
             id: "extract".to_owned(),
-            label: "解压".to_owned(),
+            label: "Extract".to_owned(),
+            label_i18n: Some(ore_domain::LocalizedText::new(
+                "tasks.steps.extract",
+                "Extract",
+            )),
             phase: TaskPhase::Extracting,
             state: TaskStepState::Pending,
             completed_units: 0,
             total_units: 0,
             detail: None,
+            detail_i18n: None,
         });
     }
     steps

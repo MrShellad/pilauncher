@@ -4,6 +4,7 @@ import { IconButton, Switch, Tag } from "nsh-oreui";
 import type { InstalledModDto, ModDependencyDto } from "ore/launcher";
 import { OreIcon } from "../../../components/OreIcon";
 import { effectiveInputMode, useFocusable, useSwitchFocus } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { formatModFileSize } from "./modsState";
 
@@ -22,15 +23,23 @@ function buildModSubtitle(mod: InstalledModDto): string {
   const parts: string[] = [];
   const ver = mod.version.trim();
   if (ver.length > 0) {
-    parts.push(ver.startsWith("v") ? ver : `v${ver}`);
+    if (ver.toLowerCase() === "unknown") {
+      parts.push(t("instanceDetail.mods.unknown_version"));
+    } else {
+      parts.push(ver.startsWith("v") ? ver : `v${ver}`);
+    }
   }
   if (mod.authors.length > 0) {
     const shown = mod.authors.slice(0, 2).join(", ");
-    parts.push(mod.authors.length > 2 ? `${shown} 等` : shown);
+    parts.push(
+      mod.authors.length > 2
+        ? t("instanceDetail.mods.authors_more", { authors: shown })
+        : shown,
+    );
   }
   parts.push(formatModFileSize(mod.sizeBytes));
   if (!mod.enabled) {
-    parts.push(".jar.disabled");
+    parts.push(t("instanceDetail.mods.filter_disabled"));
   }
   return parts.join(" · ");
 }
@@ -85,13 +94,16 @@ export function ModListRow(props: ModListRowProps) {
 
   const missingSummary = hasMissingDeps
     ? missingDeps.length === 1
-      ? `缺少前置: ${missingDeps[0]!.title}`
-      : `缺少前置: ${missingDeps[0]!.title} +${missingDeps.length - 1}`
+      ? t("instanceDetail.mods.missing_dep_one", { title: missingDeps[0]!.title })
+      : t("instanceDetail.mods.missing_dep_many", {
+          title: missingDeps[0]!.title,
+          more: missingDeps.length - 1,
+        })
     : "";
 
   const updateLabel = mod.updateVersionNumber
-    ? `可更新 ${mod.updateVersionNumber}`
-    : "可更新";
+    ? t("instanceDetail.mods.update_available_ver", { version: mod.updateVersionNumber })
+    : t("instanceDetail.mods.update_available");
 
   const leftRailColor = hasMissingDeps
     ? "#FFB74D"
@@ -115,7 +127,7 @@ export function ModListRow(props: ModListRowProps) {
       {/* Main pressable row area (non-nested sibling of trailing action cells) */}
       <BaseButton
         {...inspectFocus}
-        accessibilityLabel={`查看模组详情 ${mod.name}`}
+        accessibilityLabel={t("instanceDetail.mods.inspect_a11y", { name: mod.name })}
         class={`cursor-pointer ${rowHoverClass}`}
         style={{
           flex: 1,
@@ -152,7 +164,7 @@ export function ModListRow(props: ModListRowProps) {
             <Image
               src={mod.iconUri}
               style={{ width: 44, height: 44, objectFit: "contain" }}
-              accessibilityLabel={`${mod.name} 图标`}
+              accessibilityLabel={t("instanceDetail.mods.icon_a11y", { name: mod.name })}
             />
           ) : (
             <OreIcon
@@ -194,7 +206,7 @@ export function ModListRow(props: ModListRowProps) {
               {mod.name}
             </Text>
 
-            {!mod.enabled ? <Tag tone="neutral" label="已禁用" /> : null}
+            {!mod.enabled ? <Tag tone="neutral" label={t("common.disabled")} /> : null}
             {hasMissingDeps ? <Tag tone="warning" label={missingSummary} /> : null}
             {hasUpdate ? <Tag tone="primary" label={updateLabel} /> : null}
           </View>
@@ -245,7 +257,7 @@ export function ModListRow(props: ModListRowProps) {
             variant="primary"
             size="sm"
             isDisabled={props.busy || props.updating}
-            accessibilityLabel={`更新模组 ${mod.name}`}
+            accessibilityLabel={t("instanceDetail.mods.update_a11y", { name: mod.name })}
             onPress={props.onUpdate}
           >
             <OreIcon name="download" size={16} color="#FFFFFF" />
@@ -270,7 +282,7 @@ export function ModListRow(props: ModListRowProps) {
           {...toggleFocus}
           checked={mod.enabled}
           isDisabled={props.busy || props.updating}
-          accessibilityLabel={`启用或禁用模组 ${mod.name}`}
+          accessibilityLabel={t("instanceDetail.mods.toggle_a11y", { name: mod.name })}
           onChange={({ checked }) => props.onToggle(checked)}
         />
       </View>

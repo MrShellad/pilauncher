@@ -11,12 +11,14 @@ import {
   BedrockSettingsSheet,
   SettingsDivider,
 } from "../../../components/BedrockSettingsSheet";
+import { formatLocalizedCrashSummary } from "../../../components/CrashDiagnosticsDialog";
 import { OreIcon } from "../../../components/OreIcon";
 import {
   FocusableSegmentedControl,
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { t, type LocalizedTextLike } from "../../../i18n";
 import type { InstanceDetailStore } from "../instanceDetailState";
 import { LogConsoleView } from "./LogConsoleView";
 import type { LogFilterTab } from "./logParser";
@@ -76,8 +78,12 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
         <View style={{ flexShrink: 0, width: "100%" }}>
           <CalloutBanner
             tone="danger"
-            title="检测到游戏异常退出"
-            description={state().lastCrashSummary ?? ""}
+            title={t("instanceDetail.logs.crash_banner_title")}
+            description={formatLocalizedCrashSummary(
+              (state() as ReturnType<typeof state> & { lastCrashI18n?: LocalizedTextLike | null })
+                .lastCrashI18n,
+              state().lastCrashSummary,
+            )}
           />
         </View>
       ) : null}
@@ -106,24 +112,28 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
                 color: "#FFFFFF",
               }}
             >
-              控制台
+              {t("instanceDetail.logs.console_title")}
             </Text>
             {isRunning() ? (
               <Tag
                 tone="success"
                 label={
                   state().pid != null
-                    ? `运行中 · PID ${state().pid}`
-                    : "运行中"
+                    ? t("instanceDetail.logs.status_running_pid", {
+                        pid: state().pid!,
+                      })
+                    : t("instanceDetail.logs.status_running")
                 }
               />
             ) : state().lastExitCode != null ? (
               <Tag
                 tone={state().lastExitCode === 0 ? "info" : "danger"}
-                label={`已退出 · 退出码 ${state().lastExitCode}`}
+                label={t("instanceDetail.logs.status_exited", {
+                  code: state().lastExitCode!,
+                })}
               />
             ) : (
-              <Tag tone="neutral" label="未运行" />
+              <Tag tone="neutral" label={t("instanceDetail.logs.status_idle")} />
             )}
           </View>
 
@@ -138,7 +148,7 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
                 prefix={<OreIcon name="download" size={16} color="#FFFFFF" />}
                 onPress={() => void logsStore.exportBundleToDesktop()}
               >
-                导出日志包
+                {t("instanceDetail.logs.export_bundle")}
               </Button>
             </View>
 
@@ -153,7 +163,7 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
                 }
                 onPress={() => logsStore.pollLogs(true)}
               >
-                刷新日志
+                {t("instanceDetail.logs.refresh_logs")}
               </Button>
             </View>
 
@@ -174,9 +184,11 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
               >
                 {logsStore.paused()
                   ? logsStore.pendingCount() > 0
-                    ? `恢复 (+${logsStore.pendingCount()})`
-                    : "恢复实时"
-                  : "暂停缓冲"}
+                    ? t("instanceDetail.logs.resume_pending", {
+                        count: logsStore.pendingCount(),
+                      })
+                    : t("instanceDetail.logs.resume_live")
+                  : t("instanceDetail.logs.pause_buffer")}
               </Button>
             </View>
 
@@ -185,7 +197,7 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
               variant="neutral"
               size="md"
               isDisabled={counts().all === 0}
-              accessibilityLabel="清空日志缓冲"
+              accessibilityLabel={t("instanceDetail.logs.clear_a11y")}
               onPress={logsStore.clearLogs}
             >
               <OreIcon name="trash" size={16} color="#FFFFFF" />
@@ -209,9 +221,9 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
           <TextField
             {...logsSearchFocus}
             value={logsStore.searchQuery()}
-            placeholder="搜索日志关键词、线程名或异常堆栈（命中实时高亮）..."
+            placeholder={t("instanceDetail.logs.search_placeholder")}
             clearable={true}
-            accessibilityLabel="搜索运行日志"
+            accessibilityLabel={t("instanceDetail.logs.search_a11y")}
             onChange={({ value }) => logsStore.searchQuery.set(value)}
           />
 
@@ -219,13 +231,30 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
             scopeId="instance_detail"
             groupId="instance_detail.logs.filter"
             value={logsStore.filterTab}
-            accessibilityLabel="按日志级别筛选"
+            accessibilityLabel={t("instanceDetail.logs.filter_a11y")}
             options={() => [
-              { value: "all", label: `全部 (${counts().all})` },
-              { value: "error", label: `错误 (${counts().error})` },
-              { value: "warn", label: `警告 (${counts().warn})` },
-              { value: "info", label: `信息 (${counts().info})` },
-              { value: "launcher", label: `启动器 (${counts().launcher})` },
+              {
+                value: "all",
+                label: t("instanceDetail.logs.filter_all", { count: counts().all }),
+              },
+              {
+                value: "error",
+                label: t("instanceDetail.logs.filter_error", { count: counts().error }),
+              },
+              {
+                value: "warn",
+                label: t("instanceDetail.logs.filter_warn", { count: counts().warn }),
+              },
+              {
+                value: "info",
+                label: t("instanceDetail.logs.filter_info", { count: counts().info }),
+              },
+              {
+                value: "launcher",
+                label: t("instanceDetail.logs.filter_launcher", {
+                  count: counts().launcher,
+                }),
+              },
             ]}
             onChange={(value) => logsStore.filterTab.set(value as LogFilterTab)}
           />
@@ -254,8 +283,8 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
               }}
             >
               <EmptyState
-                title="暂无运行日志"
-                description="点击左侧「启动游戏」启动实例后，游戏标准输出与崩溃诊断将按级别高亮并实时缓冲于此；也可随时点击右上角「导出日志包」打包历史日志文件至桌面。"
+                title={t("instanceDetail.logs.empty_title")}
+                description={t("instanceDetail.logs.empty_desc")}
                 bordered={true}
               />
             </View>
@@ -270,8 +299,8 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
               }}
             >
               <EmptyState
-                title="没有符合筛选条件的日志"
-                description="当前搜索关键词或日志级别筛选下暂无匹配行，可清除条件恢复查看全部日志。"
+                title={t("instanceDetail.logs.no_match_title")}
+                description={t("instanceDetail.logs.no_match_desc")}
                 bordered={true}
                 action={
                   hasActiveFilter() ? (
@@ -283,7 +312,7 @@ export function LogsSection(props: { store: InstanceDetailStore }) {
                         fullWidth={true}
                         onPress={logsStore.resetFilters}
                       >
-                        清除筛选条件
+                        {t("instanceDetail.logs.clear_filters")}
                       </Button>
                     </View>
                   ) : undefined

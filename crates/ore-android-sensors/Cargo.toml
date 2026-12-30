@@ -1,0 +1,34 @@
+[package]
+name = "ore-android-sensors"
+description = "Isolated Android NDK ASensorManager FFI wrapper for mobile gyroscope/rotation-vector parallax (zero-unsafe no-op on non-Android platforms)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+# Per docs/engineering-standards.md: unavoidable Android NDK FFI unsafe lives strictly
+# inside this isolated crate under #[cfg(target_os = "android")] with SAFETY comments.
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "warn"
+cloned_instead_of_copied = "warn"
+redundant_clone = "warn"
+manual_let_else = "warn"
+uninlined_format_args = "warn"
+wildcard_dependencies = "deny"
+
+[dependencies]
+parking_lot.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-sys = "0.6.0"

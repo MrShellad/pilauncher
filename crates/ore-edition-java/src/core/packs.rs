@@ -104,7 +104,9 @@ pub fn inspect_content_pack_blocking(
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| OreError::Validation(format!("无效的内容包路径：{}", path.display())))?
+        .ok_or_else(|| {
+            OreError::Validation(format!("Invalid content pack path: {}", path.display()))
+        })?
         .to_owned();
     let is_directory = path.is_dir();
     let enabled = !file_name.ends_with(".disabled");

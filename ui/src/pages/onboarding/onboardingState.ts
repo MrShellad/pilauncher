@@ -1,12 +1,12 @@
 import { signal } from "nsh";
 import {
-  LauncherAudio,
-  LauncherBackdrop,
-  LauncherDownloads,
-  LauncherJava,
-  LauncherSettings,
-  LauncherStorage,
-  LauncherVersions,
+  audioBridge,
+  backdropBridge,
+  downloadsBridge,
+  javaBridge,
+  settingsBridge,
+  storageBridge,
+  versionsBridge,
   type AccountDto,
   type AudioStateDto,
   type BackdropStateDto,
@@ -16,7 +16,7 @@ import {
   type SettingsDto,
   type StorageSummaryDto,
   type VersionCatalogDto,
-} from "ore/launcher";
+} from "../../bridge";
 import type { CreateInstanceDraft } from "../../components/CreateInstanceFlow";
 import {
   CURRENT_LEGAL_VERSION,
@@ -24,6 +24,7 @@ import {
   type LegalDocTab,
 } from "../../data/legalDocuments";
 import { defaultInstanceName, suggestFolderName } from "../../data/gameVersions";
+import { t } from "../../i18n";
 import type { SubpageStepItem } from "../../layout/AppShell";
 import type { NavSection } from "../../layout/AppShell";
 import { ensurePixelFontRegistered } from "../../layout/pixelFont";
@@ -77,18 +78,27 @@ const ORDERED_STEPS: readonly OnboardingStepId[] = [
   "first_instance",
 ];
 
-const HEADER_STEPS: readonly { id: OnboardingStepId; label: string }[] = [
-  { id: "legal", label: "1. 协议" },
-  { id: "look_input", label: "2. 偏好" },
-  { id: "network_storage", label: "3. 网络" },
-  { id: "account", label: "4. 账号" },
-  { id: "environment", label: "5. 环境" },
-  { id: "first_instance", label: "6. 实例" },
+const HEADER_STEPS: readonly {
+  id: OnboardingStepId;
+  labelKey:
+    | "onboarding.steps.legal"
+    | "onboarding.steps.look_input"
+    | "onboarding.steps.network_storage"
+    | "onboarding.steps.account"
+    | "onboarding.steps.environment"
+    | "onboarding.steps.first_instance";
+}[] = [
+  { id: "legal", labelKey: "onboarding.steps.legal" },
+  { id: "look_input", labelKey: "onboarding.steps.look_input" },
+  { id: "network_storage", labelKey: "onboarding.steps.network_storage" },
+  { id: "account", labelKey: "onboarding.steps.account" },
+  { id: "environment", labelKey: "onboarding.steps.environment" },
+  { id: "first_instance", labelKey: "onboarding.steps.first_instance" },
 ];
 
 function safeLoadStorageSummary(): StorageSummaryDto {
   try {
-    return LauncherStorage.summary();
+    return storageBridge.summary();
   } catch {
     return {
       activeRoot: "",
@@ -102,7 +112,7 @@ function safeLoadStorageSummary(): StorageSummaryDto {
 
 function safeLoadAudioState(): AudioStateDto {
   try {
-    return LauncherAudio.state();
+    return audioBridge.state();
   } catch {
     return {
       source: "off",
@@ -123,7 +133,7 @@ function safeLoadAudioState(): AudioStateDto {
 
 function safeLoadCachedCatalog(): VersionCatalogDto {
   try {
-    return LauncherVersions.cachedCatalog();
+    return versionsBridge.cachedCatalog();
   } catch {
     return {
       latestRelease: "1.21.4",
@@ -137,7 +147,7 @@ function safeLoadCachedCatalog(): VersionCatalogDto {
 
 function safeListJava(): JavaRuntimeDto[] {
   try {
-    return LauncherJava.list();
+    return javaBridge.list();
   } catch {
     return [];
   }
@@ -209,7 +219,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const currentStepItems = (): SubpageStepItem[] => {
     if (init.mode === "legal_only") {
-      return [{ label: "用户协议与隐私政策更新", state: "current" }];
+      return [{ label: t("onboarding.legal_update_step"), state: "current" }];
     }
     const cur = step();
     const curOrderIdx = ORDERED_STEPS.indexOf(cur);
@@ -217,7 +227,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
       const idx = ORDERED_STEPS.indexOf(item.id);
       const state: SubpageStepItem["state"] =
         item.id === cur ? "current" : idx < curOrderIdx ? "done" : "upcoming";
-      return { label: item.label, state };
+      return { label: t(item.labelKey), state };
     });
   };
 
@@ -242,7 +252,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const setLocale = (localeValue: string) => {
     try {
-      const next = LauncherSettings.updateGeneral({ locale: localeValue });
+      const next = settingsBridge.updateGeneral({ locale: localeValue });
       init.onSettingsChange(next);
     } catch {
       // Keep UI responsive in headless environments.
@@ -250,7 +260,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   };
 
   const persistLegalAcceptance = (): SettingsDto => {
-    const next = LauncherSettings.updateGeneral({
+    const next = settingsBridge.updateGeneral({
       legalAcceptedVersion: CURRENT_LEGAL_VERSION,
       legalAcceptedAtMs: Date.now(),
     });
@@ -259,7 +269,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   };
 
   const persistOnboardingComplete = (): SettingsDto => {
-    const next = LauncherSettings.updateGeneral({
+    const next = settingsBridge.updateGeneral({
       legalAcceptedVersion: Math.max(
         init.settings().legalAcceptedVersion,
         CURRENT_LEGAL_VERSION,
@@ -280,7 +290,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
       init.effectiveLocale().toLowerCase().startsWith("zh")
     ) {
       try {
-        const next = LauncherSettings.updateDownloadSettings({
+        const next = settingsBridge.updateDownloadSettings({
           mirrorMode: "auto_fallback",
         });
         init.onSettingsChange(next);
@@ -313,8 +323,8 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
         landingSection:
           init.settings().defaultStartPage === "instances" ? "instances" : "home",
         shouldAutoDeploy: false,
-        toastTitle: "协议确认已完成",
-        toastDescription: "已记录当前版本《用户协议》与《隐私政策》确认状态。",
+        toastTitle: t("onboarding.toast.legal_done_title"),
+        toastDescription: t("onboarding.toast.legal_done_desc"),
       });
       return;
     }
@@ -328,8 +338,8 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     init.onFinished({
       landingSection: "home",
       shouldAutoDeploy: false,
-      toastTitle: "欢迎使用 OreLauncher",
-      toastDescription: "已使用默认配置进入启动器，您可随时在「设置 → 通用与行为」重跑引导。",
+      toastTitle: t("onboarding.toast.welcome_title"),
+      toastDescription: t("onboarding.toast.welcome_skip_desc"),
     });
   };
 
@@ -343,8 +353,8 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     init.onFinished({
       landingSection: "home",
       shouldAutoDeploy: false,
-      toastTitle: "已跳过剩余引导",
-      toastDescription: "当前已修改的偏好均已保存，随时可在设置页重新调整。",
+      toastTitle: t("onboarding.toast.skipped_title"),
+      toastDescription: t("onboarding.toast.skipped_desc"),
     });
   };
 
@@ -380,7 +390,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   const setUiScale = (scale: number) => {
     previewUiScalePct.set(null);
     try {
-      const next = LauncherSettings.updateAppearance({ uiScale: scale });
+      const next = settingsBridge.updateAppearance({ uiScale: scale });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -389,7 +399,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const setTheme = (theme: string) => {
     try {
-      const next = LauncherSettings.updateAppearance({ theme });
+      const next = settingsBridge.updateAppearance({ theme });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -403,7 +413,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
       ensureOppoFontRegistered();
     }
     try {
-      const next = LauncherSettings.updateAppearance({ uiFontPreset });
+      const next = settingsBridge.updateAppearance({ uiFontPreset });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -412,7 +422,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const setButtonLayout = (inputButtonLayout: string) => {
     try {
-      const next = LauncherSettings.updateInput({ inputButtonLayout });
+      const next = settingsBridge.updateInput({ inputButtonLayout });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -421,7 +431,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const setGlyphOverride = (raw: string) => {
     try {
-      const next = LauncherSettings.updateInput({
+      const next = settingsBridge.updateInput({
         inputGlyphOverride: raw === "auto" ? "" : raw,
       });
       init.onSettingsChange(next);
@@ -433,7 +443,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   // Step 3: Network & Storage handlers
   const setMirrorMode = (mirrorMode: string) => {
     try {
-      const next = LauncherSettings.updateDownloadSettings({ mirrorMode });
+      const next = settingsBridge.updateDownloadSettings({ mirrorMode });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -443,7 +453,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   const setProxyMode = (proxyMode: string) => {
     try {
       const portNum = Number.parseInt(proxyPortDraft(), 10);
-      const next = LauncherSettings.updateDownloadSettings({
+      const next = settingsBridge.updateDownloadSettings({
         proxyMode,
         proxyHost: proxyHostDraft().trim() || undefined,
         proxyPort: Number.isFinite(portNum) && portNum > 0 ? portNum : 7890,
@@ -465,7 +475,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     probeLoading.set(true);
     probeError.set(null);
     try {
-      const report = await LauncherDownloads.probeConnectivity();
+      const report = await downloadsBridge.probeConnectivity();
       probeReport.set(report);
     } catch (err) {
       probeError.set(err instanceof Error ? err.message : String(err));
@@ -479,12 +489,10 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     changingDataRoot.set(true);
     dataRootNotice.set(null);
     try {
-      const res = await LauncherStorage.pickDataRoot();
+      const res = await storageBridge.pickDataRoot();
       if (res) {
         storageSummary.set(safeLoadStorageSummary());
-        dataRootNotice.set(
-          "已记录新数据目录（重启启动器后生效）。为避免重复下载，稍后创建实例将仅保存配置、重启后再开始部署。",
-        );
+        dataRootNotice.set(t("onboarding.notices.data_root_changed"));
       }
     } catch (err) {
       dataRootNotice.set(err instanceof Error ? err.message : String(err));
@@ -498,9 +506,9 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     changingDataRoot.set(true);
     dataRootNotice.set(null);
     try {
-      await LauncherStorage.setDataRoot(undefined);
+      await storageBridge.setDataRoot(undefined);
       storageSummary.set(safeLoadStorageSummary());
-      dataRootNotice.set("已恢复为默认数据目录。");
+      dataRootNotice.set(t("onboarding.notices.data_root_reset"));
     } catch (err) {
       dataRootNotice.set(err instanceof Error ? err.message : String(err));
     } finally {
@@ -514,7 +522,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     javaScanning.set(true);
     javaScanError.set(null);
     try {
-      const outcome = await LauncherJava.autoMatch();
+      const outcome = await javaBridge.autoMatch();
       javaRuntimes.set(outcome.runtimes);
       init.onSettingsChange(outcome.settings);
       javaScannedOnce.set(true);
@@ -529,7 +537,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
 
   const setAutoDownloadJre = (enabled: boolean) => {
     try {
-      const next = LauncherSettings.updateGameDefaults({ autoDownloadJre: enabled });
+      const next = settingsBridge.updateGameDefaults({ autoDownloadJre: enabled });
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -539,7 +547,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
   const setDefaultMemoryMaxMb = (mb: number) => {
     previewMemoryMb.set(null);
     try {
-      const next = LauncherSettings.setDefaultMemoryMaxMb(mb);
+      const next = settingsBridge.setDefaultMemoryMaxMb(mb);
       init.onSettingsChange(next);
     } catch {
       // Ignore error.
@@ -551,14 +559,14 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     envStatusNotice.set(null);
     try {
       if (enabled) {
-        const nextBd = LauncherBackdrop.grantConsent(null);
+        const nextBd = backdropBridge.grantConsent(null);
         init.onBackdropChange(nextBd);
-        init.onSettingsChange(LauncherSettings.load());
-        envStatusNotice.set("已开启 MC 动态全景授权，部署任意游戏版本后自动生效。");
+        init.onSettingsChange(settingsBridge.load());
+        envStatusNotice.set(t("onboarding.notices.panorama_enabled"));
       } else {
-        const nextBd = LauncherBackdrop.updateConfig({ mode: "scenic" });
+        const nextBd = backdropBridge.updateConfig({ mode: "scenic" });
         init.onBackdropChange(nextBd);
-        init.onSettingsChange(LauncherSettings.load());
+        init.onSettingsChange(settingsBridge.load());
       }
     } catch (err) {
       envStatusNotice.set(err instanceof Error ? err.message : String(err));
@@ -570,11 +578,11 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     envStatusNotice.set(null);
     try {
       if (enabled) {
-        const nextAudio = LauncherAudio.grantConsentAndEnable();
+        const nextAudio = audioBridge.grantConsentAndEnable();
         audioState.set(nextAudio);
-        envStatusNotice.set("已开启 MC 主菜单音乐授权，安装游戏资源后自动播放。");
+        envStatusNotice.set(t("onboarding.notices.music_enabled"));
       } else {
-        const nextAudio = LauncherAudio.updateConfig({ source: "off" });
+        const nextAudio = audioBridge.updateConfig({ source: "off" });
         audioState.set(nextAudio);
       }
     } catch (err) {
@@ -587,7 +595,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     if (catalogRefreshing()) return;
     catalogRefreshing.set(true);
     try {
-      const fresh = await LauncherVersions.refreshCatalog(false);
+      const fresh = await versionsBridge.refreshCatalog(false);
       versionCatalog.set(fresh);
       syncInstanceNameIfUntouched();
     } catch {
@@ -603,7 +611,7 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
     if (resolvedLoaderVersion()[key]) return;
     loaderFetching.set(true);
     try {
-      const res = await LauncherVersions.loaderVersions(mcVer, loader, false);
+      const res = await versionsBridge.loaderVersions(mcVer, loader, false);
       const rec = res.versions.find((v) => v.recommended) ?? res.versions[0];
       if (rec) {
         resolvedLoaderVersion.set({ ...resolvedLoaderVersion(), [key]: rec.version });
@@ -640,11 +648,11 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
         landingSection: dest,
         createDraft: null,
         shouldAutoDeploy: false,
-        toastTitle: "初始化配置已完成",
+        toastTitle: t("onboarding.toast.finished_title"),
         toastDescription:
           dest === "downloads"
-            ? "已进入资源与整合包市场，挑选喜欢的内容开始游玩吧。"
-            : "欢迎使用 OreLauncher！点击「创建首个实例」即可开始游戏。",
+            ? t("onboarding.toast.finished_downloads_desc")
+            : t("onboarding.toast.finished_home_desc"),
       });
       return;
     }
@@ -671,11 +679,11 @@ export function createOnboardingStore(init: OnboardingStoreInit) {
       createDraft: draft,
       shouldAutoDeploy: !restartPending,
       toastTitle: restartPending
-        ? `已创建实例：${finalName}（待重启后部署）`
-        : `欢迎使用 OreLauncher！正在后台部署 ${finalName}`,
+        ? t("onboarding.toast.created_restart_title", { name: finalName })
+        : t("onboarding.toast.created_deploying_title", { name: finalName }),
       toastDescription: restartPending
-        ? "您更改了数据根目录，请重启启动器后再开始下载游戏资源。"
-        : "部署进度显示在底部状态栏，完成后点击「启动游戏」即可开玩。",
+        ? t("onboarding.toast.created_restart_desc")
+        : t("onboarding.toast.created_deploying_desc"),
     });
   };
 

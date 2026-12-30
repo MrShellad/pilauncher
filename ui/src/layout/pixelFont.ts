@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { LauncherApp } from "ore/launcher";
+import { appBridge } from "../bridge";
 
 const DEFAULT_FALLBACK_FAMILY =
   "'Fusion Pixel 12px Proportional zh_hans', 'Segoe UI', 'Noto Sans SC', sans-serif";
@@ -14,7 +14,7 @@ let registerRequested = false;
 export function ensurePixelFontRegistered(): void {
   if (registerRequested) return;
   registerRequested = true;
-  void LauncherApp.registerPixelFont()
+  void appBridge.registerPixelFont()
     .then((family) => {
       if (family && family.trim().length > 0) {
         registeredPixelFamily.set(family);

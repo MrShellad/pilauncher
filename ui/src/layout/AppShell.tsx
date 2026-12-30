@@ -1,6 +1,6 @@
 import { Text, View, keyboardFrame, windowSize } from "nsh";
 import { Keycap, ScreenHeader, Tab, Tabs } from "nsh-oreui";
-import type { BackdropStateDto } from "ore/launcher";
+import type { BackdropStateDto, ResolvedInstanceBackdropDto } from "../bridge";
 import type { LayoutMetrics } from "./breakpoints";
 import { uiThemePalette } from "./themePalette";
 import { activeUiScale, pxBorder, rem, scaled } from "./uiScale";
@@ -18,6 +18,7 @@ import {
   handlePointerMotionEvent,
   recordPointerClick,
 } from "../focus";
+import { t } from "../i18n";
 import type { TaskTraySummary } from "../utils/tasks";
 
 export type NavSection = "home" | "instances" | "downloads" | "settings";
@@ -66,6 +67,8 @@ interface AppShellProps {
   onOpenTaskDrawer?: () => void;
   /** Resolved layered backdrop & MC 3D panorama runtime state. */
   backdropState: () => BackdropStateDto;
+  /** Optional `.pipack` instance-scoped backdrop override for the active Home instance. */
+  instanceBackdrop?: () => ResolvedInstanceBackdropDto | null;
   /** Whether reduced-motion accessibility mode is enabled. */
   reducedMotion?: () => boolean;
   /** Whether any Minecraft instance is currently running (freezes GPU panorama animation). */
@@ -86,7 +89,9 @@ const EMPTY_TASK_SUMMARY: TaskTraySummary = {
   overallPercent: 0,
   hasDownloading: false,
   primaryPhase: "queued",
-  primaryPhaseLabel: "队列空闲",
+  get primaryPhaseLabel() {
+    return t("tasks.idle");
+  },
 };
 
 /**
@@ -220,7 +225,7 @@ export function AppShell(props: AppShellProps) {
       orientation={orientation}
       size={props.metrics().compactHeight ? "sm" : "md"}
       value={props.activeSection()}
-      accessibilityLabel="主导航标签"
+      accessibilityLabel={t("nav.primary_tabs_a11y")}
       onChange={({ value }) => props.onSelectSection(value as NavSection)}
     >
       <Tab
@@ -234,7 +239,7 @@ export function AppShell(props: AppShellProps) {
           />
         }
       >
-        首页
+        {t("nav.home")}
       </Tab>
       <Tab
         focusable={false}
@@ -247,7 +252,7 @@ export function AppShell(props: AppShellProps) {
           />
         }
       >
-        实例
+        {t("nav.instances")}
       </Tab>
       <Tab
         focusable={false}
@@ -260,7 +265,7 @@ export function AppShell(props: AppShellProps) {
           />
         }
       >
-        下载
+        {t("nav.downloads")}
       </Tab>
       <Tab
         focusable={false}
@@ -273,7 +278,7 @@ export function AppShell(props: AppShellProps) {
           />
         }
       >
-        设置
+        {t("nav.settings")}
       </Tab>
     </Tabs>
   );
@@ -300,6 +305,7 @@ export function AppShell(props: AppShellProps) {
       {/* Layered Background Stage (BaseFill -> Far/Panorama -> Mid -> Near -> Atmosphere/Scrim) */}
       <BackdropStage
         backdropState={props.backdropState}
+        instanceBackdrop={props.instanceBackdrop}
         reducedMotion={() => Boolean(props.reducedMotion?.())}
         isHomeActive={isHomeActive}
         isGameRunning={() => Boolean(props.isGameRunning?.())}
@@ -382,12 +388,12 @@ export function AppShell(props: AppShellProps) {
                 safeTop={useMobileLeftRail() ? chrome().top : 0}
                 safeLeft={chrome().isDesktop ? 0 : chrome().left}
                 safeRight={chrome().isDesktop ? 0 : chrome().right}
-                backText={activeSubpage()?.backLabel ?? "返回"}
-                backLabel={activeSubpage()?.backLabel ?? "返回"}
+                backText={activeSubpage()?.backLabel ?? t("common.back")}
+                backLabel={activeSubpage()?.backLabel ?? t("common.back")}
                 actionLabel={activeSubpage()?.action?.label ?? null}
                 actionAccent={Boolean(activeSubpage()?.action?.accent)}
                 actionDisabled={Boolean(activeSubpage()?.action?.isDisabled)}
-                accessibilityLabel="子页面导航栏"
+                accessibilityLabel={t("nav.subpage_bar_a11y")}
                 onBack={() => activeSubpage()?.onBack()}
                 onAction={() => activeSubpage()?.action?.onPress()}
                 center={
@@ -434,7 +440,7 @@ export function AppShell(props: AppShellProps) {
               automatically hidden when a subpage ScreenHeader is active) */}
           {showMobileLeftRail() ? (
             <View
-              accessibilityLabel="左侧主导航栏"
+              accessibilityLabel={t("nav.left_rail_a11y")}
               style={{
                 flexShrink: 0,
                 height: "100%",

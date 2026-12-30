@@ -28,6 +28,7 @@ ore-java.workspace = true
 ore-market-curseforge.workspace = true
 ore-market-modrinth.workspace = true
 ore-meta-mojang.workspace = true
+ore-pack-transfer.workspace = true
 ore-ports.workspace = true
 ore-storage-sqlite.workspace = true
 parking_lot.workspace = true

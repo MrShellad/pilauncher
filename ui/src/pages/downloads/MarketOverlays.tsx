@@ -5,6 +5,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   MARKET_QUICK_SEARCH_CHIPS,
@@ -26,7 +27,7 @@ function MarketSearchClearButton(props: { onPress: () => void }) {
       fullWidth={true}
       onPress={props.onPress}
     >
-      清空搜索关键字
+      {t("market.search_dialog.clear_query")}
     </Button>
   );
 }
@@ -78,8 +79,8 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
       defaultFocusId: "market_search.input",
       onBack: () => store.setSearchDialogOpen(false),
       legend: () => [
-        { action: "confirm", label: "搜索" },
-        { action: "back", label: "关闭" },
+        { action: "confirm", label: t("common.search") },
+        { action: "back", label: t("common.close") },
       ],
     },
     () => store.searchDialogOpen(),
@@ -98,11 +99,15 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
   return (
     <Dialog
       open={store.searchDialogOpen()}
-      title={isModpack() ? "搜索整合包" : "搜索模组与资源"}
+      title={
+        isModpack()
+          ? t("market.search_dialog.title_modpack")
+          : t("market.search_dialog.title_default")
+      }
       description={
         isModpack()
-          ? "输入关键字实时搜索 Modrinth 整合包，或直接点选下方热门快捷词。"
-          : "输入关键字实时搜索 Modrinth，或直接点选下方热门快捷词。"
+          ? t("market.search_dialog.desc_modpack")
+          : t("market.search_dialog.desc_default")
       }
       footerLayout="stacked"
       onOpenChange={({ open }) => store.setSearchDialogOpen(open)}
@@ -115,7 +120,7 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
             fullWidth={true}
             onPress={confirmSearch}
           >
-            立即搜索
+            {t("market.search_dialog.submit")}
           </Button>
           {store.searchQuery().trim().length > 0 ? (
             <MarketSearchClearButton
@@ -133,7 +138,7 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
             fullWidth={true}
             onPress={() => store.setSearchDialogOpen(false)}
           >
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
@@ -141,20 +146,24 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
       <View class="flex-col gap-3 w-full">
         <TextField
           {...inputFocus}
-          label="关键字"
+          label={t("market.search_dialog.keyword_label")}
           placeholder={
             isModpack()
-              ? "例如 Fabulously Optimized、Better MC、Create..."
-              : "例如 Sodium、Iris、Create、Xaero..."
+              ? t("market.search_dialog.placeholder_modpack")
+              : t("market.search_dialog.placeholder_default")
           }
           value={store.searchQuery()}
           clearable={true}
-          accessibilityLabel={isModpack() ? "整合包搜索输入框" : "模组市场搜索输入框"}
+          accessibilityLabel={
+            isModpack()
+              ? t("market.search_dialog.input_a11y_modpack")
+              : t("market.search_dialog.input_a11y_default")
+          }
           onChange={({ value }) => store.setSearchQuery(value)}
           onSubmit={confirmSearch}
         />
         <View class="flex-col gap-2 w-full">
-          <Text style={TYPO.caption}>热门快捷词</Text>
+          <Text style={TYPO.caption}>{t("market.search_dialog.quick_chips")}</Text>
           <View class="flex-row items-center gap-2 flex-wrap">
             {chips().map((chip, idx) => (
               <MarketSearchChipButton

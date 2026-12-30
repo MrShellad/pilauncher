@@ -1,27 +1,43 @@
 import { signal } from "nsh";
 import {
-  LauncherScreenshots,
+  screenshotsBridge,
   type BackdropStateDto,
   type InstanceDto,
   type InstanceScreenshotDto,
-} from "ore/launcher";
+} from "../../../bridge";
+import { t } from "../../../i18n";
 
 export type ScreenshotFilterTab = "all" | "today" | "week" | "month";
 export type ScreenshotSortMode = "newest" | "oldest" | "largest";
 
 export const SCREENSHOT_SORT_OPTIONS: readonly {
   mode: ScreenshotSortMode;
-  label: string;
+  readonly label: string;
 }[] = [
-  { mode: "newest", label: "最新拍摄" },
-  { mode: "oldest", label: "最早拍摄" },
-  { mode: "largest", label: "文件大小" },
+  {
+    mode: "newest",
+    get label() {
+      return t("instanceDetail.screenshots.sort_newest");
+    },
+  },
+  {
+    mode: "oldest",
+    get label() {
+      return t("instanceDetail.screenshots.sort_oldest");
+    },
+  },
+  {
+    mode: "largest",
+    get label() {
+      return t("instanceDetail.screenshots.sort_largest");
+    },
+  },
 ];
 
 export function screenshotSortToLabel(mode: ScreenshotSortMode): string {
   return (
     SCREENSHOT_SORT_OPTIONS.find((item) => item.mode === mode)?.label ??
-    "最新拍摄"
+    t("instanceDetail.screenshots.sort_newest")
   );
 }
 
@@ -42,7 +58,9 @@ export function formatScreenshotFileSize(bytes: number): string {
 }
 
 export function formatScreenshotDateTime(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "未知时间";
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return t("instanceDetail.screenshots.unknown_time");
+  }
   const d = new Date(ms);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -54,23 +72,30 @@ export function formatScreenshotDateTime(ms: number): string {
 }
 
 export function formatRelativeCaptureTime(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "未知时间";
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return t("instanceDetail.screenshots.unknown_time");
+  }
   const d = new Date(ms);
   const now = new Date();
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
+  const timeStr = `${hh}:${mm}`;
   const sameDay =
     d.getFullYear() === now.getFullYear() &&
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
-  if (sameDay) return `今天 ${hh}:${mm}`;
+  if (sameDay) {
+    return t("instanceDetail.screenshots.today_time", { time: timeStr });
+  }
 
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const isYesterday =
     d.getFullYear() === yesterday.getFullYear() &&
     d.getMonth() === yesterday.getMonth() &&
     d.getDate() === yesterday.getDate();
-  if (isYesterday) return `昨天 ${hh}:${mm}`;
+  if (isYesterday) {
+    return t("instanceDetail.screenshots.yesterday_time", { time: timeStr });
+  }
 
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -140,7 +165,7 @@ export function createScreenshotsStore(
     const instId = instance().id;
     loading.set(true);
     try {
-      const items = await LauncherScreenshots.list(instId);
+      const items = await screenshotsBridge.list(instId);
       if (seq !== loadSeq) return;
       screenshots.set(items);
       const validNames = new Set(items.map((item) => item.fileName));
@@ -156,7 +181,7 @@ export function createScreenshotsStore(
       if (seq !== loadSeq) return;
       onNotify?.(
         "danger",
-        "读取截图目录失败",
+        t("instanceDetail.screenshots.read_failed"),
         err instanceof Error ? err.message : String(err),
       );
     } finally {
@@ -287,12 +312,12 @@ export function createScreenshotsStore(
 
   const openScreenshotsDir = async () => {
     try {
-      const dir = await LauncherScreenshots.openDir(instance().id);
-      onNotify?.("info", "已打开截图目录", dir);
+      const dir = await screenshotsBridge.openDir(instance().id);
+      onNotify?.("info", t("instanceDetail.screenshots.dir_opened"), dir);
     } catch (err) {
       onNotify?.(
         "danger",
-        "打开截图目录失败",
+        t("instanceDetail.screenshots.dir_open_failed"),
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -300,12 +325,12 @@ export function createScreenshotsStore(
 
   const revealScreenshot = async (fileName: string) => {
     try {
-      const path = await LauncherScreenshots.revealFile(instance().id, fileName);
-      onNotify?.("info", "已在文件夹中定位截图", path);
+      const path = await screenshotsBridge.revealFile(instance().id, fileName);
+      onNotify?.("info", t("instanceDetail.screenshots.revealed"), path);
     } catch (err) {
       onNotify?.(
         "danger",
-        "定位截图文件失败",
+        t("instanceDetail.screenshots.reveal_failed"),
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -315,12 +340,12 @@ export function createScreenshotsStore(
     if (copying()) return;
     copying.set(true);
     try {
-      await LauncherScreenshots.copyToClipboard(instance().id, shot.fileName);
-      onNotify?.("success", "已复制图片到剪贴板", shot.fileName);
+      await screenshotsBridge.copyToClipboard(instance().id, shot.fileName);
+      onNotify?.("success", t("instanceDetail.screenshots.copied"), shot.fileName);
     } catch (err) {
       onNotify?.(
         "danger",
-        "复制图片失败",
+        t("instanceDetail.screenshots.copy_failed"),
         err instanceof Error ? err.message : String(err),
       );
     } finally {
@@ -332,21 +357,23 @@ export function createScreenshotsStore(
     if (exporting() || fileNames.length === 0) return;
     exporting.set(true);
     try {
-      const res = await LauncherScreenshots.exportToDesktop(
+      const res = await screenshotsBridge.exportToDesktop(
         instance().id,
         [...fileNames],
       );
       onNotify?.(
         "success",
         res.exportedCount === 1
-          ? "已导出截图至桌面"
-          : `已批量导出 ${res.exportedCount} 张截图至桌面`,
+          ? t("instanceDetail.screenshots.exported_one")
+          : t("instanceDetail.screenshots.exported_many", {
+              count: res.exportedCount,
+            }),
         res.targetDir,
       );
     } catch (err) {
       onNotify?.(
         "danger",
-        "导出截图失败",
+        t("instanceDetail.screenshots.export_failed"),
         err instanceof Error ? err.message : String(err),
       );
     } finally {
@@ -358,7 +385,7 @@ export function createScreenshotsStore(
     if (settingWallpaper()) return;
     settingWallpaper.set(true);
     try {
-      const updatedBackdrop = await LauncherScreenshots.setAsWallpaper(
+      const updatedBackdrop = await screenshotsBridge.setAsWallpaper(
         instance().id,
         shot.fileName,
         instance().id,
@@ -366,13 +393,15 @@ export function createScreenshotsStore(
       onBackdropChange?.(updatedBackdrop);
       onNotify?.(
         "success",
-        "已设为启动器壁纸",
-        `已应用「${shot.fileName}」作为背景，可在「设置 → 外观与显示」随时切换。`,
+        t("instanceDetail.screenshots.wallpaper_set_title"),
+        t("instanceDetail.screenshots.wallpaper_set_desc", {
+          fileName: shot.fileName,
+        }),
       );
     } catch (err) {
       onNotify?.(
         "danger",
-        "设置壁纸失败",
+        t("instanceDetail.screenshots.wallpaper_set_failed"),
         err instanceof Error ? err.message : String(err),
       );
     } finally {
@@ -397,7 +426,7 @@ export function createScreenshotsStore(
           ? visibleBefore.findIndex((item) => item.fileName === activeBefore)
           : -1;
 
-      const res = await LauncherScreenshots.deleteMany(instance().id, targets);
+      const res = await screenshotsBridge.deleteMany(instance().id, targets);
       const removed = new Set(res.deletedFiles);
       screenshots.set(
         screenshots().filter((item) => !removed.has(item.fileName)),
@@ -427,14 +456,16 @@ export function createScreenshotsStore(
       onNotify?.(
         "info",
         res.deletedCount === 1
-          ? "已永久删除截图"
-          : `已永久删除 ${res.deletedCount} 张截图`,
+          ? t("instanceDetail.screenshots.deleted_one")
+          : t("instanceDetail.screenshots.deleted_many", {
+              count: res.deletedCount,
+            }),
         targets.length === 1 ? targets[0] : "",
       );
     } catch (err) {
       onNotify?.(
         "danger",
-        "删除截图失败",
+        t("instanceDetail.screenshots.delete_failed"),
         err instanceof Error ? err.message : String(err),
       );
     } finally {

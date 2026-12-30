@@ -1,9 +1,7 @@
 import { Canvas, Text, View, cleanup, effect, signal } from "nsh";
 import { CalloutBanner, Spinner, Tag } from "nsh-oreui";
-import {
-  LauncherAccounts,
-  type MicrosoftLoginStatusDto,
-} from "ore/launcher";
+import { accountsBridge, type MicrosoftLoginStatusDto } from "../bridge";
+import { resolveLocalizedText, t, type LocalizedTextLike } from "../i18n";
 import { pixelFontFamily } from "../layout/pixelFont";
 import { TYPO } from "../layout/typography";
 import { OreIcon } from "./OreIcon";
@@ -29,7 +27,7 @@ export function emptyLoginStatus(): MicrosoftLoginStatusDto {
 
 function safeLoginStatus(): MicrosoftLoginStatusDto {
   try {
-    return LauncherAccounts.loginStatus();
+    return accountsBridge.loginStatus();
   } catch {
     return emptyLoginStatus();
   }
@@ -46,7 +44,7 @@ function PixelQrCode(props: { size: number; modules: string; innerPx?: number })
 
   return (
     <View
-      accessibilityLabel="微软登录二维码"
+      accessibilityLabel={t("accounts.msa.qr_a11y")}
       style={{
         width: innerPx + 12,
         height: innerPx + 12,
@@ -102,7 +100,7 @@ function PixelQrLoadingPlaceholder(props: {
 
   return (
     <View
-      accessibilityLabel="微软登录二维码加载中"
+      accessibilityLabel={t("accounts.msa.qr_loading_a11y")}
       style={{
         position: "relative",
         width: innerPx + 12,
@@ -207,7 +205,7 @@ function PixelQrLoadingPlaceholder(props: {
           justifyContent: "center",
         }}
       >
-        <Spinner size={18} accessibilityLabel="正在生成微软登录二维码" />
+        <Spinner size={18} accessibilityLabel={t("accounts.msa.qr_generating_a11y")} />
       </View>
     </View>
   );
@@ -356,8 +354,8 @@ function SlotMachineCodeBox(props: {
     <View
       accessibilityLabel={
         props.fullyLocked() && lockedCode().length > 0
-          ? `微软一次性验证码 ${lockedCode()}`
-          : "微软验证码滚动加载中"
+          ? t("accounts.msa.code_a11y", { code: lockedCode() })
+          : t("accounts.msa.code_loading_a11y")
       }
       style={{
         position: "relative",
@@ -416,7 +414,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
     const trimmed = code?.trim() ?? "";
     if (!trimmed || lastAutoCopiedCode === trimmed) return;
     lastAutoCopiedCode = trimmed;
-    void LauncherAccounts.copyUserCode(trimmed)
+    void accountsBridge.copyUserCode(trimmed)
       .then((ok) => {
         if (ok) autoCopied.set(true);
       })
@@ -454,7 +452,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
     lockStartMs = null;
     lockedChars.set(0);
     codeFullyLocked.set(false);
-    void LauncherAccounts.startMicrosoftLogin()
+    void accountsBridge.startMicrosoftLogin()
       .then((snap) => {
         status.set(snap);
         if (snap.phase === "waiting_user" && snap.userCode) {
@@ -472,7 +470,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
 
   const cancelAndReset = () => {
     try {
-      LauncherAccounts.cancelLogin();
+      accountsBridge.cancelLogin();
     } catch {
       // Ignore transient cancel errors.
     }
@@ -490,7 +488,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
   const handleCopyCode = () => {
     const code = status().userCode;
     if (!code) return;
-    void LauncherAccounts.copyUserCode(code).then((ok) => {
+    void accountsBridge.copyUserCode(code).then((ok) => {
       if (ok) {
         autoCopied.set(true);
         manualCopyFeedback.set(true);
@@ -504,7 +502,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
       cur.verificationUri ??
       cur.verificationUriComplete ??
       "https://www.microsoft.com/link";
-    void LauncherAccounts.openVerificationUrl(targetUrl);
+    void accountsBridge.openVerificationUrl(targetUrl);
   };
 
   effect(() => {
@@ -576,7 +574,7 @@ export function createMicrosoftLoginController(init: MicrosoftLoginControllerIni
         autoCopyOnce(next.userCode);
       } else if (next.phase === "succeeded") {
         try {
-          LauncherAccounts.resetLoginStatus();
+          accountsBridge.resetLoginStatus();
         } catch {
           // Ignore reset errors.
         }
@@ -644,30 +642,30 @@ export function MicrosoftLoginStatusView(props: {
 }) {
   const c = props.controller;
   const isCompact = () => Boolean(props.compact?.());
-  const qrInnerPx = () => (isCompact() ? 116 : QR_FRAME_INNER_PX);
+  const qrInnerPx = () => (isCompact() ? 120 : QR_FRAME_INNER_PX);
 
   return (
     <View class="flex-col w-full" style={{ gap: isCompact() ? 8 : 12 }}>
       {props.launchPrompt?.() ? (
         <CalloutBanner
           tone="info"
-          title="启动游戏前请先登录微软正版账号"
-          description="OreLauncher 不会自动创建离线账号；请登录已拥有 Minecraft: Java Edition 的微软账号。"
+          title={t("accounts.msa.launch_prompt_title")}
+          description={t("accounts.msa.launch_prompt_desc")}
         />
       ) : null}
 
       {!props.msaClientConfigured && !c.showAuthCard() ? (
         <CalloutBanner
           tone="warning"
-          title="未检测到微软应用 Client ID"
-          description="请在项目根目录 .env 中配置 MICROSOFT_CLIENT_ID 或 ORE_MSA_CLIENT_ID 后重试。"
+          title={t("accounts.msa.missing_client_id_title")}
+          description={t("accounts.msa.missing_client_id_desc")}
         />
       ) : null}
 
       {c.startError() ? (
         <CalloutBanner
           tone="danger"
-          title="无法发起微软登录"
+          title={t("accounts.msa.start_error_title")}
           description={c.startError() ?? ""}
         />
       ) : null}
@@ -675,17 +673,21 @@ export function MicrosoftLoginStatusView(props: {
       {c.status().phase === "failed" && c.status().error ? (
         <CalloutBanner
           tone="danger"
-          title="微软正版登录未完成"
-          description={c.status().error ?? ""}
+          title={t("accounts.msa.failed_title")}
+          description={resolveLocalizedText(
+            (c.status() as MicrosoftLoginStatusDto & { errorI18n?: LocalizedTextLike | null })
+              .errorI18n,
+            c.status().error,
+          )}
         />
       ) : null}
 
       {c.showAuthCard() ? (
         <View
-          accessibilityLabel="微软扫码登录面板"
+          accessibilityLabel={t("accounts.msa.panel_a11y")}
           style={{
             width: "100%",
-            minHeight: isCompact() ? 150 : 244,
+            minHeight: isCompact() ? 156 : 244,
             backgroundColor: "#313233",
             borderWidth: 2,
             borderColor: "#1E1E1F",
@@ -728,7 +730,9 @@ export function MicrosoftLoginStatusView(props: {
               }}
             >
               <Text style={{ ...TYPO.caption, textAlign: "center" }}>
-                {c.hasQrReady() ? "手机扫码打开验证页" : "正在生成扫码二维码..."}
+                {c.hasQrReady()
+                  ? t("accounts.msa.scan_qr_hint")
+                  : t("accounts.msa.generating_qr_hint")}
               </Text>
             </View>
           </View>
@@ -755,7 +759,7 @@ export function MicrosoftLoginStatusView(props: {
             >
               <View class="flex-row items-center gap-2">
                 <OreIcon name="shield-check" size={16} color="#FFD953" />
-                <Text style={TYPO.bodyActive}>一次性验证码</Text>
+                <Text style={TYPO.bodyActive}>{t("accounts.msa.one_time_code")}</Text>
               </View>
               <Tag
                 tone={
@@ -765,10 +769,10 @@ export function MicrosoftLoginStatusView(props: {
                 }
                 label={
                   !c.isWaiting() || !c.codeFullyLocked()
-                    ? "生成中"
+                    ? t("accounts.msa.tag_generating")
                     : c.autoCopied()
-                      ? "已自动复制"
-                      : "等待验证"
+                      ? t("accounts.msa.tag_auto_copied")
+                      : t("accounts.msa.tag_waiting")
                 }
               />
             </View>
@@ -790,10 +794,12 @@ export function MicrosoftLoginStatusView(props: {
             >
               <Text style={TYPO.caption}>
                 {!c.isWaiting()
-                  ? "正在向微软认证服务请求一次性设备码，请稍候..."
+                  ? t("accounts.msa.requesting_code_desc")
                   : c.autoCopied()
-                    ? "验证码已自动复制到剪贴板，点击「打开验证网页」粘贴，或手机扫码后输入上方验证码。"
-                    : `请使用手机扫码，或打开 ${c.status().verificationUri ?? "https://www.microsoft.com/link"} 输入上方验证码。`}
+                    ? t("accounts.msa.auto_copied_desc")
+                    : t("accounts.msa.manual_entry_desc", {
+                        url: c.status().verificationUri ?? "https://www.microsoft.com/link",
+                      })}
               </Text>
             </View>
 
@@ -806,11 +812,14 @@ export function MicrosoftLoginStatusView(props: {
                 gap: 8,
               }}
             >
-              <Spinner size={14} accessibilityLabel="等待微软授权完成" />
+              <Spinner
+                size={14}
+                accessibilityLabel={t("accounts.msa.waiting_spinner_a11y")}
+              />
               <Text class="truncate" style={{ ...TYPO.caption, flex: 1 }}>
                 {c.isWaiting()
-                  ? (props.waitingCaption ?? "等待授权完成，通过后自动关闭...")
-                  : "正在建立安全认证会话..."}
+                  ? (props.waitingCaption ?? t("accounts.msa.waiting_default"))
+                  : t("accounts.msa.establishing_session")}
               </Text>
             </View>
           </View>

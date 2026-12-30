@@ -5,6 +5,7 @@ import {
   resolveLegalBundle,
 } from "../data/legalDocuments";
 import { FocusableSegmentedControl } from "../focus";
+import { t } from "../i18n";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
 import { pxBorder, rem } from "../layout/uiScale";
@@ -73,9 +74,9 @@ export function LegalDocumentViewer(props: LegalDocumentViewerProps) {
             size={isCompact() ? "sm" : "md"}
             value={activeTab}
             options={() => [
-              { value: "terms", label: "用户协议" },
-              { value: "privacy", label: "隐私政策" },
-              { value: "notices", label: "开源声明" },
+              { value: "terms", label: t("legal.tabs.terms") },
+              { value: "privacy", label: t("legal.tabs.privacy") },
+              { value: "notices", label: t("legal.tabs.notices") },
             ]}
             onChange={(value) => {
               if (value === "terms" || value === "privacy" || value === "notices") {
@@ -103,7 +104,7 @@ export function LegalDocumentViewer(props: LegalDocumentViewerProps) {
         <ScrollArea
           ref={(el: unknown) => props.scrollRef?.(el)}
           maxHeight={props.maxHeight}
-          accessibilityLabel="协议与隐私政策正文滚动区"
+          accessibilityLabel={t("legal.scroll_a11y")}
         >
           <View
             style={{

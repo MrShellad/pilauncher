@@ -4,6 +4,7 @@ import { LegalDocumentViewer } from "../../../components/LegalDocumentViewer";
 import { OreIcon } from "../../../components/OreIcon";
 import { resolveLegalBundle } from "../../../data/legalDocuments";
 import { useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import type { LayoutMetrics } from "../../../layout/breakpoints";
 import { uiThemePalette } from "../../../layout/themePalette";
 import { TYPO } from "../../../layout/typography";
@@ -45,13 +46,13 @@ export function LegalConsentStep(props: {
       compact={compact}
       leftWidthCompact="35%"
       leftWidthRegular="38%"
-      leftScrollLabel="核心条款速览列表"
+      leftScrollLabel={t("onboarding.legal.left_scroll_a11y")}
       leftHeader={
         <View class="flex-row items-center justify-between gap-2 w-full">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <OreIcon name="shield-check" size={18} color="#6CC349" />
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
-              核心条款速览
+              {t("onboarding.legal.summary_title")}
             </Text>
           </View>
           <Tag tone="neutral" label={bundle().effectiveDate} />
@@ -98,7 +99,7 @@ export function LegalConsentStep(props: {
             minWidth={compact() ? undefined : 140}
             onPress={() => store.declineDialogOpen.set(true)}
           >
-            不同意并退出
+            {t("onboarding.legal.decline_exit")}
           </Button>
 
           <View class="flex-row items-center" style={{ gap: compact() ? 8 : 12 }}>
@@ -110,7 +111,7 @@ export function LegalConsentStep(props: {
                 minWidth={compact() ? undefined : 200}
                 onPress={store.acceptLegalAndSkipToHome}
               >
-                同意并跳过配置进入
+                {t("onboarding.legal.accept_and_skip")}
               </Button>
             ) : null}
 
@@ -121,7 +122,9 @@ export function LegalConsentStep(props: {
               minWidth={compact() ? undefined : 220}
               onPress={store.acceptLegalAndContinue}
             >
-              {store.mode === "legal_only" ? "同意协议并进入启动器" : "同意协议并继续配置"}
+              {store.mode === "legal_only"
+                ? t("onboarding.legal.accept_and_enter")
+                : t("onboarding.legal.accept_and_continue")}
             </Button>
           </View>
         </>

@@ -3,13 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use ore_domain::{NetworkError, OreError, OreResult, ResourceKind, StorageError};
 use ore_ports::{Downloader, FetchRequest, MetaCacheEntry, MetaCacheRepository};
-use reqwest::StatusCode;
-use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -24,7 +21,6 @@ pub const MOJANG_VERSION_MANIFEST_V2_URL: &str =
 
 const CACHE_KEY_MANIFEST_V2: &str = "mojang_version_manifest_v2";
 const CACHE_TTL_SECS: i64 = 1800; // 30 minutes fresh window before revalidating via ETag
-const USER_AGENT: &str = concat!("OreLauncher/", env!("CARGO_PKG_VERSION"), " (GPL-3.0-only)");
 
 /// Latest release and snapshot pointers inside Mojang's version manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,50 +71,21 @@ pub struct ManifestFetchOutcome {
     pub from_cache: bool,
 }
 
-/// Async Mojang metadata & Wiki artwork client backed by [`MetaCacheRepository`].
+/// Async Mojang metadata & Wiki artwork client backed by [`MetaCacheRepository`]
+/// and routed exclusively through [`Downloader`] (inheriting mirror & proxy settings).
 pub struct MojangMetaClient {
-    http: reqwest::Client,
     cache: Arc<dyn MetaCacheRepository>,
-    downloader: Option<Arc<dyn Downloader>>,
+    downloader: Arc<dyn Downloader>,
 }
 
 impl MojangMetaClient {
-    /// Constructs a new [`MojangMetaClient`] using the injected metadata cache repository.
-    pub fn new(cache: Arc<dyn MetaCacheRepository>) -> OreResult<Self> {
-        Self::build(cache, None)
-    }
-
-    /// Constructs a new [`MojangMetaClient`] routing manifest fetches through `downloader`
+    /// Constructs a new [`MojangMetaClient`] routing all HTTP fetches through `downloader`
     /// so active mirror (BMCLAPI / custom) and HTTP/SOCKS5 proxy settings apply automatically.
     pub fn with_downloader(
         cache: Arc<dyn MetaCacheRepository>,
         downloader: Arc<dyn Downloader>,
     ) -> OreResult<Self> {
-        Self::build(cache, Some(downloader))
-    }
-
-    fn build(
-        cache: Arc<dyn MetaCacheRepository>,
-        downloader: Option<Arc<dyn Downloader>>,
-    ) -> OreResult<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .connect_timeout(Duration::from_secs(6))
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|err| {
-                OreError::Network(NetworkError::Transport {
-                    url: MOJANG_VERSION_MANIFEST_V2_URL.to_owned(),
-                    attempts: 0,
-                    message: format!("failed to build HTTP client: {err}"),
-                })
-            })?;
-
-        Ok(Self {
-            http,
-            cache,
-            downloader,
-        })
+        Ok(Self { cache, downloader })
     }
 
     /// Returns the locally cached SQLite manifest (or built-in fallback) immediately without network IO.
@@ -151,87 +118,19 @@ impl MojangMetaClient {
             return Ok(self.offline_fallback(cached.as_ref()));
         }
 
-        if let Some(ref downloader) = self.downloader {
-            let mut fetch_req =
-                FetchRequest::get(MOJANG_VERSION_MANIFEST_V2_URL, ResourceKind::Metadata);
-            if let Some(ref entry) = cached
-                && let Some(ref etag) = entry.etag
-            {
-                fetch_req = fetch_req.with_etag(etag.clone());
-            }
-            match downloader
-                .fetch_bytes(fetch_req, CancellationToken::new())
-                .await
-            {
-                Ok(resp) if resp.status == 304 => {
-                    if let Some(ref mut entry) = cached
-                        && let Ok(manifest) =
-                            serde_json::from_str::<MojangVersionManifest>(&entry.payload_json)
-                    {
-                        entry.fetched_at = now;
-                        let _ = self.cache.put(entry).await;
-                        info!("Mojang version manifest unchanged (304 Not Modified)");
-                        return Ok(ManifestFetchOutcome {
-                            manifest,
-                            from_cache: true,
-                        });
-                    }
-                }
-                Ok(resp) if (200..300).contains(&resp.status) => {
-                    match String::from_utf8(resp.body) {
-                        Ok(body) => match serde_json::from_str::<MojangVersionManifest>(&body) {
-                            Ok(manifest) => {
-                                info!(
-                                    resolved_url = %resp.resolved_url,
-                                    latest_release = %manifest.latest.release,
-                                    total_versions = manifest.versions.len(),
-                                    "Fetched live Mojang version_manifest_v2.json via universal downloader"
-                                );
-                                let cache_entry = MetaCacheEntry {
-                                    cache_key: CACHE_KEY_MANIFEST_V2.to_owned(),
-                                    etag: resp.etag,
-                                    payload_json: body,
-                                    fetched_at: now,
-                                };
-                                if let Err(err) = self.cache.put(&cache_entry).await {
-                                    warn!("Failed to cache Mojang manifest in SQLite: {err}");
-                                }
-                                return Ok(ManifestFetchOutcome {
-                                    manifest,
-                                    from_cache: false,
-                                });
-                            }
-                            Err(err) => {
-                                warn!("Failed to parse Mojang version_manifest_v2.json: {err}");
-                            }
-                        },
-                        Err(err) => {
-                            warn!("Mojang version_manifest_v2.json was not valid UTF-8: {err}");
-                        }
-                    }
-                }
-                Ok(resp) => {
-                    warn!(
-                        status = resp.status,
-                        "Unexpected HTTP status from Mojang version_manifest_v2.json"
-                    );
-                }
-                Err(err) => {
-                    warn!("Unable to reach Mojang version_manifest_v2.json via downloader: {err}");
-                }
-            }
-            return Ok(self.offline_fallback(cached.as_ref()));
-        }
-
-        let mut req = self.http.get(MOJANG_VERSION_MANIFEST_V2_URL);
+        let mut fetch_req =
+            FetchRequest::get(MOJANG_VERSION_MANIFEST_V2_URL, ResourceKind::Metadata);
         if let Some(ref entry) = cached
             && let Some(ref etag) = entry.etag
         {
-            req = req.header(IF_NONE_MATCH, etag.as_str());
+            fetch_req = fetch_req.with_etag(etag.clone());
         }
-
-        match req.send().await {
-            Ok(resp) if resp.status() == StatusCode::NOT_MODIFIED => {
+        match self
+            .downloader
+            .fetch_bytes(fetch_req, CancellationToken::new())
+            .await
+        {
+            Ok(resp) if resp.status == 304 => {
                 if let Some(ref mut entry) = cached
                     && let Ok(manifest) =
                         serde_json::from_str::<MojangVersionManifest>(&entry.payload_json)
@@ -245,51 +144,45 @@ impl MojangMetaClient {
                     });
                 }
             }
-            Ok(resp) if resp.status().is_success() => {
-                let etag = resp
-                    .headers()
-                    .get(ETAG)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned);
-                match resp.text().await {
-                    Ok(body) => match serde_json::from_str::<MojangVersionManifest>(&body) {
-                        Ok(manifest) => {
-                            info!(
-                                latest_release = %manifest.latest.release,
-                                total_versions = manifest.versions.len(),
-                                "Fetched live Mojang version_manifest_v2.json"
-                            );
-                            let cache_entry = MetaCacheEntry {
-                                cache_key: CACHE_KEY_MANIFEST_V2.to_owned(),
-                                etag,
-                                payload_json: body,
-                                fetched_at: now,
-                            };
-                            if let Err(err) = self.cache.put(&cache_entry).await {
-                                warn!("Failed to cache Mojang manifest in SQLite: {err}");
-                            }
-                            return Ok(ManifestFetchOutcome {
-                                manifest,
-                                from_cache: false,
-                            });
+            Ok(resp) if (200..300).contains(&resp.status) => match String::from_utf8(resp.body) {
+                Ok(body) => match serde_json::from_str::<MojangVersionManifest>(&body) {
+                    Ok(manifest) => {
+                        info!(
+                            resolved_url = %resp.resolved_url,
+                            latest_release = %manifest.latest.release,
+                            total_versions = manifest.versions.len(),
+                            "Fetched live Mojang version_manifest_v2.json via universal downloader"
+                        );
+                        let cache_entry = MetaCacheEntry {
+                            cache_key: CACHE_KEY_MANIFEST_V2.to_owned(),
+                            etag: resp.etag,
+                            payload_json: body,
+                            fetched_at: now,
+                        };
+                        if let Err(err) = self.cache.put(&cache_entry).await {
+                            warn!("Failed to cache Mojang manifest in SQLite: {err}");
                         }
-                        Err(err) => {
-                            warn!("Failed to parse Mojang version_manifest_v2.json: {err}");
-                        }
-                    },
-                    Err(err) => {
-                        warn!("Failed to read Mojang version_manifest_v2.json body: {err}");
+                        return Ok(ManifestFetchOutcome {
+                            manifest,
+                            from_cache: false,
+                        });
                     }
+                    Err(err) => {
+                        warn!("Failed to parse Mojang version_manifest_v2.json: {err}");
+                    }
+                },
+                Err(err) => {
+                    warn!("Mojang version_manifest_v2.json was not valid UTF-8: {err}");
                 }
-            }
+            },
             Ok(resp) => {
                 warn!(
-                    status = %resp.status(),
+                    status = resp.status,
                     "Unexpected HTTP status from Mojang version_manifest_v2.json"
                 );
             }
             Err(err) => {
-                warn!("Unable to reach Mojang version_manifest_v2.json: {err}");
+                warn!("Unable to reach Mojang version_manifest_v2.json via downloader: {err}");
             }
         }
 
@@ -355,47 +248,35 @@ impl MojangMetaClient {
         art_dir: &Path,
         target_path: &Path,
     ) -> OreResult<()> {
-        let resp = self.http.get(url).send().await.map_err(|err| {
-            OreError::Network(NetworkError::Transport {
-                url: url.to_owned(),
-                attempts: 1,
-                message: err.to_string(),
-            })
-        })?;
+        let resp = self
+            .downloader
+            .fetch_bytes(
+                FetchRequest::get(url, ResourceKind::Metadata),
+                CancellationToken::new(),
+            )
+            .await?;
 
-        if !resp.status().is_success() {
+        if !(200..300).contains(&resp.status) {
             return Err(OreError::Network(NetworkError::HttpStatus {
-                status: resp.status().as_u16(),
+                status: resp.status,
                 url: url.to_owned(),
-                message: resp.status().to_string(),
+                message: format!("HTTP {}", resp.status),
             }));
         }
 
-        let is_image = resp
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_none_or(|ct| ct.starts_with("image/"));
-        if !is_image {
-            return Err(OreError::Network(NetworkError::Transport {
-                url: url.to_owned(),
-                attempts: 1,
-                message: "artwork response was not an image".to_owned(),
-            }));
-        }
-
-        let bytes = resp.bytes().await.map_err(|err| {
-            OreError::Network(NetworkError::Transport {
-                url: url.to_owned(),
-                attempts: 1,
-                message: format!("failed to read artwork bytes: {err}"),
-            })
-        })?;
+        let bytes = resp.body;
         if bytes.is_empty() {
             return Err(OreError::Network(NetworkError::Transport {
                 url: url.to_owned(),
                 attempts: 1,
                 message: "artwork response was empty".to_owned(),
+            }));
+        }
+        if !looks_like_image_bytes(&bytes) {
+            return Err(OreError::Network(NetworkError::Transport {
+                url: url.to_owned(),
+                attempts: 1,
+                message: "artwork response was not an image".to_owned(),
             }));
         }
 
@@ -437,6 +318,14 @@ impl MojangMetaClient {
             from_cache: true,
         }
     }
+}
+
+fn looks_like_image_bytes(bytes: &[u8]) -> bool {
+    // PNG, JPEG, GIF, or RIFF/WEBP signatures.
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(b"\xFF\xD8\xFF")
+        || bytes.starts_with(b"GIF8")
+        || (bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP")
 }
 
 fn is_offline_mode() -> bool {

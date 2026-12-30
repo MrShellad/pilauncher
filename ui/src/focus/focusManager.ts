@@ -1,6 +1,26 @@
-import { effect, inputModality, platform, signal } from "nsh";
-import { OreFocus } from "nsh-oreui";
-import { LauncherInput } from "ore/launcher";
+import { signal } from "nsh";
+import { t } from "../i18n";
+import {
+  activeButtonLayout,
+  activeGamepadGlyphStyle,
+  buttonLayout,
+  effectiveInputMode,
+  formatActionKeycap,
+  handlePointerMotionEvent,
+  hasGlyphOverride,
+  installPointerModalitySync,
+  recordGamepadActivity,
+  recordKeyboardActivity,
+  recordPointerClick,
+  recordPointerMotion,
+  registerPointerDismissHandler,
+  requestSteamVirtualKeyboard,
+  revealFocusedNode,
+  setButtonLayout,
+  setFocusReducedMotion,
+  setGlyphOverride,
+  syncOreExternalFocus,
+} from "./modality";
 import {
   type SpatialCandidate,
   type SpatialDirection,
@@ -8,128 +28,50 @@ import {
   findSpatialNeighbor,
   normalizeRect,
 } from "./spatialMath";
+import type {
+  ButtonLayout,
+  EffectiveInputMode,
+  FocusScopeConfig,
+  FocusScopeEntry,
+  FocusableNodeEntry,
+  FocusableRefLike,
+  GlobalNavHandlers,
+  GlyphStyle,
+  InputActionSource,
+  LegendHintItem,
+  NavActionName,
+  RevealOptionsLike,
+} from "./types";
 
-export type NavActionName =
-  | "up"
-  | "down"
-  | "left"
-  | "right"
-  | "confirm"
-  | "back"
-  | "primary_action"
-  | "context_action"
-  | "tab_prev"
-  | "tab_next"
-  | "scroll_up"
-  | "scroll_down"
-  | "toggle_tasks";
-
-export type GlyphStyle = "xbox" | "steam_deck" | "playstation" | "nintendo";
-
-export type ButtonLayout = "standard" | "swapped";
-
-export type InputActionSource = "keyboard" | "gamepad";
-
-export type EffectiveInputMode = "gamepad" | "keyboard" | "pointer" | "touch";
-
-export interface LegendHintItem {
-  action: NavActionName;
-  label: string;
-}
-
-export interface RevealOptionsLike {
-  vertical?: "start" | "center" | "end" | "nearest";
-  horizontal?: "start" | "center" | "end" | "nearest";
-  animated?: boolean;
-}
-
-export interface FocusableRefLike {
-  focus?: () => void;
-  blur?: () => void;
-  reveal?: (options?: RevealOptionsLike) => void;
-  measure?: () => Promise<unknown>;
-}
-
-export interface FocusableNodeEntry {
-  id: string;
-  scopeId: string;
-  order: number;
-  ref: FocusableRefLike | null;
-  cachedRect: SpatialRect | null;
-  autoFocus: boolean;
-  isTextInput: boolean;
-  isDisabled: () => boolean;
-  onActivate?: () => void;
-  /** Optional left/right step adjuster for `Slider` controls when locked via Confirm (`A`). */
-  onAdjust?: (delta: -1 | 1) => void;
-  /** Optional trigger cycle handler (`LT`/`RT`, `PgUp`/`PgDn`) for `SegmentedControl` items. */
-  onTriggerCycle?: (delta: -1 | 1) => void;
-}
-
-export interface FocusScopeConfig {
-  id: string;
-  /** Modal overlays set `trap: true` to block global LB/RB tab switching and trap spatial search. */
-  trap?: boolean;
-  /**
-   * When true, automatically places native focus on `defaultFocusId` as soon as this scope
-   * mounts (including when opened via pointer click, while honoring `:focus-visible` so
-   * keyboard/gamepad highlight the 2px white ring immediately and pointer entry keeps native
-   * focus ready on the primary button).
-   */
-  autoFocusDefault?: boolean;
-  defaultFocusId?: string;
-  /**
-   * Navigation geometry strategy within each pane:
-   * - `"spatial"` (default): 2D bounding-box neighbor search for grids and free-form layouts.
-   * - `"vertical_rows"`: strict deterministic top-to-bottom row order (ideal for Settings &
-   *   form sheets so `Up`/`Down` step cleanly row-by-row without diagonal jumps and `Left`/`Right`
-   *   never jump across rows).
-   */
-  navigationMode?: "spatial" | "vertical_rows";
-  /**
-   * Optional column/pane classifier (e.g. `"sidebar"` vs `"content"` on two-pane layouts):
-   * keeps `Up`/`Down` strictly inside the active pane and isolates vertical-row lists per pane.
-   */
-  verticalGroup?: (nodeId: string) => string;
-  /**
-   * Optional deterministic override for directional transitions (e.g. `Right` from a sidebar
-   * category — or even before focus wakes on first entry — directly into the topmost enabled
-   * control of the right content pane). Return `true` if handled, or `false` to fall through.
-   */
-  onDirectionOverride?: (
-    direction: SpatialDirection,
-    currentId: string | null,
-  ) => boolean | Promise<boolean>;
-  /**
-   * Optional handler invoked in `"vertical_rows"` mode when `Left` hits column 0 or `Right`
-   * hits the last column of the current row (e.g. returning focus from the Settings content
-   * pane straight back to the active left sidebar category).
-   */
-  onPaneBoundary?: (
-    direction: SpatialDirection,
-    currentId: string,
-  ) => boolean | Promise<boolean>;
-  legend?: () => readonly LegendHintItem[];
-  /** Return `false` explicitly if the scope did not consume Back so host BackHandler can fall through. */
-  onBack?: () => void | boolean;
-  onPrimaryAction?: () => void;
-  onContextAction?: () => void;
-  onTabPrev?: () => void;
-  onTabNext?: () => void;
-  onScroll?: (direction: "up" | "down") => void;
-}
-
-interface FocusScopeEntry {
-  config: FocusScopeConfig;
-  lastFocusedId: string | null;
-}
-
-interface GlobalNavHandlers {
-  onTabPrev?: () => void;
-  onTabNext?: () => void;
-  onToggleTaskDrawer?: () => void;
-  onRefresh?: () => void;
-}
+export {
+  activeButtonLayout,
+  activeGamepadGlyphStyle,
+  effectiveInputMode,
+  formatActionKeycap,
+  handlePointerMotionEvent,
+  hasGlyphOverride,
+  installPointerModalitySync,
+  recordGamepadActivity,
+  recordKeyboardActivity,
+  recordPointerClick,
+  recordPointerMotion,
+  requestSteamVirtualKeyboard,
+  setButtonLayout,
+  setFocusReducedMotion,
+  setGlyphOverride,
+};
+export type {
+  ButtonLayout,
+  EffectiveInputMode,
+  FocusScopeConfig,
+  FocusableNodeEntry,
+  FocusableRefLike,
+  GlyphStyle,
+  InputActionSource,
+  LegendHintItem,
+  NavActionName,
+  RevealOptionsLike,
+};
 
 const DEDUP_WINDOW_MS = 80;
 
@@ -148,105 +90,23 @@ let lastActionTimeMs = 0;
 // Reactive signals bumped asynchronously (never inside render) to drive DynamicInputLegend.
 const scopeRevision = signal(0);
 const focusRevision = signal(0);
-const lastGamepadActive = signal(false);
-const pointerOverride = signal(false);
-const gamepadGlyphStyle = signal<GlyphStyle>("xbox");
-const glyphOverride = signal<GlyphStyle | null>(null);
-const buttonLayout = signal<ButtonLayout>("standard");
 const adjustingSliderKey = signal<string | null>(null);
 let pendingTriggerRefocusKey: string | null = null;
 
-const POINTER_DISMISS_THRESHOLD_PT = 10;
-let lastPointerPos: { x: number; y: number } | null = null;
-let reducedMotionEnabled = false;
-
-export function setFocusReducedMotion(reduced: boolean): void {
-  reducedMotionEnabled = reduced;
-}
-
-/**
- * Center-Locked / Center-Anchored Focus scrolling (`vertical: "center"` + native Edge Clamp):
- * keeps the focused list row anchored near the vertical center of its ScrollArea so gamepad &
- * keyboard users always retain lookahead context above and below, while clamping smoothly at
- * content boundaries without trailing blank gaps.
- */
-function revealFocusedNode(ref: FocusableRefLike | null): void {
-  ref?.reveal?.({
-    vertical: "center",
-    horizontal: "nearest",
-    animated: !reducedMotionEnabled,
-  });
-}
-
-let revisionScheduled = false;
 function bumpScopeRevision(): void {
-  if (revisionScheduled) return;
-  revisionScheduled = true;
   queueMicrotask(() => {
-    revisionScheduled = false;
     scopeRevision.set(scopeRevision() + 1);
   });
 }
 
-let focusRevisionScheduled = false;
 function bumpFocusRevision(): void {
-  if (focusRevisionScheduled) return;
-  focusRevisionScheduled = true;
   queueMicrotask(() => {
-    focusRevisionScheduled = false;
     focusRevision.set(focusRevision() + 1);
   });
 }
 
 export function setGlobalNavHandlers(handlers: GlobalNavHandlers): void {
   globalHandlers = handlers;
-}
-
-export function setGlyphOverride(override: GlyphStyle | null): void {
-  glyphOverride.set(override);
-}
-
-export function hasGlyphOverride(): boolean {
-  return glyphOverride() !== null;
-}
-
-export function setButtonLayout(layout: ButtonLayout): void {
-  buttonLayout.set(layout);
-}
-
-export function activeButtonLayout(): ButtonLayout {
-  return buttonLayout();
-}
-
-function syncOreExternalFocus(active: boolean): void {
-  try {
-    OreFocus.setExternalFocusVisible(active);
-  } catch {
-    // Ignore when OreFocus module is unavailable in isolated unit contexts.
-  }
-}
-
-export function recordGamepadActivity(style: GlyphStyle): void {
-  syncOreExternalFocus(true);
-  if (pointerOverride()) {
-    pointerOverride.set(false);
-  }
-  if (gamepadGlyphStyle() !== style) {
-    gamepadGlyphStyle.set(style);
-  }
-  if (!lastGamepadActive()) {
-    lastGamepadActive.set(true);
-  }
-}
-
-export function recordKeyboardActivity(): void {
-  syncOreExternalFocus(false);
-  if (pointerOverride()) {
-    pointerOverride.set(false);
-  }
-  if (lastGamepadActive()) {
-    lastGamepadActive.set(false);
-  }
 }
 
 /**
@@ -273,97 +133,7 @@ export function blurActiveNonInputFocus(): void {
   }
 }
 
-export function recordPointerClick(): void {
-  syncOreExternalFocus(false);
-  if (!pointerOverride()) {
-    pointerOverride.set(true);
-  }
-  if (lastGamepadActive()) {
-    lastGamepadActive.set(false);
-  }
-  blurActiveNonInputFocus();
-}
-
-export function recordPointerMotion(x: number, y: number): void {
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  if (lastPointerPos === null) {
-    lastPointerPos = { x, y };
-    return;
-  }
-  const dist = Math.hypot(x - lastPointerPos.x, y - lastPointerPos.y);
-  if (dist < POINTER_DISMISS_THRESHOLD_PT) {
-    return;
-  }
-  lastPointerPos = { x, y };
-  syncOreExternalFocus(false);
-  if (!pointerOverride()) {
-    pointerOverride.set(true);
-  }
-  if (lastGamepadActive()) {
-    lastGamepadActive.set(false);
-  }
-  blurActiveNonInputFocus();
-}
-
-export function handlePointerMotionEvent(ev: unknown): void {
-  if (!ev || typeof ev !== "object") return;
-  const obj = ev as Record<string, unknown>;
-  const pt =
-    (obj.pagePosition && typeof obj.pagePosition === "object"
-      ? (obj.pagePosition as Record<string, unknown>)
-      : null) ??
-    (obj.position && typeof obj.position === "object"
-      ? (obj.position as Record<string, unknown>)
-      : null);
-  if (pt && typeof pt.x === "number" && typeof pt.y === "number") {
-    recordPointerMotion(pt.x, pt.y);
-  }
-}
-
-/**
- * Watches NSH's native `inputModality()` signal so any mouse click (even on a control
- * outside `useFocusable` or inside a native `Modal`) immediately dismisses non-input focus rings.
- */
-export function installPointerModalitySync(): void {
-  let prevModality: string | null = null;
-  effect(() => {
-    const cur = inputModality();
-    if (cur === "pointer" && prevModality !== "pointer") {
-      queueMicrotask(() => {
-        if (inputModality() === "pointer" && !lastGamepadActive()) {
-          recordPointerClick();
-        }
-      });
-    }
-    prevModality = cur;
-  });
-}
-
-/**
- * Returns the live effective input mode:
- * - Never forces gamepad glyphs solely because `isSteamDeck` is true — respects Steam Input
- *   Community KB+Mouse layouts by switching cleanly based on actual last input events.
- */
-export function effectiveInputMode(): EffectiveInputMode {
-  if (pointerOverride()) {
-    return platform.os === "android" ? "touch" : "pointer";
-  }
-  if (lastGamepadActive()) {
-    return "gamepad";
-  }
-  const nativeModality = inputModality();
-  if (nativeModality === "keyboard") {
-    return "keyboard";
-  }
-  if (platform.os === "android") {
-    return "touch";
-  }
-  return "pointer";
-}
-
-export function activeGamepadGlyphStyle(): GlyphStyle {
-  return glyphOverride() ?? gamepadGlyphStyle();
-}
+registerPointerDismissHandler(blurActiveNonInputFocus);
 
 export function activeScopeLegend(): readonly LegendHintItem[] {
   // Subscribe to scope stack and focus revisions so InputLegend updates when dialogs/pages
@@ -372,9 +142,9 @@ export function activeScopeLegend(): readonly LegendHintItem[] {
   focusRevision();
   if (adjustingSliderKey() !== null) {
     return [
-      { action: "left", label: "调节数值" },
-      { action: "confirm", label: "完成" },
-      { action: "back", label: "退出调节" },
+      { action: "left", label: t("legend.adjust_value") },
+      { action: "confirm", label: t("common.done") },
+      { action: "back", label: t("legend.exit_adjust") },
     ];
   }
   const top = scopeStack[scopeStack.length - 1];
@@ -389,8 +159,8 @@ export function activeScopeLegend(): readonly LegendHintItem[] {
         (item) => item.action !== "scroll_up" && item.action !== "scroll_down",
       );
       return [
-        { action: "scroll_up", label: "选最小滑块" },
-        { action: "scroll_down", label: "选最大滑块" },
+        { action: "scroll_up", label: t("legend.select_min_slider") },
+        { action: "scroll_down", label: t("legend.select_max_slider") },
         ...filtered,
       ];
     }
@@ -399,8 +169,8 @@ export function activeScopeLegend(): readonly LegendHintItem[] {
         (item) => item.action !== "scroll_up" && item.action !== "scroll_down",
       );
       return [
-        { action: "scroll_up", label: "上一项" },
-        { action: "scroll_down", label: "下一项" },
+        { action: "scroll_up", label: t("legend.prev_item") },
+        { action: "scroll_down", label: t("legend.next_item") },
         ...filtered,
       ];
     }
@@ -409,8 +179,8 @@ export function activeScopeLegend(): readonly LegendHintItem[] {
         (item) => item.action !== "scroll_up" && item.action !== "scroll_down",
       );
       return [
-        { action: "scroll_up", label: "减小" },
-        { action: "scroll_down", label: "增大" },
+        { action: "scroll_up", label: t("legend.decrease") },
+        { action: "scroll_down", label: t("legend.increase") },
         ...filtered,
       ];
     }
@@ -1166,122 +936,4 @@ export function handleSystemBack(): boolean {
     return res !== false;
   }
   return false;
-}
-
-/**
- * Requests SteamOS Gaming Mode's native virtual keyboard (`steam://open/keyboard`) when
- * a gamepad activates a text field inside Gamescope; safe no-op on other platforms.
- */
-export function requestSteamVirtualKeyboard(): boolean {
-  try {
-    return LauncherInput.openVirtualKeyboard();
-  } catch {
-    return false;
-  }
-}
-
-export function formatActionKeycap(
-  action: NavActionName,
-  mode: EffectiveInputMode,
-  glyphs: GlyphStyle,
-  layout: ButtonLayout = buttonLayout(),
-): string {
-  if (mode === "gamepad") {
-    const swapped = layout === "swapped";
-    switch (glyphs) {
-      case "playstation":
-        switch (action) {
-          case "confirm":
-            return swapped ? "○" : "✕";
-          case "back":
-            return swapped ? "✕" : "○";
-          case "primary_action":
-            return "□";
-          case "context_action":
-            return "△";
-          case "tab_prev":
-            return "L1";
-          case "tab_next":
-            return "R1";
-          case "scroll_up":
-            return "L2";
-          case "scroll_down":
-            return "R2";
-          case "toggle_tasks":
-            return "Share";
-          default:
-            return "D-Pad";
-        }
-      case "nintendo":
-        switch (action) {
-          case "confirm":
-            return swapped ? "A" : "B";
-          case "back":
-            return swapped ? "B" : "A";
-          case "primary_action":
-            return "Y";
-          case "context_action":
-            return "X";
-          case "tab_prev":
-            return "L";
-          case "tab_next":
-            return "R";
-          case "scroll_up":
-            return "ZL";
-          case "scroll_down":
-            return "ZR";
-          case "toggle_tasks":
-            return "-";
-          default:
-            return "D-Pad";
-        }
-      case "xbox":
-      case "steam_deck":
-      default:
-        switch (action) {
-          case "confirm":
-            return swapped ? "B" : "A";
-          case "back":
-            return swapped ? "A" : "B";
-          case "primary_action":
-            return "X";
-          case "context_action":
-            return "Y";
-          case "tab_prev":
-            return "LB";
-          case "tab_next":
-            return "RB";
-          case "scroll_up":
-            return "LT";
-          case "scroll_down":
-            return "RT";
-          case "toggle_tasks":
-            return "View";
-          default:
-            return "D-Pad";
-        }
-    }
-  }
-
-  switch (action) {
-    case "confirm":
-      return "Enter";
-    case "back":
-      return "Esc";
-    case "primary_action":
-      return "P";
-    case "context_action":
-      return "Ctrl+J";
-    case "toggle_tasks":
-      return "Ctrl+J";
-    case "tab_prev":
-    case "tab_next":
-      return "Ctrl+Tab";
-    case "scroll_up":
-      return "PgUp";
-    case "scroll_down":
-      return "PgDn";
-    default:
-      return "↑↓←→";
-  }
 }

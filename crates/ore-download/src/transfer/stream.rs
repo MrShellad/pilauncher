@@ -13,10 +13,8 @@ use crate::config::RESUME_MIN_SIZE_BYTES;
 use crate::core::checksum::{StreamingHasher, io_storage_err};
 
 use super::TransferContext;
-use super::helpers::{
-    acquire_cancellable, apply_job_headers, atomic_install_part, deterministic_part_key,
-    ephemeral_part_path, map_http_error,
-};
+use super::http::{acquire_cancellable, apply_job_headers, map_http_error};
+use super::staging::{atomic_install_part, deterministic_part_key, ephemeral_part_path};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ResumeMeta {
@@ -229,8 +227,10 @@ pub(super) async fn transfer_single_stream(
     if !job.checksums.is_empty() {
         let prev_stage = ctx.tracker.current_stage();
         ctx.tracker.set_stage(TaskStage::VerifyingIntegrity);
-        ctx.tracker
-            .set_status_message(Some("下载完成，正在校验完整性...".to_owned()));
+        ctx.tracker.set_status_i18n(ore_domain::LocalizedText::new(
+            "tasks.msg.verifying_integrity",
+            "Download complete, verifying integrity...",
+        ));
         let verify_res = hasher.verify(&job.dest_path, &job.checksums);
         ctx.tracker.set_status_message(None);
         ctx.tracker.set_stage(prev_stage);

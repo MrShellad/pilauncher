@@ -952,8 +952,6 @@ fn general_settings_persist_and_drive_start_page_and_version_filters() -> TestRe
     app.press("text:设置")?;
     app.settle();
 
-    app.press("text:English")?;
-    app.settle();
     app.press("text:实例列表")?;
     app.settle();
     app.press("text:隐藏至退出后恢复")?;
@@ -966,6 +964,14 @@ fn general_settings_persist_and_drive_start_page_and_version_filters() -> TestRe
     app.settle();
     app.press("label:游戏崩溃时自动弹出崩溃诊断")?;
     app.settle();
+    app.press("text:English")?;
+    app.settle();
+    assert!(
+        app.screen().layout("text:Interface Language")?.is_some()
+            && app.screen().layout("text:Default Start Page")?.is_some(),
+        "Switching locale to English must immediately re-render Settings in English; texts={:?}",
+        app.screen().texts()
+    );
 
     let saved = LauncherSettings::load()?;
     assert_eq!(saved.locale, "en");
@@ -976,29 +982,33 @@ fn general_settings_persist_and_drive_start_page_and_version_filters() -> TestRe
     assert!(saved.open_log_on_launch);
     assert!(!saved.open_crash_report_on_crash);
 
-    // Cold restart a fresh app instance: it must open directly on Instances (`实例列表`)!
+    // Cold restart a fresh app instance: it must open directly on Instances in English!
     let mut relaunched = start_desktop_app()?;
     assert!(
-        relaunched.screen().layout("text:新建实例")?.is_some(),
-        "Setting default_start_page=instances must start the launcher directly on InstancesManagePage; texts={:?}",
+        relaunched.screen().layout("text:New Instance")?.is_some(),
+        "Setting default_start_page=instances + locale=en must start directly on English InstancesManagePage; texts={:?}",
         relaunched.screen().texts()
     );
 
-    // Open Create Instance -> 自定义 -> Step 1 version picker:
+    // Open Create Instance -> Custom Instance -> Step 1 version picker:
     // Both Snapshot (`26.4-snapshot-1`) and Old Beta/Alpha (`Beta` / `Alpha`) must be visible!
-    relaunched.press("text:新建实例")?;
+    relaunched.press("text:New Instance")?;
     relaunched.settle();
-    relaunched.press("text:自定义")?;
+    relaunched.press("text:Custom Instance")?;
     relaunched.settle();
 
     let texts_with_all = relaunched.screen().texts();
     assert!(
-        texts_with_all.iter().any(|t| t.contains("快照 / 预览版")),
-        "Enabling show_snapshots must show the `快照 / 预览版` accordion in Step 1; texts={texts_with_all:?}"
+        texts_with_all
+            .iter()
+            .any(|t| t.contains("Snapshots / Pre-releases")),
+        "Enabling show_snapshots must show the `Snapshots / Pre-releases` accordion in Step 1; texts={texts_with_all:?}"
     );
     assert!(
-        texts_with_all.iter().any(|t| t.contains("远古测试版")),
-        "Enabling show_old_versions must show the `远古测试版` group in the version sidebar; texts={texts_with_all:?}"
+        texts_with_all
+            .iter()
+            .any(|t| t.contains("Ancient Versions")),
+        "Enabling show_old_versions must show the `Ancient Versions` group in the version sidebar under en; texts={texts_with_all:?}"
     );
 
     // Turning both filters off hides snapshots and old versions immediately on fresh picker.
@@ -1008,20 +1018,22 @@ fn general_settings_persist_and_drive_start_page_and_version_filters() -> TestRe
         ..ore_nsh_bridge::UpdateGeneralSettingsInputDto::default()
     })?;
     let mut filtered_app = start_desktop_app()?;
-    filtered_app.press("text:新建实例")?;
+    filtered_app.press("text:New Instance")?;
     filtered_app.settle();
-    filtered_app.press("text:自定义")?;
+    filtered_app.press("text:Custom Instance")?;
     filtered_app.settle();
     let texts_release_only = filtered_app.screen().texts();
     assert!(
         !texts_release_only
             .iter()
-            .any(|t| t.contains("快照 / 预览版")),
+            .any(|t| t.contains("Snapshots / Pre-releases")),
         "Disabling show_snapshots must hide snapshots in Step 1; texts={texts_release_only:?}"
     );
     assert!(
-        !texts_release_only.iter().any(|t| t.contains("远古测试版")),
-        "Disabling show_old_versions must hide the `远古测试版` group in Step 1; texts={texts_release_only:?}"
+        !texts_release_only
+            .iter()
+            .any(|t| t.contains("Ancient Versions")),
+        "Disabling show_old_versions must hide the `Ancient Versions` group in Step 1; texts={texts_release_only:?}"
     );
     Ok(())
 }
@@ -1520,5 +1532,187 @@ fn memory_slider_ceiling_adapts_to_physical_ram_and_live_occupancy() -> TestResu
     );
 
     ore_nsh_bridge::set_host_memory_override_for_test(None);
+    Ok(())
+}
+
+#[test]
+fn mobile_only_haptics_and_gyro_parallax_settings_gate_and_persist() -> TestResult {
+    let _session = acquire_session()?;
+
+    // Use the production default `scenic` 5-layer parallax wallpaper mode.
+    ore_nsh_bridge::LauncherBackdrop::update_config(
+        ore_nsh_bridge::UpdateBackdropConfigInputDto {
+            mode: Some("scenic".to_owned()),
+            ..ore_nsh_bridge::UpdateBackdropConfigInputDto::default()
+        },
+        None,
+    )?;
+
+    // 0. Factory defaults have both mobile haptics and gyro parallax enabled.
+    assert!(
+        LauncherSettings::load()?.haptic_feedback_enabled,
+        "haptic_feedback_enabled must default to true"
+    );
+    assert!(
+        ore_nsh_bridge::LauncherBackdrop::state(None)?.parallax_gyro_enabled,
+        "parallax_gyro_enabled must default to true"
+    );
+
+    // 1. Desktop (Windows): neither mobile-only setting may appear in Settings.
+    {
+        let mut desktop = start_desktop_app()?;
+        desktop.press("text:设置")?;
+        desktop.settle();
+
+        desktop.press("label:控制与输入")?;
+        desktop.settle();
+        assert!(
+            desktop.screen().layout("text:启用原生手柄轮询")?.is_some(),
+            "Desktop Input settings must still render gamepad controls"
+        );
+        assert!(
+            desktop.screen().layout("text:触觉反馈")?.is_none()
+                && desktop.screen().layout("text:振动反馈")?.is_none(),
+            "Desktop Input settings must hide mobile-only haptic feedback controls"
+        );
+
+        desktop.press("label:外观与显示")?;
+        desktop.settle();
+        assert!(
+            desktop.screen().layout("text:背景视差效果")?.is_some(),
+            "Desktop Appearance settings must still render parallax toggle"
+        );
+        assert!(
+            desktop.screen().layout("text:陀螺仪视差")?.is_none(),
+            "Desktop Appearance settings must hide mobile-only gyroscope parallax switch"
+        );
+
+        desktop.press("label:默认游戏配置")?;
+        desktop.settle();
+        assert!(
+            desktop.screen().layout("text:图形渲染与触控（Android）")?.is_none()
+                && desktop.screen().layout("text:图形渲染器")?.is_none(),
+            "Desktop Game Defaults must hide Android-only renderer & touch controls"
+        );
+    }
+
+    // 2. Mobile (Android landscape): both mobile-only switches appear, persist, and gate gyro polling.
+    ore_nsh_bridge::inject_gyro_parallax_for_test(Some((0.65, -0.40)));
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(px(844.0), px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = Os::Android;
+    config.environment.safe_area = EdgeInsets {
+        top: px(0.0),
+        right: px(24.0),
+        bottom: px(24.0),
+        left: px(44.0),
+    };
+    let mut mobile = Headless::start(config)?;
+    mobile.first_render()?;
+    tick_ms(&mut mobile, 80)?;
+
+    // HomePage on Android with default Scenic + Parallax + Gyro ON activates sensor polling.
+    let active_gyro = ore_nsh_bridge::LauncherInput::poll_gyro_parallax()
+        .ok_or("Android HomePage must activate gyroscope parallax sensor polling by default")?;
+    assert!(active_gyro.available);
+    assert!((active_gyro.x - 0.65).abs() < 1e-4);
+    assert!((active_gyro.y - (-0.40)).abs() < 1e-4);
+
+    // Open Settings -> 控制与输入: mobile-only `振动反馈` switch is visible and persists toggles.
+    mobile.press("text:设置")?;
+    mobile.settle();
+    assert!(wait_for_layout(&mut mobile, "text:语言与启动", 30, 50)?);
+
+    // Leaving HomePage pauses gyro sensor polling automatically to save battery.
+    assert!(
+        ore_nsh_bridge::LauncherInput::poll_gyro_parallax().is_none(),
+        "Leaving HomePage into Settings must stop hardware gyroscope polling"
+    );
+
+    mobile.press("label:控制与输入")?;
+    mobile.settle();
+    assert!(
+        mobile.screen().layout("text:触觉反馈")?.is_some()
+            && mobile.screen().layout("text:振动反馈")?.is_some(),
+        "Android Input settings must display mobile-only `触觉反馈 / 振动反馈` switch"
+    );
+
+    mobile.press("label:振动反馈")?;
+    mobile.settle();
+    assert!(
+        !LauncherSettings::load()?.haptic_feedback_enabled,
+        "Toggling `振动反馈` off on Android must persist haptic_feedback_enabled = false"
+    );
+
+    mobile.press("label:振动反馈")?;
+    mobile.settle();
+    assert!(
+        LauncherSettings::load()?.haptic_feedback_enabled,
+        "Toggling `振动反馈` back on must persist haptic_feedback_enabled = true"
+    );
+
+    // Open 外观与显示: mobile-only `陀螺仪视差` switch is visible (default ON) and persists toggles.
+    mobile.press("label:外观与显示")?;
+    mobile.settle();
+    assert!(
+        mobile.screen().layout("text:背景视差效果")?.is_some()
+            && mobile.screen().layout("text:陀螺仪视差")?.is_some(),
+        "Android Appearance settings must display mobile-only `陀螺仪视差` switch under `背景视差效果`"
+    );
+
+    mobile.press("label:陀螺仪视差")?;
+    mobile.settle();
+    assert!(
+        !ore_nsh_bridge::LauncherBackdrop::state(None)?.parallax_gyro_enabled,
+        "Toggling `陀螺仪视差` off must persist parallax_gyro_enabled = false"
+    );
+
+    // Open 默认游戏配置: Android-only renderer, resolution scale, and control selectors appear and persist.
+    mobile.press("label:默认游戏配置")?;
+    mobile.settle();
+    assert!(
+        mobile.screen().layout("text:图形渲染与触控（Android）")?.is_some()
+            && mobile.screen().layout("text:图形渲染器")?.is_some()
+            && mobile.screen().layout("text:渲染分辨率缩放")?.is_some()
+            && mobile.screen().layout("text:触控操控模式")?.is_some()
+            && mobile.screen().layout("text:游戏内物理手柄模式")?.is_some(),
+        "Android Game Defaults must display renderer, scale, touch control, and in-game gamepad controls"
+    );
+    let android_defaults = LauncherSettings::load()?;
+    assert_eq!(android_defaults.android_renderer_id, "mobileglues");
+    assert_eq!(android_defaults.android_resolution_scale_pct, 100);
+    assert_eq!(android_defaults.android_touch_control_mode, "auto");
+    assert_eq!(android_defaults.android_gamepad_in_game_mode, "auto");
+
+    mobile.press("text:GL4ES（老版本兼容）")?;
+    mobile.settle();
+    mobile.press("text:TouchController")?;
+    mobile.settle();
+    mobile.press("text:原生透传")?;
+    mobile.settle();
+    let after_android_edits = LauncherSettings::load()?;
+    assert_eq!(after_android_edits.android_renderer_id, "gl4es");
+    assert_eq!(after_android_edits.android_touch_control_mode, "touch_controller");
+    assert_eq!(after_android_edits.android_gamepad_in_game_mode, "native_gamepad");
+
+    // Returning to HomePage with gyro disabled keeps hardware sensor queue off.
+    mobile.press("text:首页")?;
+    mobile.settle();
+    tick_ms(&mut mobile, 80)?;
+    assert!(
+        ore_nsh_bridge::LauncherInput::poll_gyro_parallax().is_none(),
+        "Returning to Android HomePage with `陀螺仪视差` disabled must keep sensor polling inactive"
+    );
+
+    ore_nsh_bridge::inject_gyro_parallax_for_test(None);
     Ok(())
 }

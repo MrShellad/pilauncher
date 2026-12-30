@@ -19,6 +19,7 @@ import {
   useFocusable,
   useTextFieldFocus,
 } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import type { InstanceDetailStore } from "../instanceDetailState";
 import { PackDetailDrawer } from "./PackDetailDrawer";
@@ -54,8 +55,8 @@ export function PacksSection(props: {
         if (!packsStore.deleting()) packsStore.pendingDeletePack.set(null);
       },
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "取消删除" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("instanceDetail.packs.legend_cancel_delete") },
       ],
     },
     () => packsStore.pendingDeletePack() !== null,
@@ -142,8 +143,8 @@ export function PacksSection(props: {
       {kind === "shader" && !store.hasEnabledShaderMod() ? (
         <CalloutBanner
           tone="info"
-          title="未检测到已启用的光影引擎模组（如 Iris / Oculus）"
-          description="已显示当前目录中的光影包便于整理或删除；如需在游戏中启用光影，请在「模组管理」安装并启用 Iris、Oculus 或 OptiFine。"
+          title={t("instanceDetail.packs.shader_engine_missing_title")}
+          description={t("instanceDetail.packs.shader_engine_missing_desc")}
         />
       ) : null}
 
@@ -198,7 +199,7 @@ export function PacksSection(props: {
                 prefix={<OreIcon name="package-open" size={16} color="#FFFFFF" />}
                 onPress={() => void packsStore.openPacksDir()}
               >
-                打开目录
+                {t("instanceDetail.packs.open_dir")}
               </Button>
             </View>
           </View>
@@ -208,7 +209,7 @@ export function PacksSection(props: {
               {...packsRefreshFocus}
               variant="neutral"
               size="md"
-              accessibilityLabel={`刷新${copy.singular}列表`}
+              accessibilityLabel={copy.refreshA11y}
               onPress={() => void packsStore.refresh()}
             >
               <OreIcon name="refresh-cw" size={16} color="#FFFFFF" />
@@ -233,7 +234,7 @@ export function PacksSection(props: {
             value={packsStore.searchQuery()}
             placeholder={copy.searchPlaceholder}
             clearable={true}
-            accessibilityLabel={`搜索已安装${copy.singular}`}
+            accessibilityLabel={copy.searchA11y}
             onChange={({ value }) => packsStore.searchQuery.set(value)}
           />
 
@@ -241,11 +242,11 @@ export function PacksSection(props: {
             scopeId="instance_detail"
             groupId={`instance_detail.packs.${kind}.filter`}
             value={packsStore.filterTab}
-            accessibilityLabel={`筛选${copy.singular}状态`}
+            accessibilityLabel={copy.filterA11y}
             options={() => [
-              { value: "all", label: `全部 (${counts().all})` },
-              { value: "enabled", label: `已启用 (${counts().enabled})` },
-              { value: "disabled", label: `已禁用 (${counts().disabled})` },
+              { value: "all", label: t("instanceDetail.packs.filter_all", { count: counts().all }) },
+              { value: "enabled", label: t("instanceDetail.packs.filter_enabled", { count: counts().enabled }) },
+              { value: "disabled", label: t("instanceDetail.packs.filter_disabled", { count: counts().disabled }) },
             ]}
             onChange={(value) => packsStore.filterTab.set(value as PackFilterTab)}
           />
@@ -274,12 +275,12 @@ export function PacksSection(props: {
               }}
             >
               <Spinner size={16} />
-              <Text style={TYPO.meta}>{`正在扫描并解析本地${copy.singular}...`}</Text>
+              <Text style={TYPO.meta}>{copy.scanningLabel}</Text>
             </View>
           ) : packsStore.packs().length === 0 ? (
             <EmptyState
               title={copy.emptyTitle}
-              description={`当前目录 instances/${inst().slug}/${copy.dirName}/ 为空。点击上方「${copy.importButtonLabel}」或「${copy.addButtonLabel}」即可开始管理。`}
+              description={copy.emptyDesc(inst().slug)}
               bordered={true}
               action={
                 <View style={{ width: "70%", maxWidth: 320 }}>
@@ -297,8 +298,8 @@ export function PacksSection(props: {
             />
           ) : visiblePacks().length === 0 ? (
             <EmptyState
-              title={`没有符合筛选条件的${copy.singular}`}
-              description={`当前搜索关键词或状态筛选下暂无匹配项，可清除条件查看全部已安装${copy.singular}。`}
+              title={copy.noMatchTitle}
+              description={copy.noMatchDesc}
               bordered={true}
               action={
                 hasActiveFilter() ? (
@@ -310,7 +311,7 @@ export function PacksSection(props: {
                       fullWidth={true}
                       onPress={packsStore.resetFilters}
                     >
-                      清除筛选条件
+                      {t("instanceDetail.packs.clear_filters")}
                     </Button>
                   </View>
                 ) : undefined
@@ -348,7 +349,10 @@ export function PacksSection(props: {
         title={copy.deleteDialogTitle}
         description={
           pendingDelete()
-            ? `将从磁盘永久删除「${pendingDelete()!.name}」（${pendingDelete()!.fileName}），此操作无法撤销。`
+            ? t("instanceDetail.packs.delete_dialog_desc", {
+                name: pendingDelete()!.name,
+                fileName: pendingDelete()!.fileName,
+              })
             : undefined
         }
         onOpenChange={({ open }) => {
@@ -364,7 +368,7 @@ export function PacksSection(props: {
               isLoading={packsStore.deleting()}
               onPress={() => void packsStore.confirmDeletePack()}
             >
-              确认永久删除
+              {t("instanceDetail.packs.confirm_delete")}
             </Button>
             <Button
               {...cancelDeletePackFocus}
@@ -374,7 +378,7 @@ export function PacksSection(props: {
               isDisabled={packsStore.deleting()}
               onPress={() => packsStore.pendingDeletePack.set(null)}
             >
-              取消
+              {t("common.cancel")}
             </Button>
           </View>
         }

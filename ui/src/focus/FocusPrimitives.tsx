@@ -1,5 +1,7 @@
 import { View, cleanup, effect, signal } from "nsh";
 import { isAvailable as isDesktopAvailable } from "nsh/desktop";
+import { t } from "../i18n";
+import { triggerHapticImpact, triggerHapticSelection } from "../utils/haptics";
 import {
   InputLegend,
   Keycap,
@@ -132,7 +134,10 @@ export function useSwitchFocus(
   return useFocusable(scopeId, id, {
     autoFocus: options.autoFocus,
     isDisabled: options.isDisabled,
-    onActivate: options.onToggle,
+    onActivate: () => {
+      triggerHapticImpact("light");
+      options.onToggle();
+    },
   });
 }
 
@@ -150,7 +155,13 @@ export function useSliderFocus(
     onTriggerCycle?: (delta: -1 | 1) => void;
   },
 ) {
-  return useFocusable(scopeId, id, options);
+  return useFocusable(scopeId, id, {
+    ...options,
+    onAdjust: (delta) => {
+      triggerHapticSelection();
+      options.onAdjust(delta);
+    },
+  });
 }
 
 export interface FocusableSelectOption {
@@ -223,8 +234,8 @@ export function FocusableSelect(props: FocusableSelectProps) {
       },
       onBack: () => open.set(false),
       legend: () => [
-        { action: "confirm", label: "选择" },
-        { action: "back", label: "关闭选项" },
+        { action: "confirm", label: t("legend.select") },
+        { action: "back", label: t("legend.close_options") },
       ],
     },
     () => open(),
@@ -243,6 +254,7 @@ export function FocusableSelect(props: FocusableSelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       onOpenChange={({ open: next }) => open.set(next)}
       onChange={({ value }) => {
+        triggerHapticSelection();
         props.onChange(value);
         open.set(false);
       }}
@@ -256,6 +268,7 @@ export function FocusableSelect(props: FocusableSelectProps) {
           render={opt.render}
           onSelect={(val) => {
             if (!open()) return;
+            triggerHapticSelection();
             props.onChange(val);
             open.set(false);
           }}
@@ -330,6 +343,7 @@ export function FocusableSegmentedControl(props: FocusableSegmentedControlProps)
     const nextOpt = opts[nextIdx];
     if (!nextOpt) return;
     if (nextOpt.value !== curVal) {
+      triggerHapticSelection();
       props.onChange(nextOpt.value);
     }
     if (isScopeOnTop(props.scopeId)) {
@@ -353,6 +367,9 @@ export function FocusableSegmentedControl(props: FocusableSegmentedControlProps)
       isDisabled={props.isDisabled?.() ?? false}
       onChange={({ value }) => {
         if (!props.isDisabled?.()) {
+          if (value !== props.value()) {
+            triggerHapticSelection();
+          }
           props.onChange(value);
         }
       }}
@@ -375,11 +392,13 @@ interface DynamicInputLegendProps {
   fallbackHints?: readonly LegendHintItem[];
 }
 
-const DEFAULT_FALLBACK_HINTS: readonly LegendHintItem[] = [
-  { action: "confirm", label: "确认" },
-  { action: "tab_next", label: "切换页面" },
-  { action: "back", label: "返回" },
-];
+function defaultFallbackHints(): readonly LegendHintItem[] {
+  return [
+    { action: "confirm", label: t("legend.confirm") },
+    { action: "tab_next", label: t("legend.switch_page") },
+    { action: "back", label: t("legend.back") },
+  ];
+}
 
 /**
  * Context-aware bottom `InputLegend` bar built directly on `nsh-oreui` (`InputLegend` + `Keycap`):
@@ -401,13 +420,13 @@ export function DynamicInputLegend(props: DynamicInputLegendProps) {
     const base =
       scopeHints.length > 0
         ? scopeHints
-        : (props.fallbackHints ?? DEFAULT_FALLBACK_HINTS);
+        : (props.fallbackHints ?? defaultFallbackHints());
     if (
       props.hasActiveTasks?.() &&
       !isTopScopeTrapped() &&
       !base.some((item) => item.action === "toggle_tasks")
     ) {
-      return [...base, { action: "toggle_tasks", label: "任务管理" }];
+      return [...base, { action: "toggle_tasks", label: t("legend.tasks") }];
     }
     return base;
   };
@@ -415,7 +434,7 @@ export function DynamicInputLegend(props: DynamicInputLegendProps) {
   return (
     <View style={{ width: "100%", flexShrink: 0 }}>
       {shouldShow() ? (
-        <InputLegend accessibilityLabel="当前可用快捷键提示栏">
+        <InputLegend accessibilityLabel={t("legend.bar_a11y")}>
           {resolvedHints().map((item) => {
             const rawMode = effectiveInputMode();
             const displayMode =

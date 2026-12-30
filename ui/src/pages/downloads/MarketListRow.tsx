@@ -3,6 +3,7 @@ import { Button, Tag } from "nsh-oreui";
 import type { MarketProjectSummaryDto } from "ore/launcher";
 import { OreIcon, type OreIconName } from "../../components/OreIcon";
 import { effectiveInputMode, useFocusable } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   categoryIconName,
@@ -17,12 +18,12 @@ function environmentBadgeMeta(env: string): {
 } {
   switch (env) {
     case "server":
-      return { icon: "server", label: "服务端" };
+      return { icon: "server", label: t("market.env.server") };
     case "both":
-      return { icon: "globe", label: "双端" };
+      return { icon: "globe", label: t("market.env.both") };
     case "client":
     default:
-      return { icon: "monitor", label: "客户端" };
+      return { icon: "monitor", label: t("market.env.client") };
   }
 }
 
@@ -45,11 +46,13 @@ function MarketRowQuickInstallButton(props: {
       size="sm"
       fullWidth={true}
       isLoading={props.isInstalling}
-      accessibilityLabel={`下载 ${props.title} 到当前实例`}
+      accessibilityLabel={t("market.row.quick_install_a11y", {
+        title: props.title,
+      })}
       prefix={<OreIcon name="download" size={14} color="#FFFFFF" />}
       onPress={props.onPress}
     >
-      下载
+      {t("market.row.download")}
     </Button>
   );
 }
@@ -132,7 +135,7 @@ export function MarketListRow(props: {
       <View
         {...rowFocus}
         focusable={true}
-        accessibilityLabel={`查看项目 ${item.title}`}
+        accessibilityLabel={t("market.row.inspect_a11y", { title: item.title })}
         onPress={props.onPress}
         style={{
           flex: 1,
@@ -173,7 +176,9 @@ export function MarketListRow(props: {
         }}
       >
         <View
-          accessibilityLabel={`${item.title} 图标与加载器组合`}
+          accessibilityLabel={t("market.row.icon_loader_a11y", {
+            title: item.title,
+          })}
           style={{
             width: frameWidth,
             borderWidth: unit,
@@ -198,7 +203,9 @@ export function MarketListRow(props: {
               <Image
                 src={item.iconUrl}
                 fadeDuration={120}
-                accessibilityLabel={`${item.title} 图标`}
+                accessibilityLabel={t("market.row.icon_a11y", {
+                  title: item.title,
+                })}
                 style={{
                   width: "100%",
                   height: "100%",
@@ -216,7 +223,9 @@ export function MarketListRow(props: {
 
           {visibleLoaders.length > 0 ? (
             <View
-              accessibilityLabel={`${item.title} 支持加载器条`}
+              accessibilityLabel={t("market.row.loader_bar_a11y", {
+                title: item.title,
+              })}
               style={{
                 width: "100%",
                 height: loaderBarInnerHeight + unit,
@@ -284,7 +293,9 @@ export function MarketListRow(props: {
               >
                 {item.title}
               </Text>
-              {isInstalled ? <Tag tone="primary" label="已安装" /> : null}
+              {isInstalled ? (
+                <Tag tone="primary" label={t("market.row.installed")} />
+              ) : null}
               {item.author ? (
                 <View class="flex-row items-center gap-1 shrink-0">
                   <OreIcon
@@ -432,14 +443,14 @@ export function MarketListRow(props: {
                     : TYPO.meta
                 }
               >
-                {formatLocalizedCount(item.downloads)}
+                {formatLocalizedCount(item.downloads, props.locale)}
               </Text>
             </View>
             {!compact ? (
               <View class="flex-row items-center gap-1.5">
                 <OreIcon name="heart" size={14} color="#D0D1D4" />
                 <Text style={TYPO.meta}>
-                  {formatLocalizedCount(item.follows)}
+                  {formatLocalizedCount(item.follows, props.locale)}
                 </Text>
               </View>
             ) : null}
@@ -510,7 +521,7 @@ export function MarketListRow(props: {
                   color: "#7EE05A",
                 }}
               >
-                已安装
+                {t("market.row.installed")}
               </Text>
             </View>
           ) : (

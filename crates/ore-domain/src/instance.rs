@@ -108,4 +108,8 @@ pub struct UpdateInstanceSpec {
     pub fullscreen: Option<Option<bool>>,
     /// `Some(None)` clears command wrapper; `Some(Some(cmd))` sets e.g. `gamemoderun`.
     pub wrapper_command: Option<Option<String>>,
+    /// `Some(None)` clears per-instance Android renderer/scale/control overrides (inherits global);
+    /// `Some(Some(ov))` applies explicit Android overrides isolated inside Java Edition.
+    #[serde(default)]
+    pub android_override: Option<Option<crate::AndroidInstanceOverride>>,
 }

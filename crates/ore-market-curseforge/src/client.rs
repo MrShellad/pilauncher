@@ -129,7 +129,7 @@ impl CurseForgeMarketClient {
         let cleaned = id_or_slug.trim();
         if cleaned.is_empty() {
             return Err(OreError::Validation(
-                "CurseForge 项目 ID 不能为空".to_owned(),
+                "CurseForge project ID cannot be empty.".to_owned(),
             ));
         }
         if let Ok(id) = cleaned.parse::<u64>() {

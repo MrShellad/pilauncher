@@ -1,14 +1,19 @@
 import { Text, View, signal } from "nsh";
 import { Button, CalloutBanner, Tag, TextField } from "nsh-oreui";
 import {
-  LauncherMarket,
+  marketBridge,
   type MarketProjectDetailDto,
   type MarketProjectSummaryDto,
   type MarketProjectVersionDto,
   type ModpackInstallResultDto,
-} from "ore/launcher";
-import { suggestFolderName, type LoaderId } from "../data/gameVersions";
+} from "../bridge";
+import {
+  suggestFolderName,
+  validateInstanceFolderName,
+  type LoaderId,
+} from "../data/gameVersions";
 import { useFocusable, useTextFieldFocus } from "../focus";
+import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
 import {
   formatByteSize,
@@ -120,17 +125,16 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
     const name = draftName().trim();
     const folder = draftFolder().trim();
     if (name.length === 0) {
-      submitError.set("实例名称不能为空。");
+      submitError.set(t("createInstance.validation.name_empty"));
       return;
     }
-    if (folder.length === 0) {
-      submitError.set("文件夹名称不能为空。");
+    const folderErr = validateInstanceFolderName(folder);
+    if (folderErr === "empty") {
+      submitError.set(t("createInstance.validation.folder_empty"));
       return;
     }
-    if (/[\\/:*?"<>|]/.test(folder) || folder.includes("..")) {
-      submitError.set(
-        "文件夹名称不能包含路径分隔符或非法字符（/ \\ : * ? \" < > | 或 ..）。",
-      );
+    if (folderErr === "invalid_chars") {
+      submitError.set(t("createInstance.validation.folder_invalid_chars"));
       return;
     }
 
@@ -138,7 +142,7 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
     submitError.set(null);
     try {
       const ver = selectedVersion();
-      const result = await LauncherMarket.installModpackAsInstance(
+      const result = await marketBridge.installModpackAsInstance(
         sum.id,
         ver?.id ?? props.explicitVersionId() ?? undefined,
         name,
@@ -166,8 +170,8 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
     const ver = selectedVersion();
     if (!ver) {
       return isCurseForge()
-        ? "将自动匹配最新稳定版 CurseForge 整合包"
-        : "将自动匹配最新稳定版 .mrpack";
+        ? t("createInstance.modpack.drawer.auto_match_cf")
+        : t("createInstance.modpack.drawer.auto_match_mr");
     }
     const mc = ver.gameVersions[0] ? `MC ${ver.gameVersions[0]}` : "";
     const loaders = ver.loaders.map(formatMarketLoaderLabel).join(" / ");
@@ -209,9 +213,9 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
       open={props.open()}
       scopeId={MODPACK_DRAWER_SCOPE_ID}
       defaultFocusId={`${MODPACK_DRAWER_SCOPE_ID}.confirm`}
-      title="创建整合包实例"
-      accessibilityLabel="确认创建整合包实例抽屉"
-      scrollLabel="整合包实例配置滚动区"
+      title={t("createInstance.modpack.drawer.title")}
+      accessibilityLabel={t("createInstance.modpack.drawer.a11y")}
+      scrollLabel={t("createInstance.modpack.drawer.scroll_a11y")}
       width={420}
       onClose={() => {
         if (!submitting()) props.onClose();
@@ -236,7 +240,9 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
             prefix={<OreIcon name="download" size={16} color="#FFFFFF" />}
             onPress={() => void handleConfirm()}
           >
-            {submitting() ? "正在解析清单并创建..." : "确认创建并安装"}
+            {submitting()
+              ? t("createInstance.modpack.drawer.submitting")
+              : t("createInstance.modpack.drawer.confirm_install")}
           </Button>
           <Button
             {...cancelFocus}
@@ -246,7 +252,7 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
             isDisabled={submitting()}
             onPress={props.onClose}
           >
-            取消
+            {t("common.cancel")}
           </Button>
         </View>
       }
@@ -254,29 +260,31 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
       {submitError() ? (
         <CalloutBanner
           tone="danger"
-          title="创建整合包实例失败"
+          title={t("createInstance.modpack.drawer.error_title")}
           description={submitError() ?? ""}
         />
       ) : null}
 
       <DrawerSectionCard tone="surface">
         <View class="flex-col gap-3 w-full">
-          <Text style={TYPO.heading}>实例基本信息</Text>
+          <Text style={TYPO.heading}>
+            {t("createInstance.modpack.drawer.basic_info_title")}
+          </Text>
           <TextField
             {...nameFieldFocus}
-            label="实例名称"
-            placeholder="例如 Fabulously Optimized"
+            label={t("createInstance.overview.name_label")}
+            placeholder={t("createInstance.modpack.drawer.name_placeholder")}
             value={draftName()}
             clearable={true}
-            accessibilityLabel="整合包实例名称输入框"
+            accessibilityLabel={t("createInstance.modpack.drawer.name_input_a11y")}
             onChange={({ value }) => handleNameChange(value)}
           />
           <TextField
             {...folderFieldFocus}
-            label="目录名称"
-            placeholder="例如 fabulously-optimized-1-21-4"
+            label={t("createInstance.modpack.drawer.folder_label")}
+            placeholder={t("createInstance.modpack.drawer.folder_placeholder")}
             value={draftFolder()}
-            accessibilityLabel="整合包实例目录名称输入框"
+            accessibilityLabel={t("createInstance.modpack.drawer.folder_input_a11y")}
             onChange={({ value }) => handleFolderChange(value)}
           />
         </View>
@@ -284,17 +292,19 @@ export function ModpackInstallDrawer(props: ModpackInstallDrawerProps) {
 
       <DrawerSectionCard tone="recessed">
         <View class="flex-col gap-1.5 w-full">
-          <Text style={TYPO.body}>自动部署流程</Text>
+          <Text style={TYPO.body}>
+            {t("createInstance.modpack.drawer.flow_title")}
+          </Text>
           <Text style={TYPO.caption}>
             {isCurseForge()
-              ? "1. 下载并解析 manifest.json 清单，自动锁定整合包声明的 Minecraft 与引导器版本；"
-              : "1. 下载并校验 .mrpack 清单，自动锁定整合包声明的 Minecraft 与引导器版本；"}
+              ? t("createInstance.modpack.drawer.flow_step1_cf")
+              : t("createInstance.modpack.drawer.flow_step1_mr")}
           </Text>
           <Text style={TYPO.caption}>
-            2. 解压 overrides 配置，并并发校验下载全部整合包模组与资源；
+            {t("createInstance.modpack.drawer.flow_step2")}
           </Text>
           <Text style={TYPO.caption}>
-            3. 自动触发核心游戏文件与对应 Java 运行时部署，可在任务中心实时查看进度。
+            {t("createInstance.modpack.drawer.flow_step3")}
           </Text>
         </View>
       </DrawerSectionCard>

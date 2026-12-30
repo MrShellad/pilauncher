@@ -9,6 +9,7 @@ mod instances;
 mod java_runtimes;
 mod meta_cache;
 mod mod_dependencies;
+mod platform;
 mod pool;
 mod secrets;
 mod sessions;

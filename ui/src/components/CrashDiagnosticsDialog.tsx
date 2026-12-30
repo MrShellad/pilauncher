@@ -1,7 +1,8 @@
 import { Text, View, signal } from "nsh";
 import { Button, Dialog, ScrollArea, Tag } from "nsh-oreui";
-import { LauncherInstances, type GameLogLineDto } from "ore/launcher";
+import { instancesBridge, type GameLogLineDto } from "../bridge";
 import { useFocusScope, useFocusable } from "../focus";
+import { t, tOptional, type LocalizedTextLike } from "../i18n";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
 import { pxBorder, rem } from "../layout/uiScale";
@@ -11,7 +12,32 @@ export interface CrashDiagnosticsPayload {
   instanceName: string;
   exitCode: number | null;
   crashSummary: string | null;
+  crashSummaryI18n?: LocalizedTextLike | null;
   recentLogs: GameLogLineDto[];
+}
+
+export function formatLocalizedCrashSummary(
+  loc?: LocalizedTextLike | null,
+  fallback?: string | null,
+): string {
+  if (loc && loc.key) {
+    const hint = tOptional(loc.key);
+    if (hint) {
+      let code: string | null = null;
+      let err: string | null = null;
+      for (const p of loc.params ?? []) {
+        if (p.key === "code") code = p.value;
+        if (p.key === "error") err = p.value;
+      }
+      const prefix =
+        code != null ? t("crash.exit_code", { code }) : t("crash.terminated_prefix");
+      return err
+        ? t("crash.format_with_error", { prefix, hint, error: err })
+        : t("crash.format_plain", { prefix, hint });
+    }
+    if (loc.fallback) return loc.fallback;
+  }
+  return (fallback ?? "").trim();
 }
 
 interface CrashDiagnosticsDialogProps {
@@ -45,9 +71,9 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
     exporting.set(true);
     exportFeedback.set(null);
     exportError.set(null);
-    void LauncherInstances.exportLogBundle(current.instanceId)
+    void instancesBridge.exportLogBundle(current.instanceId)
       .then((res) => {
-        exportFeedback.set(`已导出脱敏诊断包：${res.bundlePath}`);
+        exportFeedback.set(t("crash.exported_feedback", { path: res.bundlePath }));
       })
       .catch((err) => {
         exportError.set(err instanceof Error ? err.message : String(err));
@@ -76,8 +102,8 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
       defaultFocusId: "crash.open_logs",
       onBack: handleClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭诊断" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("crash.legend_close") },
       ],
     },
     isOpen,
@@ -98,7 +124,7 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
   return (
     <Dialog
       open={isOpen()}
-      title="游戏异常退出 · 崩溃诊断"
+      title={t("crash.dialog_title")}
       footerLayout="stacked"
       maxWidth={620}
       onOpenChange={({ open }) => {
@@ -113,7 +139,7 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
             fullWidth={true}
             onPress={handleOpenLogs}
           >
-            打开运行日志控制台
+            {t("crash.open_logs_cta")}
           </Button>
           <Button
             {...exportFocus}
@@ -124,7 +150,7 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
             isDisabled={exporting()}
             onPress={handleExportBundle}
           >
-            导出脱敏诊断日志包
+            {t("crash.export_bundle_cta")}
           </Button>
           <Button
             {...closeFocus}
@@ -133,7 +159,7 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
             fullWidth={true}
             onPress={handleClose}
           >
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
@@ -149,8 +175,8 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
               outlined={true}
               label={
                 current()?.exitCode != null
-                  ? `退出码 ${current()?.exitCode}`
-                  : "异常退出"
+                  ? t("crash.exit_code", { code: current()!.exitCode! })
+                  : t("crash.abnormal_exit")
               }
             />
           </View>
@@ -167,10 +193,14 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
               gap: rem(0.6),
             }}
           >
-            <Text style={{ ...TYPO.body, color: "#FF8A8A" }}>崩溃摘要</Text>
+            <Text style={{ ...TYPO.body, color: "#FF8A8A" }}>
+              {t("crash.summary_title")}
+            </Text>
             <Text style={{ ...TYPO.bodyDimmer, color: pal().textPrimary }}>
-              {current()?.crashSummary ||
-                "游戏进程非正常退出。建议查看运行日志控制台或导出脱敏诊断包以定位具体异常。"}
+              {formatLocalizedCrashSummary(
+                current()?.crashSummaryI18n,
+                current()?.crashSummary,
+              ) || t("crash.summary_fallback")}
             </Text>
           </View>
 
@@ -188,10 +218,10 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
               }}
             >
               <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-                最近日志片段（已自动脱敏）
+                {t("crash.recent_logs_title")}
               </Text>
               <View style={{ width: "100%", height: rem(15) }}>
-                <ScrollArea accessibilityLabel="崩溃日志片段">
+                <ScrollArea accessibilityLabel={t("crash.recent_logs_a11y")}>
                   <View style={{ flexDirection: "column", gap: rem(0.3), width: "100%" }}>
                     {(current()?.recentLogs ?? []).slice(-10).map((entry) => (
                       <Text
@@ -219,7 +249,7 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
           ) : null}
           {exportError() ? (
             <Text style={{ ...TYPO.caption, color: "#FF8A8A" }}>
-              {`导出失败：${exportError()!}`}
+              {t("crash.export_failed", { error: exportError()! })}
             </Text>
           ) : null}
         </View>

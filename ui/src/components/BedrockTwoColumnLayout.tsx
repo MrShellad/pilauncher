@@ -120,6 +120,8 @@ export interface BedrockSplitLayoutProps {
   onCoverRef?: (node: FocusableRefLike | null) => void;
   /** When true, keeps the cover's exact layout box at `opacity: 0` while a Hero clone glides in. */
   hideCover?: () => boolean;
+  /** When true, omits the 16:9 Key Art cover header completely (for coverless utility subflows). */
+  omitCover?: boolean;
   /** Skip cover `<Image>` fade-in so Hero handoff lands seamlessly without flashing. */
   instantCover?: boolean;
   /** Optional caption/title node rendered directly below the 16:9 cover inside the left `SideMenu`. */
@@ -156,17 +158,21 @@ export function BedrockSplitLayout(props: BedrockSplitLayoutProps) {
         <SideMenu
           accessibilityLabel={props.sidebarLabel}
           header={
-            <View style={{ flexDirection: "column", gap: 10, width: "100%" }}>
-              <VersionCoverArt
-                groupId={props.coverGroupId}
-                artworkSrc={props.artworkSrc}
-                height={computeBedrockCoverHeight}
-                coverRef={props.onCoverRef}
-                instant={props.instantCover}
-                opacity={props.hideCover ? () => (props.hideCover!() ? 0 : 1) : undefined}
-              />
-              {props.sidebarHeaderExtra ?? null}
-            </View>
+            props.omitCover ? (
+              props.sidebarHeaderExtra ?? undefined
+            ) : (
+              <View style={{ flexDirection: "column", gap: 10, width: "100%" }}>
+                <VersionCoverArt
+                  groupId={props.coverGroupId}
+                  artworkSrc={props.artworkSrc}
+                  height={computeBedrockCoverHeight}
+                  coverRef={props.onCoverRef}
+                  instant={props.instantCover}
+                  opacity={props.hideCover ? () => (props.hideCover!() ? 0 : 1) : undefined}
+                />
+                {props.sidebarHeaderExtra ?? null}
+              </View>
+            )
           }
         >
           {props.sidebarContent}

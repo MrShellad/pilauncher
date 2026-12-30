@@ -26,14 +26,14 @@ use crate::convert::db_err;
 const VAULT_DOMAIN_TAG: &[u8] = b"orelauncher:app_secrets:v1";
 
 /// Loads or creates a 256-bit installation vault key next to the SQLite database file.
-pub(crate) fn load_or_create_vault_key(db_path: &Path) -> OreResult<[u8; 32]> {
+pub(crate) async fn load_or_create_vault_key(db_path: &Path) -> OreResult<[u8; 32]> {
     let key_path = db_path
         .parent()
         .map(|p| p.join(".vault.key"))
         .unwrap_or_else(|| db_path.with_extension("vault.key"));
 
-    if key_path.is_file() {
-        let raw = std::fs::read(&key_path).map_err(|err| {
+    if tokio::fs::try_exists(&key_path).await.unwrap_or(false) {
+        let raw = tokio::fs::read(&key_path).await.map_err(|err| {
             OreError::Storage(StorageError::Io {
                 path: key_path.clone(),
                 message: err.to_string(),
@@ -46,7 +46,7 @@ pub(crate) fn load_or_create_vault_key(db_path: &Path) -> OreResult<[u8; 32]> {
 
     let raw_key = generate_random_32();
     if let Some(parent) = key_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| {
+        tokio::fs::create_dir_all(parent).await.map_err(|err| {
             OreError::Storage(StorageError::Io {
                 path: parent.to_path_buf(),
                 message: err.to_string(),
@@ -55,21 +55,29 @@ pub(crate) fn load_or_create_vault_key(db_path: &Path) -> OreResult<[u8; 32]> {
     }
 
     let tmp_path = key_path.with_file_name(format!(".vault.key.part.{}", Uuid::new_v4()));
-    std::fs::write(&tmp_path, raw_key).map_err(|err| {
+    tokio::fs::write(&tmp_path, raw_key).await.map_err(|err| {
         OreError::Storage(StorageError::Io {
             path: tmp_path.clone(),
             message: err.to_string(),
         })
     })?;
-    restrict_key_permissions(&tmp_path);
-    if let Err(err) = std::fs::rename(&tmp_path, &key_path) {
-        let _ = std::fs::remove_file(&tmp_path);
+    let tmp_for_perm = tmp_path.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::platform::restrict_key_permissions(&tmp_for_perm);
+    })
+    .await;
+    if let Err(err) = tokio::fs::rename(&tmp_path, &key_path).await {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
         return Err(OreError::Storage(StorageError::Io {
             path: key_path,
             message: err.to_string(),
         }));
     }
-    restrict_key_permissions(&key_path);
+    let key_for_perm = key_path.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::platform::restrict_key_permissions(&key_for_perm);
+    })
+    .await;
 
     Ok(derive_domain_key(&raw_key))
 }
@@ -105,15 +113,6 @@ fn derive_domain_key(seed: &[u8; 32]) -> [u8; 32] {
     hasher.update(seed);
     hasher.finalize().into()
 }
-
-#[cfg(unix)]
-fn restrict_key_permissions(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-}
-
-#[cfg(not(unix))]
-fn restrict_key_permissions(_path: &Path) {}
 
 #[async_trait]
 impl AppSecretStore for SqliteDatabase {

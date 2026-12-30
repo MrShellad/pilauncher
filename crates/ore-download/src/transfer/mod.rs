@@ -1,8 +1,9 @@
 //! Single-file transfer orchestration: lock -> local cache check -> candidate routing
 //! (mirror / fallback + host fencing) -> multi-part or single-stream transfer -> post-action.
 
-mod helpers;
+mod http;
 mod multipart;
+mod staging;
 mod stream;
 
 use std::path::Path;
@@ -23,11 +24,11 @@ use crate::host_guard::HostGuard;
 use crate::path_lock::PathLockTable;
 use crate::progress::ProgressTracker;
 
-use helpers::{
-    acquire_cancellable, cleanup_multipart_artifacts, cleanup_resume_artifacts, extract_retry_hint,
-    is_error_retryable_for_attempt, sleep_cancellable,
+use http::{
+    acquire_cancellable, extract_retry_hint, is_error_retryable_for_attempt, sleep_cancellable,
 };
 use multipart::{should_try_multipart, try_multipart_transfer};
+use staging::{cleanup_multipart_artifacts, cleanup_resume_artifacts};
 use stream::transfer_single_stream;
 
 /// Outcome of executing a single [`DownloadJob`].
@@ -309,8 +310,10 @@ async fn finalize_installed_file(
             .to_owned();
         ctx.tracker.set_stage(TaskStage::ExtractingArchive);
         ctx.tracker.set_active_file(archive_name);
-        ctx.tracker
-            .set_status_message(Some("下载完成，正在解压归档...".to_owned()));
+        ctx.tracker.set_status_i18n(ore_domain::LocalizedText::new(
+            "tasks.msg.extracting_archive",
+            "Download complete, extracting archive...",
+        ));
         ctx.tracker.emit(TaskRunState::Running);
 
         let archive_path = job.dest_path.clone();

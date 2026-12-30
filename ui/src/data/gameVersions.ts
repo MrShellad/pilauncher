@@ -1,4 +1,5 @@
 import type { OreIconName } from "../components/OreIcon";
+import { t } from "../i18n";
 
 export type LoaderId = "vanilla" | "neoforge" | "fabric" | "forge" | "quilt";
 export type LoaderCategory = "vanilla" | "modloader";
@@ -23,8 +24,12 @@ export const ALL_LOADER_OPTIONS: readonly LoaderOption[] = [
   {
     id: "vanilla",
     category: "vanilla",
-    name: "原版 (Vanilla)",
-    description: "官方纯净 Minecraft 客户端，无需额外模组加载器，稳定轻量。",
+    get name() {
+      return t("loaders.vanilla_name");
+    },
+    get description() {
+      return t("loaders.vanilla_desc");
+    },
     icon: "vanilla",
     accentBg: "#1E4623",
     accentBorder: "#3C8527",
@@ -34,7 +39,9 @@ export const ALL_LOADER_OPTIONS: readonly LoaderOption[] = [
     id: "neoforge",
     category: "modloader",
     name: "NeoForge",
-    description: "1.20.1+ 现代模组引导器",
+    get description() {
+      return t("loaders.neoforge_desc");
+    },
     icon: "neoforge",
     accentBg: "#432818",
     accentBorder: "#C86B2B",
@@ -44,7 +51,9 @@ export const ALL_LOADER_OPTIONS: readonly LoaderOption[] = [
     id: "fabric",
     category: "modloader",
     name: "Fabric",
-    description: "轻量快速更新模组引导器",
+    get description() {
+      return t("loaders.fabric_desc");
+    },
     icon: "fabric",
     accentBg: "#1D3557",
     accentBorder: "#457B9D",
@@ -54,7 +63,9 @@ export const ALL_LOADER_OPTIONS: readonly LoaderOption[] = [
     id: "forge",
     category: "modloader",
     name: "Forge",
-    description: "经典传统模组引导器",
+    get description() {
+      return t("loaders.forge_desc");
+    },
     icon: "forge",
     accentBg: "#2E294E",
     accentBorder: "#6C63A6",
@@ -64,7 +75,9 @@ export const ALL_LOADER_OPTIONS: readonly LoaderOption[] = [
     id: "quilt",
     category: "modloader",
     name: "Quilt",
-    description: "Fabric 生态衍生现代引导器",
+    get description() {
+      return t("loaders.quilt_desc");
+    },
     icon: "quilt",
     accentBg: "#331D47",
     accentBorder: "#8E44AD",
@@ -80,7 +93,7 @@ export function formatLoaderLabel(loaderKind: string, loaderVersion?: string | n
   const normalized = loaderKind.toLowerCase();
   const display =
     normalized === "vanilla"
-      ? "原版 (Vanilla)"
+      ? t("loaders.vanilla_name")
       : normalized === "neoforge"
         ? "NeoForge"
         : normalized === "fabric"
@@ -119,4 +132,23 @@ export function suggestFolderName(
     return cleaned.slice(0, 48);
   }
   return `mc-${fallbackVersion}-${loaderId}`;
+}
+
+export type InstanceFolderValidationError = "empty" | "invalid_chars";
+
+/**
+ * Single frontend validation entry for instance directory names (mirrors backend
+ * cross-platform filename guard before sending requests over the bridge).
+ */
+export function validateInstanceFolderName(
+  raw: string,
+): InstanceFolderValidationError | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return "empty";
+  }
+  if (/[\\/:*?"<>|]/.test(trimmed) || trimmed.includes("..")) {
+    return "invalid_chars";
+  }
+  return null;
 }

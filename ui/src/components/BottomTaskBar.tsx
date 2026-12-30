@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { ProgressBar } from "nsh-oreui";
+import { t } from "../i18n";
 import { pxBorder, rem, scaled } from "../layout/uiScale";
 import { type TaskTraySummary, formatSpeed } from "../utils/tasks";
 
@@ -37,7 +38,7 @@ export function BottomTaskBar(props: BottomTaskBarProps) {
   return (
     <If when={visible()}>
       <BaseButton
-        accessibilityLabel="打开任务管理"
+        accessibilityLabel={t("tasks.open_manager_a11y")}
         class="cursor-pointer bg-[#1E1E1F] hover:bg-[#2A2B2D] active:bg-[#171718]"
         style={{
           width: "100%",
@@ -62,7 +63,7 @@ export function BottomTaskBar(props: BottomTaskBarProps) {
             tone="primary"
             compact={true}
             showPercentage={false}
-            accessibilityLabel="后台任务总进度"
+            accessibilityLabel={t("tasks.overall_progress_a11y")}
           />
         </View>
 

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ore_domain::{MusicSourceKind, MusicTrackInfo, OreResult, StorageError};
-use ore_ports::{AudioTrackEntry, MusicCatalogSource};
+use ore_ports::{AudioTrackEntry, MusicCatalogScanner, MusicCatalogSource};
 use serde::Deserialize;
 use tracing::warn;
 
@@ -364,6 +364,32 @@ impl MusicCatalogSource for CustomFolderMusicSource {
             .collect();
 
         Ok(tracks)
+    }
+}
+
+/// Default read-only [`MusicCatalogScanner`] combining [`LocalJavaMenuMusicSource`]
+/// and [`CustomFolderMusicSource`].
+#[derive(Debug, Clone)]
+pub struct DefaultMusicCatalogScanner {
+    assets_dir: PathBuf,
+}
+
+impl DefaultMusicCatalogScanner {
+    /// Creates a scanner anchored to the shared Minecraft `assets/` pool.
+    pub fn new(assets_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            assets_dir: assets_dir.into(),
+        }
+    }
+}
+
+impl MusicCatalogScanner for DefaultMusicCatalogScanner {
+    fn scan_local_game_menu(&self) -> OreResult<Vec<AudioTrackEntry>> {
+        LocalJavaMenuMusicSource::new(&self.assets_dir).scan()
+    }
+
+    fn scan_custom_folder(&self, folder: Option<&Path>) -> OreResult<Vec<AudioTrackEntry>> {
+        CustomFolderMusicSource::new(folder.map(Path::to_path_buf)).scan()
     }
 }
 

@@ -3,7 +3,9 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
+use ore_android_sensors::AndroidMotionSensor;
 use ore_domain::{
     DirectionRepeatSpeed, GamepadButtonLayout, GamepadGlyphStyle, InputModality, InputRoutingMode,
     NavAction, SteamOsEnvironment,
@@ -12,7 +14,7 @@ use ore_ports::InputSource;
 use parking_lot::Mutex;
 
 use crate::config::InputConfig;
-use crate::core::detect_steam_os_env;
+use crate::core::{GyroParallaxFilter, GyroParallaxSample, detect_steam_os_env};
 use crate::platform::spawn_platform_backend;
 
 pub(crate) struct SharedInputState {
@@ -40,6 +42,7 @@ impl SharedInputState {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn steam_os_environment(&self) -> SteamOsEnvironment {
         self.steam_env
     }
@@ -56,6 +59,7 @@ impl SharedInputState {
         self.suspended.load(Ordering::Relaxed)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn is_shutdown(&self) -> bool {
         self.shutdown.load(Ordering::Relaxed)
     }
@@ -85,9 +89,14 @@ impl SharedInputState {
 }
 
 /// Production [`InputSource`] implementation combining background native gamepad polling
-/// (`gilrs` on desktop), SteamOS environment detection, and game-running suspension.
+/// (`gilrs` on desktop), Android gyroscope parallax sensors, SteamOS environment detection,
+/// and game-running suspension.
 pub struct OreInputService {
     state: Arc<SharedInputState>,
+    gyro_sensor: AndroidMotionSensor,
+    gyro_filter: Mutex<GyroParallaxFilter>,
+    gyro_active: AtomicBool,
+    gyro_test_override: Mutex<Option<GyroParallaxSample>>,
 }
 
 impl OreInputService {
@@ -111,7 +120,45 @@ impl OreInputService {
         if spawn_hardware_worker {
             spawn_platform_backend(state.clone(), config);
         }
-        Self { state }
+        Self {
+            state,
+            gyro_sensor: AndroidMotionSensor::new(),
+            gyro_filter: Mutex::new(GyroParallaxFilter::new()),
+            gyro_active: AtomicBool::new(false),
+            gyro_test_override: Mutex::new(None),
+        }
+    }
+
+    /// Returns whether hardware gyroscope/tilt parallax is supported on this host (or mocked in tests).
+    pub fn is_gyro_parallax_supported(&self) -> bool {
+        self.gyro_sensor.is_supported() || self.gyro_test_override.lock().is_some()
+    }
+
+    /// Enables or disables mobile gyroscope parallax polling (automatically resets filter baseline).
+    pub fn set_gyro_parallax_active(&self, active: bool) {
+        let prev = self.gyro_active.swap(active, Ordering::AcqRel);
+        if prev != active {
+            self.gyro_filter.lock().reset();
+            self.gyro_sensor.set_active(active);
+        }
+    }
+
+    /// Polls the latest normalized gyroscope parallax target `(x, y) ∈ [-1.0, 1.0]` when active.
+    pub fn poll_gyro_parallax(&self) -> Option<GyroParallaxSample> {
+        if !self.gyro_active.load(Ordering::Acquire) || self.is_suspended() {
+            return None;
+        }
+        if let Some(sample) = *self.gyro_test_override.lock() {
+            return Some(sample);
+        }
+        let reading = self.gyro_sensor.drain_reading()?;
+        let mut filter = self.gyro_filter.lock();
+        Some(filter.ingest(reading, Instant::now()))
+    }
+
+    /// Test-only helper injecting a deterministic normalized gyroscope sample `(x, y)`.
+    pub fn inject_gyro_parallax_for_test(&self, sample: Option<(f32, f32)>) {
+        *self.gyro_test_override.lock() = sample.map(|(x, y)| GyroParallaxSample::clamped(x, y));
     }
 
     /// Returns the currently active runtime [`InputConfig`] snapshot.
@@ -141,6 +188,7 @@ impl OreInputService {
 impl Drop for OreInputService {
     fn drop(&mut self) {
         self.state.shutdown.store(true, Ordering::Relaxed);
+        self.gyro_sensor.set_active(false);
     }
 }
 
@@ -194,6 +242,10 @@ impl InputSource for OreInputService {
             return Vec::new();
         }
         self.state.queue.lock().drain(..).collect()
+    }
+
+    fn open_virtual_keyboard(&self) -> bool {
+        crate::platform::open_virtual_keyboard(self.steam_os_environment().is_gamescope_session)
     }
 }
 

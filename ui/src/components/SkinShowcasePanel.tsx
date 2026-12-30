@@ -1,7 +1,8 @@
 import { gpuView, PanResponder, View, signal } from "nsh";
 import { Button } from "nsh-oreui";
-import { LauncherAccounts, type AccountSkinAssetDto } from "ore/launcher";
+import { accountsBridge, type AccountSkinAssetDto } from "../bridge";
 import { useFocusable } from "../focus";
+import { t } from "../i18n";
 import { scaled } from "../layout/uiScale";
 import { safeViewportSize } from "../layout/windowChrome";
 
@@ -85,7 +86,7 @@ function ensureSkinAsset(
   if (requestedSkinKeys.has(requestKey)) return;
   requestedSkinKeys.add(requestKey);
 
-  void LauncherAccounts.skinAsset(normalized, fallback || null)
+  void accountsBridge.skinAsset(normalized, fallback || null)
     .then((asset) => {
       skinAssetCache.set({ ...skinAssetCache(), [normalized]: asset });
     })
@@ -176,7 +177,7 @@ export function SkinShowcasePanel(props: SkinShowcasePanelProps) {
       >
         <View
           {...homePan.panHandlers}
-          accessibilityLabel="3D 玩家皮肤预览（拖拽旋转）"
+          accessibilityLabel={t("wardrobe.skin_preview_3d_a11y")}
           style={{
             width: props.compact() ? compactCanvasWidth() : scaled(216),
             height: props.compact() ? compactCanvasHeight() : scaled(296),
@@ -213,7 +214,7 @@ export function SkinShowcasePanel(props: SkinShowcasePanelProps) {
           minWidth={props.compact() ? 104 : 140}
           onPress={props.onOpenWardrobe}
         >
-          更衣室
+          {t("wardrobe.open_button")}
         </Button>
       </View>
     </View>

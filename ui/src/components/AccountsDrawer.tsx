@@ -1,6 +1,7 @@
 import { Drawer } from "nsh-oreui";
 import type { AccountDto } from "ore/launcher";
 import { useFocusScope } from "../focus";
+import { t } from "../i18n";
 import { AccountsPage } from "../pages/AccountsPage";
 
 interface AccountsDrawerProps {
@@ -24,8 +25,8 @@ export function AccountsDrawer(props: AccountsDrawerProps) {
       trap: true,
       onBack: props.onClose,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭抽屉" },
+        { action: "confirm", label: t("common.confirm") },
+        { action: "back", label: t("legend.close_drawer") },
       ],
     },
     props.open,
@@ -37,7 +38,7 @@ export function AccountsDrawer(props: AccountsDrawerProps) {
       side="left"
       width={396}
       flushBody={true}
-      accessibilityLabel="正版账号与 Xbox 好友抽屉"
+      accessibilityLabel={t("accounts.drawer_a11y")}
       onOpenChange={({ open }) => {
         if (!open) props.onClose();
       }}

@@ -2669,6 +2669,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lzma-rust2"
+version = "0.15.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e20f57f9918e5bd7bc58c22cdd70a6afc7375d4dd9683af5f2b34bd3d2bba619"
+dependencies = [
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "mac"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3561,6 +3570,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ore-android-sensors"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "ndk-sys",
+ "parking_lot",
+ "tracing",
+]
+
+[[package]]
 name = "ore-app-core"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -3581,6 +3599,7 @@ dependencies = [
  "ore-market-curseforge",
  "ore-market-modrinth",
  "ore-meta-mojang",
+ "ore-pack-transfer",
  "ore-ports",
  "ore-storage-sqlite",
  "parking_lot",
@@ -3657,6 +3676,7 @@ dependencies = [
  "futures",
  "hex",
  "httpdate",
+ "lzma-rust2",
  "ore-domain",
  "ore-event",
  "ore-ports",
@@ -3715,13 +3735,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ore-gpu-renderers"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "nsh-core",
+ "nsh-gpu",
+ "ore-domain",
+ "png",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zip",
+]
+
+[[package]]
 name = "ore-input"
 version = "0.1.0-alpha.1"
 dependencies = [
  "gilrs",
+ "ore-android-sensors",
  "ore-domain",
  "ore-ports",
  "parking_lot",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 
@@ -3783,7 +3820,6 @@ dependencies = [
  "hex",
  "ore-domain",
  "ore-ports",
- "reqwest",
  "serde",
  "serde_json",
  "sha1 0.10.7",
@@ -3805,8 +3841,8 @@ dependencies = [
  "ore-app-core",
  "ore-diagnostics",
  "ore-domain",
+ "ore-gpu-renderers",
  "ore-input",
- "ore-meta-mojang",
  "ore-ports",
  "png",
  "qrcode",
@@ -3815,6 +3851,24 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "ore-pack-transfer"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "async-trait",
+ "flate2",
+ "ore-domain",
+ "ore-ports",
+ "png",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
  "zip",
 ]
@@ -3845,6 +3899,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tokio",
  "tracing",
  "uuid",
 ]

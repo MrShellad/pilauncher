@@ -19,16 +19,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ore_domain::{
-    CreateInstanceSpec, DownloadError, GameEdition, InstanceStatus, MarketContentKind,
-    ModLoaderKind, ModpackInstallOutcome, OreError, OreResult, ResourceKind, StorageError,
-    TaskKind, TaskPhase, TaskStage, select_best_version, select_primary_file,
+    CreateInstanceSpec, DownloadError, GameEdition, InstanceStatus, LocalizedText,
+    MarketContentKind, ModLoaderKind, ModpackInstallOutcome, OreError, OreResult, ResourceKind,
+    StorageError, TaskKind, TaskPhase, TaskStage, select_best_version, select_primary_file,
     validate_artifact_filename,
 };
-use ore_edition_java::remove_instance_dir_safely;
 use ore_event::{EventBus, OreEvent};
-use ore_market_curseforge::{extract_cfpack_overrides_blocking, parse_cfpack_file};
-use ore_market_modrinth::{extract_mrpack_overrides_blocking, parse_mrpack_file};
-use ore_ports::{DownloadJob, DownloadPlan, InstanceRepository, MarketplaceProvider};
+use ore_ports::{
+    DownloadJob, DownloadPlan, InstanceRepository, MarketplaceProvider, ModpackFormatAdapter,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
@@ -38,6 +37,7 @@ use crate::services::{DownloadService, InstanceService, TaskService, TaskSpec, T
 /// Context dependencies needed by [`install_modpack_as_instance`].
 pub(super) struct ModpackInstallContext<'a> {
     pub provider: Arc<dyn MarketplaceProvider>,
+    pub modpack_adapters: Vec<Arc<dyn ModpackFormatAdapter>>,
     pub instance_repo: Arc<dyn InstanceRepository>,
     pub instance_service: Arc<InstanceService>,
     pub downloads: Arc<DownloadService>,
@@ -55,12 +55,6 @@ pub(super) struct ModpackInstallRequest<'a> {
 }
 
 #[derive(Debug, Clone)]
-enum ModpackOverridesKind {
-    Mrpack,
-    CurseForge { overrides_dir: String },
-}
-
-#[derive(Debug, Clone)]
 struct UnifiedPackFileEntry {
     relative_path: PathBuf,
     downloads: Vec<String>,
@@ -70,11 +64,12 @@ struct UnifiedPackFileEntry {
 }
 
 struct ParsedUnifiedModpack {
+    adapter: Arc<dyn ModpackFormatAdapter>,
+    overrides_dir: Option<String>,
     pack_name: String,
     game_version: String,
     loader_kind: ModLoaderKind,
     loader_version: Option<String>,
-    overrides: ModpackOverridesKind,
     client_files: Vec<UnifiedPackFileEntry>,
     restricted_links: Vec<String>,
 }
@@ -94,7 +89,7 @@ pub(super) async fn install_modpack_as_instance(
 
     if detail.kind != MarketContentKind::Modpack {
         return Err(OreError::Validation(format!(
-            "项目「{}」不是整合包，无法通过整合包向导创建实例。",
+            "Project \"{}\" is not a modpack and cannot be created through the modpack wizard.",
             detail.title
         )));
     }
@@ -120,14 +115,17 @@ pub(super) async fn install_modpack_as_instance(
     } else {
         select_best_version(&versions, None, None, false)
             .ok_or_else(|| {
-                OreError::Validation(format!("未找到整合包「{}」的可下载版本。", detail.title))
+                OreError::Validation(format!(
+                    "No downloadable version found for modpack \"{}\".",
+                    detail.title
+                ))
             })?
             .clone()
     };
 
     let primary_file = select_primary_file(&chosen).ok_or_else(|| {
         OreError::Validation(format!(
-            "整合包版本 {} 未包含可下载的整合包文件。",
+            "Modpack version {} does not contain a downloadable archive file.",
             chosen.version_number
         ))
     })?;
@@ -135,10 +133,12 @@ pub(super) async fn install_modpack_as_instance(
         let link_hint = primary_file
             .fallback_webpage_url
             .as_deref()
-            .map(|url| format!("请前往官网手动下载：{url}"))
-            .unwrap_or_else(|| "请前往对应平台官网手动下载。".to_owned());
+            .map(|url| format!("Please download it manually from: {url}"))
+            .unwrap_or_else(|| {
+                "Please download it manually from the official platform website.".to_owned()
+            });
         return Err(OreError::Validation(format!(
-            "整合包「{}」({}) 的作者禁止第三方启动器直接下载。{link_hint}",
+            "The author of modpack \"{}\" ({}) has disabled third-party downloads. {link_hint}",
             detail.title, chosen.version_number
         )));
     }
@@ -146,7 +146,7 @@ pub(super) async fn install_modpack_as_instance(
     let lower_name = safe_archive_name.to_ascii_lowercase();
     if !(lower_name.ends_with(".mrpack") || lower_name.ends_with(".zip")) {
         return Err(OreError::Validation(format!(
-            "暂不支持非 .mrpack / .zip 格式的整合包文件：{safe_archive_name}"
+            "Unsupported modpack archive format (expected .mrpack or .zip): {safe_archive_name}"
         )));
     }
 
@@ -186,11 +186,16 @@ pub(super) async fn install_modpack_as_instance(
         archive_job = archive_job.with_sha1(sha1.clone());
     }
 
-    let fetch_plan = DownloadPlan::new(
-        format!(
-            "获取整合包清单：{} ({})",
-            detail.title, chosen.version_number
-        ),
+    let fetch_plan = DownloadPlan::new_localized(
+        LocalizedText::new(
+            "tasks.title.fetch_modpack",
+            format!(
+                "Fetch Modpack Manifest: {} ({})",
+                detail.title, chosen.version_number
+            ),
+        )
+        .with_param("title", detail.title.clone())
+        .with_param("version", chosen.version_number.clone()),
         ResourceKind::Modpack,
     )
     .add_stage(TaskStage::DownloadingResources, vec![archive_job]);
@@ -202,8 +207,13 @@ pub(super) async fn install_modpack_as_instance(
         .await?;
     ensure_complete_download(&fetch_report, 1)?;
 
-    let parsed =
-        parse_modpack_archive(&archive_path, ctx.provider.as_ref(), cancel.clone()).await?;
+    let parsed = parse_modpack_archive(
+        &archive_path,
+        &ctx.modpack_adapters,
+        ctx.provider.as_ref(),
+        cancel.clone(),
+    )
+    .await?;
 
     if !parsed.restricted_links.is_empty() {
         warn!(
@@ -253,15 +263,38 @@ pub(super) async fn install_modpack_as_instance(
     let instances_root = ctx.paths.instances_dir.clone();
 
     let handle = ctx.tasks.begin_task(
-        TaskSpec::new(
-            format!("安装整合包：{} ({})", instance.name, chosen.version_number),
+        TaskSpec::new_localized(
+            LocalizedText::new(
+                "tasks.title.install_modpack",
+                format!(
+                    "Install Modpack: {} ({})",
+                    instance.name, chosen.version_number
+                ),
+            )
+            .with_param("name", instance.name.clone())
+            .with_param("version", chosen.version_number.clone()),
             TaskKind::InstallInstance,
             ResourceKind::Modpack,
             TaskStage::ExtractingArchive,
             vec![
-                TaskStepSpec::new("extract", "解压配置与覆写文件", TaskPhase::Extracting),
-                TaskStepSpec::new("download", "下载整合包模组与资源", TaskPhase::Downloading),
-                TaskStepSpec::new("deploy", "启动游戏核心部署", TaskPhase::Installing),
+                TaskStepSpec::localized(
+                    "extract",
+                    "tasks.steps.modpack_extract",
+                    "Extract Overrides",
+                    TaskPhase::Extracting,
+                ),
+                TaskStepSpec::localized(
+                    "download",
+                    "tasks.steps.modpack_download",
+                    "Download Pack Files",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "deploy",
+                    "tasks.steps.modpack_deploy",
+                    "Deploy Game Core",
+                    TaskPhase::Installing,
+                ),
             ],
         )
         .with_instance_id(instance.id),
@@ -273,7 +306,8 @@ pub(super) async fn install_modpack_as_instance(
     let downloader = ctx.downloads.downloader();
     let events = ctx.events;
     let client_files = parsed.client_files;
-    let overrides_kind = parsed.overrides;
+    let adapter = parsed.adapter;
+    let overrides_dir = parsed.overrides_dir;
     let restricted_count = parsed.restricted_links.len();
     let spawned_instance = instance.clone();
     let pack_title = detail.title.clone();
@@ -289,7 +323,8 @@ pub(super) async fn install_modpack_as_instance(
         let pipeline_result = run_modpack_install_pipeline(
             &spawned_instance,
             &archive_path,
-            overrides_kind,
+            adapter,
+            overrides_dir,
             &instance_dir,
             client_files,
             downloader,
@@ -300,10 +335,13 @@ pub(super) async fn install_modpack_as_instance(
 
         match pipeline_result {
             Ok(()) => {
-                handle.start_step(
+                handle.start_step_i18n(
                     2,
                     TaskStage::InstallingModLoader,
-                    Some("正在触发游戏核心与引导器部署...".to_owned()),
+                    LocalizedText::new(
+                        "tasks.msg.modpack_triggering_deploy",
+                        "Starting game core and mod loader deployment...",
+                    ),
                 );
                 // Transition back to Draft momentarily so `InstanceService::deploy` owns the
                 // runtime deployment lifecycle cleanly (`Installing -> Ready`).
@@ -323,14 +361,21 @@ pub(super) async fn install_modpack_as_instance(
                             restricted_count,
                             "Modpack assets installed; handed off to InstanceService::deploy"
                         );
-                        let done_msg = if restricted_count > 0 {
-                            format!(
-                                "整合包已就绪（另有 {restricted_count} 个作者禁止第三方分发的模组需从 CurseForge 官网手动补齐），正在部署游戏核心"
+                        let done_loc = if restricted_count > 0 {
+                            LocalizedText::new(
+                                "tasks.msg.modpack_ready_restricted",
+                                format!(
+                                    "Modpack ready ({restricted_count} third-party restricted mod(s) must be downloaded manually from CurseForge); deploying game core"
+                                ),
                             )
+                            .with_param("count", restricted_count)
                         } else {
-                            "整合包文件已就绪，正在部署游戏核心".to_owned()
+                            LocalizedText::new(
+                                "tasks.msg.modpack_ready",
+                                "Modpack files ready; deploying game core",
+                            )
                         };
-                        handle.complete(Some(done_msg));
+                        handle.complete_i18n(done_loc);
                     }
                     Err(err) => {
                         warn!(
@@ -342,12 +387,15 @@ pub(super) async fn install_modpack_as_instance(
                             .update_status(spawned_instance.id, InstanceStatus::Broken)
                             .await;
                         events.publish(OreEvent::InstancesChanged);
-                        handle.fail(format!("触发实例部署失败：{err}"));
+                        handle.fail(format!("Failed to trigger instance deployment: {err}"));
                     }
                 }
             }
             Err(OreError::Cancelled) => {
-                let _ = remove_instance_dir_safely(&instances_root, &instance_dir).await;
+                let _ = instance_service
+                    .fs_guard()
+                    .remove_instance_dir_safely(&instances_root, &instance_dir)
+                    .await;
                 let _ = repo.delete(spawned_instance.id).await;
                 events.publish(OreEvent::InstancesChanged);
                 handle.cancel();
@@ -379,151 +427,109 @@ pub(super) async fn install_modpack_as_instance(
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DetectedModpackFormat {
-    Mrpack,
-    CurseForgeZip,
-}
-
-fn detect_archive_format_blocking(archive_path: &Path) -> OreResult<DetectedModpackFormat> {
-    let file = std::fs::File::open(archive_path).map_err(|err| {
-        OreError::Download(DownloadError::ArchiveExtraction {
-            path: archive_path.to_path_buf(),
-            message: format!("无法打开整合包文件：{err}"),
-        })
-    })?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|err| {
-        OreError::Download(DownloadError::ArchiveExtraction {
-            path: archive_path.to_path_buf(),
-            message: format!("整合包不是有效的 ZIP/.mrpack 压缩包：{err}"),
-        })
-    })?;
-    if archive.by_name("modrinth.index.json").is_ok() {
-        return Ok(DetectedModpackFormat::Mrpack);
-    }
-    if archive.by_name("manifest.json").is_ok() {
-        return Ok(DetectedModpackFormat::CurseForgeZip);
-    }
-    Err(OreError::Validation(
-        "整合包缺少 modrinth.index.json 或 CurseForge manifest.json 清单文件。".to_owned(),
-    ))
-}
-
 async fn parse_modpack_archive(
     archive_path: &Path,
+    adapters: &[Arc<dyn ModpackFormatAdapter>],
     provider: &dyn MarketplaceProvider,
     cancel: CancellationToken,
 ) -> OreResult<ParsedUnifiedModpack> {
     let detect_path = archive_path.to_path_buf();
-    let format = tokio::task::spawn_blocking(move || detect_archive_format_blocking(&detect_path))
-        .await
-        .map_err(|err| OreError::Validation(format!("检测整合包格式任务异常：{err}")))??;
+    let adapters_owned = adapters.to_vec();
+    let (adapter, manifest) = tokio::task::spawn_blocking(move || {
+        let matched = adapters_owned
+            .into_iter()
+            .find(|adapter| adapter.matches_archive(&detect_path))
+            .ok_or_else(|| {
+                OreError::Validation(
+                    "Modpack archive does not match any registered modpack format adapter."
+                        .to_owned(),
+                )
+            })?;
+        let parsed = matched.parse_archive(&detect_path)?;
+        Ok::<_, OreError>((matched, parsed))
+    })
+    .await
+    .map_err(|err| OreError::Validation(format!("Modpack parsing task failed: {err}")))??;
 
-    match format {
-        DetectedModpackFormat::Mrpack => {
-            let parse_path = archive_path.to_path_buf();
-            let manifest = tokio::task::spawn_blocking(move || parse_mrpack_file(&parse_path))
-                .await
-                .map_err(|err| {
-                    OreError::Validation(format!("解析 .mrpack 清单任务异常：{err}"))
-                })??;
-            let client_files = manifest
-                .client_files
-                .into_iter()
-                .map(|entry| UnifiedPackFileEntry {
-                    relative_path: entry.relative_path,
-                    downloads: entry.downloads,
-                    file_size: entry.file_size,
-                    sha1: entry.sha1,
-                    sha512: entry.sha512,
-                })
-                .collect();
-            Ok(ParsedUnifiedModpack {
-                pack_name: manifest.name,
-                game_version: manifest.game_version,
-                loader_kind: manifest.loader_kind,
-                loader_version: manifest.loader_version,
-                overrides: ModpackOverridesKind::Mrpack,
-                client_files,
-                restricted_links: Vec::new(),
-            })
-        }
-        DetectedModpackFormat::CurseForgeZip => {
-            let parse_path = archive_path.to_path_buf();
-            let manifest = tokio::task::spawn_blocking(move || parse_cfpack_file(&parse_path))
-                .await
-                .map_err(|err| {
-                    OreError::Validation(format!("解析 CurseForge 清单任务异常：{err}"))
-                })??;
+    let mut client_files: Vec<UnifiedPackFileEntry> = manifest
+        .direct_files
+        .into_iter()
+        .map(|entry| UnifiedPackFileEntry {
+            relative_path: entry.relative_path,
+            downloads: entry.downloads,
+            file_size: entry.file_size,
+            sha1: entry.sha1,
+            sha512: entry.sha512,
+        })
+        .collect();
+    let mut restricted_links = Vec::new();
 
-            let file_ids: Vec<u64> = manifest
-                .files
-                .iter()
-                .filter(|f| f.required)
-                .map(|f| f.file_id)
-                .collect();
-            let resolved_map = provider.get_files_batch(&file_ids, cancel).await?;
+    if !manifest.deferred_files.is_empty() {
+        let file_ids: Vec<u64> = manifest
+            .deferred_files
+            .iter()
+            .filter(|f| f.required)
+            .map(|f| f.file_id)
+            .collect();
+        let resolved_map = provider.get_files_batch(&file_ids, cancel).await?;
 
-            let mut client_files = Vec::new();
-            let mut restricted_links = Vec::new();
-            for fref in &manifest.files {
-                if !fref.required {
-                    continue;
-                }
-                let Some(info) = resolved_map.get(&fref.file_id) else {
-                    restricted_links.push(format!(
+        for fref in &manifest.deferred_files {
+            if !fref.required {
+                continue;
+            }
+            let Some(info) = resolved_map.get(&fref.file_id) else {
+                restricted_links.push(format!(
+                    "https://www.curseforge.com/projects/{}/files/{}",
+                    fref.project_id, fref.file_id
+                ));
+                continue;
+            };
+            if info.file.url.trim().is_empty() {
+                let link = info.file.fallback_webpage_url.clone().unwrap_or_else(|| {
+                    format!(
                         "https://www.curseforge.com/projects/{}/files/{}",
                         fref.project_id, fref.file_id
-                    ));
-                    continue;
-                };
-                if info.file.url.trim().is_empty() {
-                    let link = info.file.fallback_webpage_url.clone().unwrap_or_else(|| {
-                        format!(
-                            "https://www.curseforge.com/projects/{}/files/{}",
-                            fref.project_id, fref.file_id
-                        )
-                    });
-                    restricted_links.push(link);
-                    continue;
-                }
-                let Ok(safe_name) = validate_artifact_filename(&info.file.filename) else {
-                    continue;
-                };
-                let subdir = match info.content_kind {
-                    MarketContentKind::ResourcePack => "resourcepacks",
-                    MarketContentKind::Shader => "shaderpacks",
-                    _ => "mods",
-                };
-                client_files.push(UnifiedPackFileEntry {
-                    relative_path: PathBuf::from(subdir).join(safe_name),
-                    downloads: vec![info.file.url.clone()],
-                    file_size: info.file.size,
-                    sha1: info.file.sha1.clone(),
-                    sha512: info.file.sha512.clone(),
+                    )
                 });
+                restricted_links.push(link);
+                continue;
             }
-
-            Ok(ParsedUnifiedModpack {
-                pack_name: manifest.name,
-                game_version: manifest.game_version,
-                loader_kind: manifest.loader_kind,
-                loader_version: manifest.loader_version,
-                overrides: ModpackOverridesKind::CurseForge {
-                    overrides_dir: manifest.overrides_dir,
-                },
-                client_files,
-                restricted_links,
-            })
+            let Ok(safe_name) = validate_artifact_filename(&info.file.filename) else {
+                continue;
+            };
+            let subdir = match info.content_kind {
+                MarketContentKind::ResourcePack => "resourcepacks",
+                MarketContentKind::Shader => "shaderpacks",
+                _ => "mods",
+            };
+            client_files.push(UnifiedPackFileEntry {
+                relative_path: PathBuf::from(subdir).join(safe_name),
+                downloads: vec![info.file.url.clone()],
+                file_size: info.file.size,
+                sha1: info.file.sha1.clone(),
+                sha512: info.file.sha512.clone(),
+            });
         }
     }
+
+    Ok(ParsedUnifiedModpack {
+        adapter,
+        overrides_dir: manifest.overrides_dir,
+        pack_name: manifest.name,
+        game_version: manifest.game_version,
+        loader_kind: manifest.loader_kind,
+        loader_version: manifest.loader_version,
+        client_files,
+        restricted_links,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn run_modpack_install_pipeline(
     instance: &ore_domain::Instance,
     archive_path: &Path,
-    overrides_kind: ModpackOverridesKind,
+    adapter: Arc<dyn ModpackFormatAdapter>,
+    overrides_dir: Option<String>,
     instance_dir: &Path,
     client_files: Vec<UnifiedPackFileEntry>,
     downloader: Arc<dyn ore_ports::Downloader>,
@@ -540,42 +546,48 @@ async fn run_modpack_install_pipeline(
         })?;
 
     // Step 0: Extract overrides safely.
-    handle.start_step(
+    handle.start_step_i18n(
         0,
         TaskStage::ExtractingArchive,
-        Some("正在解压整合包覆写文件...".to_owned()),
+        LocalizedText::new(
+            "tasks.msg.modpack_extracting_overrides",
+            "Extracting modpack override files...",
+        ),
     );
 
     let extract_archive = archive_path.to_path_buf();
     let extract_dest = instance_dir.to_path_buf();
     let extract_cancel = cancel.clone();
-    let extracted = tokio::task::spawn_blocking(move || match overrides_kind {
-        ModpackOverridesKind::Mrpack => extract_mrpack_overrides_blocking(
+    let extracted = tokio::task::spawn_blocking(move || {
+        adapter.extract_overrides(
             &extract_archive,
+            overrides_dir.as_deref(),
             &extract_dest,
             &extract_cancel,
-            |_, _, _| {},
-        ),
-        ModpackOverridesKind::CurseForge { overrides_dir } => extract_cfpack_overrides_blocking(
-            &extract_archive,
-            &overrides_dir,
-            &extract_dest,
-            &extract_cancel,
-            |_, _, _| {},
-        ),
+        )
     })
     .await
-    .map_err(|err| OreError::Validation(format!("解压覆写文件任务异常：{err}")))??;
+    .map_err(|err| OreError::Validation(format!("Override extraction task failed: {err}")))??;
 
     if extracted == 0 {
-        handle.skip_step(0, Some("该整合包不包含额外覆写文件".to_owned()));
+        handle.skip_step_i18n(
+            0,
+            LocalizedText::new(
+                "tasks.msg.modpack_no_overrides",
+                "This modpack contains no override files",
+            ),
+        );
     } else {
-        handle.update_step_units(
+        handle.update_step_units_i18n(
             0,
             extracted,
             extracted,
             None,
-            Some(format!("已解压 {extracted} 个覆写文件")),
+            LocalizedText::new(
+                "tasks.msg.modpack_extracted_overrides",
+                format!("Extracted {extracted} override file(s)"),
+            )
+            .with_param("count", extracted),
         );
     }
 
@@ -585,14 +597,24 @@ async fn run_modpack_install_pipeline(
 
     // Step 1: Download all client files declared in the manifest.
     if client_files.is_empty() {
-        handle.skip_step(1, Some("该整合包无外部下载文件".to_owned()));
+        handle.skip_step_i18n(
+            1,
+            LocalizedText::new(
+                "tasks.msg.modpack_no_external_files",
+                "This modpack has no external files to download",
+            ),
+        );
         return Ok(());
     }
 
-    handle.start_step(
+    handle.start_step_i18n(
         1,
         TaskStage::DownloadingMods,
-        Some(format!("正在下载 {} 个整合包文件...", client_files.len())),
+        LocalizedText::new(
+            "tasks.msg.modpack_downloading_files",
+            format!("Downloading {} modpack file(s)...", client_files.len()),
+        )
+        .with_param("count", client_files.len()),
     );
 
     let mut jobs = Vec::with_capacity(client_files.len());
@@ -625,8 +647,12 @@ async fn run_modpack_install_pipeline(
     }
 
     let total_jobs = jobs.len() as u64;
-    let plan = DownloadPlan::new(
-        format!("下载整合包资源：{}", instance.name),
+    let plan = DownloadPlan::new_localized(
+        LocalizedText::new(
+            "tasks.title.download_modpack_assets",
+            format!("Download Modpack Assets: {}", instance.name),
+        )
+        .with_param("name", instance.name.clone()),
         ResourceKind::Modpack,
     )
     .with_instance_id(instance.id)

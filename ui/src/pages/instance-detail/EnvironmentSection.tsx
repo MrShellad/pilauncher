@@ -21,6 +21,7 @@ import {
   useSwitchFocus,
   useTextFieldFocus,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import {
   buildMemorySliderTicks,
@@ -185,22 +186,26 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
         {/* Group A: 内存分配 */}
         <SettingsGroupHeader
           first={true}
-          title="内存分配"
+          title={t("instanceDetail.env.memory_group")}
           trailing={
             <Tag
               tone={store.useGlobalMemory() ? "info" : "primary"}
-              label={store.useGlobalMemory() ? "跟随全局" : "实例独立"}
+              label={
+                store.useGlobalMemory()
+                  ? t("instanceDetail.env.tag_global")
+                  : t("instanceDetail.env.tag_override")
+              }
             />
           }
         />
 
         <SettingsRow
-          title="跟随全局内存分配"
+          title={t("instanceDetail.env.follow_global_memory")}
           trailing={
             <Switch
               {...globalMemFocus}
               checked={store.useGlobalMemory()}
-              accessibilityLabel="内存分配跟随全局"
+              accessibilityLabel={t("instanceDetail.env.follow_global_memory_a11y")}
               onChange={({ checked }) => toggleGlobalMemory(checked)}
             />
           }
@@ -208,7 +213,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
 
         <SettingsLinkedGroup level={1}>
           <SettingsRow
-            title="最大内存（-Xmx）"
+            title={t("instanceDetail.env.max_memory_title")}
             valueLabel={formatMemoryMb(effectiveMemoryMb())}
           >
             <Slider
@@ -219,7 +224,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
               segmented={true}
               showValue={false}
               isDisabled={store.useGlobalMemory()}
-              accessibilityLabel="实例最大内存滑块"
+              accessibilityLabel={t("instanceDetail.env.max_memory_slider_a11y")}
               value={effectiveMemoryMb()}
               onChange={({ value }) => {
                 const b = memBudget();
@@ -246,22 +251,26 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
         {/* Group B: 窗口与显示 */}
         <SettingsGroupHeader
           divider={false}
-          title="窗口与显示"
+          title={t("instanceDetail.env.window_group")}
           trailing={
             <Tag
               tone={store.useGlobalWindow() ? "info" : "primary"}
-              label={store.useGlobalWindow() ? "跟随全局" : "实例独立"}
+              label={
+                store.useGlobalWindow()
+                  ? t("instanceDetail.env.tag_global")
+                  : t("instanceDetail.env.tag_override")
+              }
             />
           }
         />
 
         <SettingsRow
-          title="跟随全局窗口与显示"
+          title={t("instanceDetail.env.follow_global_window")}
           trailing={
             <Switch
               {...globalWindowFocus}
               checked={store.useGlobalWindow()}
-              accessibilityLabel="窗口与显示跟随全局"
+              accessibilityLabel={t("instanceDetail.env.follow_global_window_a11y")}
               onChange={({ checked }) => toggleGlobalWindow(checked)}
             />
           }
@@ -269,13 +278,13 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
 
         <SettingsLinkedGroup level={1}>
           <SettingsRow
-            title="全屏启动游戏"
+            title={t("instanceDetail.env.fullscreen_title")}
             trailing={
               <Switch
                 {...fullscreenFocus}
                 checked={effectiveFullscreen()}
                 isDisabled={store.useGlobalWindow()}
-                accessibilityLabel="全屏启动游戏"
+                accessibilityLabel={t("instanceDetail.env.fullscreen_title")}
                 onChange={({ checked }) => toggleFullscreen(checked)}
               />
             }
@@ -283,19 +292,19 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
 
           <SettingsDivider level={1} />
 
-          <SettingsRow title="窗口分辨率">
+          <SettingsRow title={t("instanceDetail.env.resolution_title")}>
             <FocusableSegmentedControl
               scopeId="instance_detail"
               groupId="instance_detail.env.res"
               value={effectiveResolutionPreset}
               isDisabled={() => store.useGlobalWindow() || effectiveFullscreen()}
-              accessibilityLabel="实例窗口分辨率"
+              accessibilityLabel={t("instanceDetail.env.resolution_a11y")}
               options={() => [
-                { value: "default", label: "默认" },
+                { value: "default", label: t("instanceDetail.env.res_default") },
                 { value: "1280x720", label: "1280×720" },
                 { value: "1280x800", label: "1280×800" },
                 { value: "1920x1080", label: "1920×1080" },
-                { value: "custom", label: "自定义" },
+                { value: "custom", label: t("instanceDetail.env.res_custom") },
               ]}
               onChange={(value) => store.setWindowResolutionPreset(value)}
             />
@@ -303,12 +312,12 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
 
           {effectiveResolutionPreset() === "custom" && !effectiveFullscreen() ? (
             <SettingsLinkedGroup level={2}>
-              <SettingsRow title="自定义窗口像素尺寸">
+              <SettingsRow title={t("instanceDetail.env.custom_resolution_title")}>
                 <View class="flex-row items-center gap-3 w-full">
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <TextField
                       {...customWidthFocus}
-                      label="窗口宽度（px）"
+                      label={t("instanceDetail.env.custom_width_label")}
                       value={effectiveWidthText()}
                       placeholder="1280"
                       isDisabled={store.useGlobalWindow()}
@@ -324,7 +333,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <TextField
                       {...customHeightFocus}
-                      label="窗口高度（px）"
+                      label={t("instanceDetail.env.custom_height_label")}
                       value={effectiveHeightText()}
                       placeholder="720"
                       isDisabled={store.useGlobalWindow()}
@@ -353,30 +362,36 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
           <View style={{ flexDirection: "column", width: "100%" }}>
             <SettingsGroupHeader
               divider={false}
-              title="Java 运行时与启动参数"
+              title={t("instanceDetail.env.java_group")}
               trailing={
                 <Tag
                   tone={store.useGlobalJavaEnv() ? "info" : "primary"}
-                  label={store.useGlobalJavaEnv() ? "跟随全局" : "实例独立"}
+                  label={
+                    store.useGlobalJavaEnv()
+                      ? t("instanceDetail.env.tag_global")
+                      : t("instanceDetail.env.tag_override")
+                  }
                 />
               }
             />
 
             <SettingsRow
-              title="跟随全局 Java 与启动参数"
-              valueLabel={`推荐 Java ${requiredJavaMajor()}`}
+              title={t("instanceDetail.env.follow_global_java")}
+              valueLabel={t("instanceDetail.env.recommended_java", {
+                major: requiredJavaMajor(),
+              })}
               trailing={
                 <Switch
                   {...globalJavaFocus}
                   checked={store.useGlobalJavaEnv()}
-                  accessibilityLabel="Java 与启动参数跟随全局"
+                  accessibilityLabel={t("instanceDetail.env.follow_global_java_a11y")}
                   onChange={({ checked }) => toggleGlobalJava(checked)}
                 />
               }
             />
 
             <SettingsLinkedGroup level={1}>
-              <SettingsRow title="自定义 Java 可执行文件路径（留空自动匹配）">
+              <SettingsRow title={t("instanceDetail.env.java_path_title")}>
                 <TextField
                   {...javaPathFocus}
                   value={
@@ -386,12 +401,16 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                   }
                   placeholder={
                     store.useGlobalJavaEnv()
-                      ? `跟随全局（自动检测 Java ${requiredJavaMajor()}）`
-                      : `自动检测 Java ${requiredJavaMajor()}`
+                      ? t("instanceDetail.env.java_path_placeholder_global", {
+                          major: requiredJavaMajor(),
+                        })
+                      : t("instanceDetail.env.java_path_placeholder_auto", {
+                          major: requiredJavaMajor(),
+                        })
                   }
                   clearable={true}
                   isDisabled={store.useGlobalJavaEnv()}
-                  accessibilityLabel="自定义 Java 可执行文件路径"
+                  accessibilityLabel={t("instanceDetail.env.java_path_a11y")}
                   onChange={({ value }) => {
                     store.javaPath.set(value);
                     store.commitEnvPatch({
@@ -409,7 +428,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                 />
               </SettingsRow>
 
-              <SettingsRow title="额外 JVM 参数（空格分隔）">
+              <SettingsRow title={t("instanceDetail.env.jvm_args_title")}>
                 <TextField
                   {...jvmArgsFocus}
                   value={
@@ -419,12 +438,12 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                   }
                   placeholder={
                     store.useGlobalJavaEnv()
-                      ? "跟随全局（当前无额外 JVM 参数）"
-                      : "例如：-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions"
+                      ? t("instanceDetail.env.jvm_args_placeholder_global")
+                      : t("instanceDetail.env.jvm_args_placeholder_example")
                   }
                   clearable={true}
                   isDisabled={store.useGlobalJavaEnv()}
-                  accessibilityLabel="额外 JVM 参数"
+                  accessibilityLabel={t("instanceDetail.env.jvm_args_a11y")}
                   onChange={({ value }) => {
                     store.extraJvmArgs.set(value);
                     store.commitEnvPatch({
@@ -442,7 +461,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                 />
               </SettingsRow>
 
-              <SettingsRow title="启动包装命令（Steam Deck / Linux 可选）">
+              <SettingsRow title={t("instanceDetail.env.wrapper_title")}>
                 <TextField
                   {...wrapperCmdFocus}
                   value={
@@ -452,12 +471,12 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
                   }
                   placeholder={
                     store.useGlobalJavaEnv()
-                      ? "跟随全局（直接启动，无包装命令）"
-                      : "例如：gamemoderun 或 mangohud"
+                      ? t("instanceDetail.env.wrapper_placeholder_global")
+                      : t("instanceDetail.env.wrapper_placeholder_example")
                   }
                   clearable={true}
                   isDisabled={store.useGlobalJavaEnv()}
-                  accessibilityLabel="启动包装命令"
+                  accessibilityLabel={t("instanceDetail.env.wrapper_a11y")}
                   onChange={({ value }) => {
                     store.wrapperCommand.set(value);
                     store.commitEnvPatch({
@@ -478,10 +497,7 @@ export function EnvironmentSection(props: { store: InstanceDetailStore }) {
           </View>
         ) : null}
 
-        <SettingsNoticeBox
-          level={0}
-          text="开启「跟随全局」时，参数保持可见以供核对，并自动继承「设置 → Java 运行时 / 默认游戏配置」中的全局默认值；关闭后修改立即自动保存。"
-        />
+        <SettingsNoticeBox level={0} text={t("instanceDetail.env.notice_text")} />
       </BedrockSettingsSheet>
     </View>
   );

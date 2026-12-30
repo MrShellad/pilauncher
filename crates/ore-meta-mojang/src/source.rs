@@ -5,18 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use ore_domain::{ModLoaderKind, OreError, OreResult, ResourceKind, StorageError};
+use ore_domain::{ModLoaderKind, OreError, OreResult, ResourceKind, StorageError, VersionCatalog};
 use ore_ports::{
     Downloader, FetchRequest, GameVersionEntry, JavaDeploymentPlan, JavaLaunchMetadata,
-    JavaMetadataSource, LoaderVersionsCatalog, MetaCacheRepository, java_profile_id,
+    JavaMetadataSource, LoaderVersionsCatalog, MetaCacheRepository, VanillaPoolDownloadPlan,
+    VersionCatalogSource, java_profile_id,
 };
 use sha1::{Digest as _, Sha1};
 use tokio_util::sync::CancellationToken;
 
+use crate::grouping::group_mojang_versions;
 use crate::loaders::{fetch_loader_versions, merge_loader_profile, resolve_loader_profile};
 use crate::manifest::MojangMetaClient;
 use crate::planner::{
     LoaderPlanInputs, MinecraftPathLayout, build_java_deployment_plan, build_java_launch_metadata,
+    plan_minecraft_assets, plan_minecraft_core, plan_minecraft_full,
 };
 use crate::rules::TargetPlatform;
 use crate::version_info::{MojangAssetIndexFile, MojangVersionInfo};
@@ -394,6 +397,96 @@ impl JavaMetadataSource for MojangMetadataSource {
             instance_dir,
             has_custom_resolution,
         )
+    }
+}
+
+#[async_trait]
+impl VersionCatalogSource for MojangMetadataSource {
+    async fn cached_catalog(&self) -> OreResult<VersionCatalog> {
+        let outcome = self.client.cached_manifest().await?;
+        Ok(group_mojang_versions(&outcome.manifest, outcome.from_cache))
+    }
+
+    async fn refresh_catalog(&self, force_refresh: bool) -> OreResult<VersionCatalog> {
+        let outcome = self.client.fetch_manifest(force_refresh).await?;
+        Ok(group_mojang_versions(&outcome.manifest, outcome.from_cache))
+    }
+
+    async fn resolve_artwork_uri(&self, group_id: &str, cache_dir: &Path) -> Option<String> {
+        self.client.ensure_artwork_uri(group_id, cache_dir).await
+    }
+
+    async fn resolve_vanilla_pool_plan(
+        &self,
+        version_id: &str,
+        natives_dir: Option<PathBuf>,
+        cancel: CancellationToken,
+    ) -> OreResult<VanillaPoolDownloadPlan> {
+        let manifest = self.client.fetch_manifest(false).await?.manifest;
+        let entry = manifest
+            .versions
+            .iter()
+            .find(|v| v.id == version_id)
+            .ok_or_else(|| OreError::NotFound {
+                entity: "minecraft_version",
+                id: version_id.to_owned(),
+            })?;
+
+        let version_resp = self
+            .downloader
+            .fetch_bytes(
+                FetchRequest::get(&entry.url, ResourceKind::Metadata),
+                cancel.clone(),
+            )
+            .await?;
+        let version_info: MojangVersionInfo =
+            serde_json::from_slice(&version_resp.body).map_err(|err| {
+                OreError::Storage(StorageError::Serialization {
+                    context: "mojang_version_info",
+                    message: err.to_string(),
+                })
+            })?;
+
+        let (asset_index, asset_index_id, asset_index_bytes) =
+            if let Some(ref idx_ref) = version_info.asset_index {
+                let idx_resp = self
+                    .downloader
+                    .fetch_bytes(
+                        FetchRequest::get(&idx_ref.url, ResourceKind::Metadata),
+                        cancel,
+                    )
+                    .await?;
+                let parsed = serde_json::from_slice::<MojangAssetIndexFile>(&idx_resp.body)
+                    .map_err(|err| {
+                        OreError::Storage(StorageError::Serialization {
+                            context: "mojang_asset_index",
+                            message: err.to_string(),
+                        })
+                    })?;
+                (parsed, Some(idx_ref.id.clone()), Some(idx_resp.body))
+            } else {
+                (MojangAssetIndexFile::default(), None, None)
+            };
+
+        let layout = MinecraftPathLayout {
+            versions_dir: self.pools.versions_dir.clone(),
+            libraries_dir: self.pools.libraries_dir.clone(),
+            assets_dir: self.pools.assets_dir.clone(),
+            natives_dir,
+        };
+        let core_plan = plan_minecraft_core(&version_info, &self.platform, &layout);
+        let assets_plan = plan_minecraft_assets(&version_info.id, &asset_index, &layout.assets_dir);
+        let full_plan = plan_minecraft_full(&version_info, &asset_index, &self.platform, &layout);
+
+        Ok(VanillaPoolDownloadPlan {
+            version_id: version_info.id,
+            version_json_bytes: version_resp.body,
+            asset_index_id,
+            asset_index_bytes,
+            core_plan,
+            assets_plan,
+            full_plan,
+        })
     }
 }
 

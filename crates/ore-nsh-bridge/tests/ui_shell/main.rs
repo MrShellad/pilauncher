@@ -9,6 +9,7 @@ mod create_instance;
 mod downloads_focus;
 mod harness;
 mod home_layout;
+mod i18n_en_smoke;
 mod input_navigation;
 mod instance_detail;
 mod instances_list;

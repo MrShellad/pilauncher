@@ -10,6 +10,7 @@ pub mod paths;
 pub mod platform;
 pub mod runtime;
 
+pub use core::adapters::{JavaContentArchiveInspector, JavaInstanceFilesystemGuard};
 pub use core::args::{
     JavaLaunchBuildInput, LaunchTargetOs, build_launch_command, redact_launch_args,
 };
@@ -29,11 +30,15 @@ pub use core::packs::{
     ParsedPackMcmeta, extract_pack_icon_blocking, inspect_content_pack_blocking,
     pack_filename_stem, parse_pack_mcmeta, strip_mc_formatting_codes,
 };
+pub use core::panorama_catalog::{
+    LocalPanoramaCatalog, inspect_asset_index_for_panorama, inspect_dir_for_panorama,
+    inspect_zip_for_panorama, parse_active_resource_packs_from_options,
+};
 pub use core::processors::{
     ProcessorRunContext, extract_installer_entries_blocking, read_jar_main_class,
     resolve_maven_coord_path, resolve_processor_args, run_loader_processors,
     verify_processor_outputs_blocking,
 };
 pub use paths::JavaEditionPaths;
-pub use platform::default_process_spawner;
+pub use platform::{default_headless_runner, default_process_spawner, default_renderer_catalog};
 pub use runtime::JavaEditionRuntime;

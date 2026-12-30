@@ -65,6 +65,7 @@ pub(crate) fn clean_bridge_state() -> TestResult {
         legend_mode: Some("auto".to_owned()),
         glyph_override: Some("auto".to_owned()),
         show_input_legend: None,
+        haptic_feedback_enabled: Some(true),
     });
     let _ = LauncherSettings::reset_game_defaults();
     let _ = LauncherAudio::revoke_consent();
@@ -87,6 +88,7 @@ pub(crate) fn clean_bridge_state() -> TestResult {
             panorama_blur: Some(0.20),
             parallax_enabled: Some(true),
             parallax_strength: Some(0.50),
+            parallax_gyro_enabled: Some(true),
         },
         None,
     );
@@ -111,6 +113,7 @@ pub(crate) fn clean_bridge_state() -> TestResult {
         big_screen_mode: Some("auto".to_owned()),
         ui_font_preset: Some("system".to_owned()),
         show_home_skin_3d: Some(true),
+        allow_instance_pack_theme: Some(true),
         backdrop_mode: Some("scenic".to_owned()),
         high_contrast: Some(false),
         reduced_motion: Some(false),

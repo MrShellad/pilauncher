@@ -15,6 +15,7 @@ import {
   useFocusable,
   useSwitchFocus,
 } from "../../focus";
+import { t } from "../../i18n";
 import { pixelFontFamily } from "../../layout/pixelFont";
 import { TYPO } from "../../layout/typography";
 import { pxBorder, scaled } from "../../layout/uiScale";
@@ -34,16 +35,16 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
   const handleSelect = () => {
     store.onSelectAccount(acc.id);
     store.showToast(
-      "已切换活跃账号",
-      `当前使用账号已切换为 ${acc.username}。`,
+      t("settings.account.switched_title"),
+      t("settings.account.switched_desc", { name: acc.username }),
       "success",
     );
   };
   const handleLogout = () => {
     store.onLogoutAccount(acc.id);
     store.showToast(
-      "已注销登录",
-      `已移除账号 ${acc.username} 及其本地加密凭据。`,
+      t("settings.account.logged_out_title"),
+      t("settings.account.logged_out_desc", { name: acc.username }),
       "info",
     );
   };
@@ -64,7 +65,7 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
 
   return (
     <View
-      accessibilityLabel={`设置页账号项 ${acc.username}`}
+      accessibilityLabel={t("settings.account.row_a11y", { name: acc.username })}
       style={{
         width: "100%",
         backgroundColor: "#313233",
@@ -119,7 +120,7 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
                   color: "#1E1E1F",
                 }}
               >
-                正版玩家
+                {t("accounts.official_badge")}
               </Text>
             </View>
           ) : (
@@ -142,7 +143,7 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
                   color: "#FFFFFF",
                 }}
               >
-                离线玩家
+                {t("accounts.offline_badge")}
               </Text>
             </View>
           )}
@@ -166,10 +167,12 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
             variant="primary"
             size="md"
             minWidth={84}
-            accessibilityLabel={`设置页切换到 ${acc.username}`}
+            accessibilityLabel={t("settings.account.switch_to_a11y", {
+              name: acc.username,
+            })}
             onPress={handleSelect}
           >
-            切换到
+            {t("accounts.switch_to")}
           </Button>
         ) : null}
         <Button
@@ -177,10 +180,12 @@ function SettingsAccountRow(props: { acc: AccountDto; store: SettingsUiStore }) 
           variant="danger"
           size="md"
           minWidth={100}
-          accessibilityLabel={`注销登录 ${acc.username}`}
+          accessibilityLabel={t("settings.account.logout_a11y", {
+            name: acc.username,
+          })}
           onPress={handleLogout}
         >
-          注销登录
+          {t("settings.account.logout_btn")}
         </Button>
       </View>
     </View>
@@ -192,10 +197,10 @@ export function AccountSection(props: { store: SettingsUiStore }) {
   const { store } = props;
   const storageBackendLabel = () => {
     const os = store.platformInfo.os.toLowerCase();
-    if (os === "windows") return "Windows 凭据管理器";
-    if (os === "macos") return "macOS 钥匙串";
-    if (os === "android") return "Android Keystore";
-    return "Linux Secret Service";
+    if (os === "windows") return t("settings.account.vault_windows");
+    if (os === "macos") return t("settings.account.vault_macos");
+    if (os === "android") return t("settings.account.vault_android");
+    return t("settings.account.vault_linux");
   };
 
   const loginMicrosoftFocus = useFocusable(
@@ -216,12 +221,16 @@ export function AccountSection(props: { store: SettingsUiStore }) {
 
   return (
     <View style={{ flexDirection: "column", width: "100%" }}>
-      <SettingsGroupHeader first={true} title="微软正版账号" />
+      <SettingsGroupHeader first={true} title={t("settings.account.group_microsoft")} />
 
-      <SettingsRow title={`已登录账号管理 (${store.accounts().length})`}>
+      <SettingsRow
+        title={t("settings.account.manage_accounts_title", {
+          count: store.accounts().length,
+        })}
+      >
         {store.accounts().length === 0 ? (
           <View class="flex-col gap-3 w-full">
-            <Text style={TYPO.meta}>当前尚未登录任何账号，点击下方按钮扫码或使用一次性验证码完成微软正版登录。</Text>
+            <Text style={TYPO.meta}>{t("settings.account.empty_desc")}</Text>
             <Button
               {...loginMicrosoftFocus}
               variant="gold"
@@ -230,7 +239,7 @@ export function AccountSection(props: { store: SettingsUiStore }) {
               prefix={<OreIcon name="badge-check" size={scaled(16)} color="#1E1E1F" />}
               onPress={store.onOpenLogin}
             >
-              登录微软正版账号
+              {t("accounts.sign_in_microsoft")}
             </Button>
           </View>
         ) : (
@@ -247,20 +256,20 @@ export function AccountSection(props: { store: SettingsUiStore }) {
               prefix={<OreIcon name="badge-check" size={scaled(16)} color="#1E1E1F" />}
               onPress={store.onOpenLogin}
             >
-              添加微软正版账号
+              {t("settings.account.add_microsoft_account")}
             </Button>
           </View>
         )}
       </SettingsRow>
 
-      <SettingsGroupHeader title="凭据安全与续期" />
+      <SettingsGroupHeader title={t("settings.account.group_security")} />
       <SettingsRow
-        title="启动游戏前自动静默续期"
+        title={t("settings.account.auto_refresh_title")}
         trailing={
           <Switch
             {...autoRefreshFocus}
             checked={store.autoRefreshToken()}
-            accessibilityLabel="启动游戏前自动静默续期"
+            accessibilityLabel={t("settings.account.auto_refresh_title")}
             onChange={({ checked }) => store.autoRefreshToken.set(checked)}
           />
         }
@@ -268,12 +277,16 @@ export function AccountSection(props: { store: SettingsUiStore }) {
 
       <SettingsRow>
         <DescriptionList bordered={false}>
-          <StatItem label="敏感令牌保管方式" value={storageBackendLabel()} />
-          <StatItem label="日志与诊断脱敏" value="强制开启" striped={true} />
+          <StatItem label={t("settings.account.stat_vault")} value={storageBackendLabel()} />
+          <StatItem
+            label={t("settings.account.stat_redaction")}
+            value={t("settings.account.stat_redaction_value")}
+            striped={true}
+          />
         </DescriptionList>
       </SettingsRow>
 
-      <SettingsRow title="清理已缓存的认证令牌">
+      <SettingsRow title={t("settings.account.clear_tokens_title")}>
         <Button
           {...clearTokensFocus}
           variant="danger"
@@ -281,7 +294,7 @@ export function AccountSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={() => store.clearTokensDialogOpen.set(true)}
         >
-          清理缓存的认证令牌
+          {t("settings.account.clear_tokens_btn")}
         </Button>
       </SettingsRow>
     </View>
@@ -328,35 +341,35 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
 
   return (
     <View style={{ flexDirection: "column", width: "100%" }}>
-      <SettingsGroupHeader first={true} title="日志与排错策略" />
-      <SettingsRow title="启动器日志级别">
+      <SettingsGroupHeader first={true} title={t("settings.diagnostics.group_logs")} />
+      <SettingsRow title={t("settings.diagnostics.log_level_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.diag.log_level"
           value={store.logLevel}
           options={() => [
-            { value: "info", label: "标准（Info）" },
-            { value: "debug", label: "详细（Debug）" },
+            { value: "info", label: t("settings.diagnostics.log_level_info") },
+            { value: "debug", label: t("settings.diagnostics.log_level_debug") },
           ]}
           onChange={store.setDiagnosticsLogLevel}
         />
       </SettingsRow>
 
-      <SettingsRow title="历史日志保留天数">
+      <SettingsRow title={t("settings.diagnostics.retention_title")}>
         <FocusableSegmentedControl
           scopeId={SETTINGS_SCOPE_ID}
           groupId="settings.diag.retention"
           value={store.logRetentionDays}
           options={() => [
-            { value: "3", label: "3 天" },
-            { value: "7", label: "7 天" },
-            { value: "30", label: "30 天" },
+            { value: "3", label: t("settings.diagnostics.retention_days", { days: 3 }) },
+            { value: "7", label: t("settings.diagnostics.retention_days", { days: 7 }) },
+            { value: "30", label: t("settings.diagnostics.retention_days", { days: 30 }) },
           ]}
           onChange={store.setDiagnosticsLogRetentionDays}
         />
       </SettingsRow>
 
-      <SettingsRow title="实时日志查看器">
+      <SettingsRow title={t("settings.diagnostics.live_logs_title")}>
         <Button
           {...liveLogsFocus}
           variant="secondary"
@@ -364,11 +377,11 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={() => store.liveLogsDialogOpen.set(true)}
         >
-          查看实时启动器日志
+          {t("settings.diagnostics.open_live_logs")}
         </Button>
       </SettingsRow>
 
-      <SettingsGroupHeader title="脱敏诊断报告" />
+      <SettingsGroupHeader title={t("settings.diagnostics.group_report")} />
       {/* Parent action on Level 0 (#48494A) */}
       <SettingsRow>
         <Button
@@ -378,7 +391,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={store.generateDiagnosticReport}
         >
-          生成脱敏诊断报告
+          {t("settings.diagnostics.generate_report")}
         </Button>
       </SettingsRow>
 
@@ -387,7 +400,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
         <SettingsLinkedGroup level={1}>
           <SettingsRow>
             <View
-              accessibilityLabel="脱敏诊断报告预览"
+              accessibilityLabel={t("settings.diagnostics.preview_a11y")}
               style={{
                 width: "100%",
                 backgroundColor: "#242425",
@@ -397,7 +410,10 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
                 paddingVertical: 10,
               }}
             >
-              <ScrollArea maxHeight={220} accessibilityLabel="诊断报告预览滚动区">
+              <ScrollArea
+                maxHeight={220}
+                accessibilityLabel={t("settings.diagnostics.preview_scroll_a11y")}
+              >
                 <Text style={TYPO.caption}>{store.reportPreview()}</Text>
               </ScrollArea>
             </View>
@@ -410,7 +426,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
                   fullWidth={true}
                   onPress={() => void store.copyDiagnosticReport()}
                 >
-                  复制到剪贴板
+                  {t("settings.diagnostics.copy_clipboard")}
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
@@ -422,7 +438,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
                   isLoading={store.isExportingReport()}
                   onPress={() => void store.exportDiagnosticReport()}
                 >
-                  导出诊断文件
+                  {t("settings.diagnostics.export_file")}
                 </Button>
               </View>
             </View>
@@ -431,33 +447,46 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
       ) : null}
 
       <SettingsGroupHeader
-        title="运行环境与关于"
+        title={t("settings.diagnostics.group_about")}
         trailing={<Tag tone="primary" label="Alpha" />}
       />
       <SettingsRow>
         <DescriptionList bordered={false}>
-          <StatItem label="启动器版本" value={store.platformInfo.version} />
           <StatItem
-            label="平台 / 架构"
+            label={t("settings.diagnostics.stat_version")}
+            value={store.platformInfo.version}
+          />
+          <StatItem
+            label={t("settings.diagnostics.stat_platform")}
             value={`${store.platformInfo.os} / ${store.platformInfo.arch}`}
             striped={true}
           />
           <StatItem
-            label="掌机环境检测"
-            value={store.platformInfo.isSteamDeck ? "SteamOS / Steam Deck" : "标准宿主环境"}
+            label={t("settings.diagnostics.stat_handheld")}
+            value={
+              store.platformInfo.isSteamDeck
+                ? t("settings.diagnostics.handheld_steam_deck")
+                : t("settings.diagnostics.handheld_standard")
+            }
           />
           <StatItem
-            label="设置持久化方式"
-            value="settings.json（内存缓存）"
+            label={t("settings.diagnostics.stat_persistence")}
+            value={t("settings.storage.stat_config_value")}
             striped={true}
           />
-          <StatItem label="开源许可证" value="GNU GPL v3.0-only" />
           <StatItem
-            label="用户协议与隐私政策"
+            label={t("settings.diagnostics.stat_license")}
+            value="GNU GPL v3.0-only"
+          />
+          <StatItem
+            label={t("settings.diagnostics.stat_legal")}
             value={
               store.settings().legalAcceptedVersion > 0
-                ? `已确认 v${store.settings().legalAcceptedVersion}（${formatConsentDate(store.settings().legalAcceptedAtMs)}）`
-                : "尚未确认"
+                ? t("settings.diagnostics.legal_accepted_value", {
+                    version: store.settings().legalAcceptedVersion,
+                    date: formatConsentDate(store.settings().legalAcceptedAtMs),
+                  })
+                : t("settings.diagnostics.legal_unaccepted")
             }
             striped={true}
           />
@@ -472,7 +501,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={store.openLegalDialog}
         >
-          查看用户协议与隐私政策
+          {t("settings.diagnostics.view_legal")}
         </Button>
       </SettingsRow>
 
@@ -484,19 +513,19 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
           fullWidth={true}
           onPress={store.openThirdPartyNotices}
         >
-          查看第三方开源许可声明（THIRD_PARTY_NOTICES）
+          {t("settings.diagnostics.view_notices")}
         </Button>
       </SettingsRow>
 
-      <SettingsGroupHeader title="开发者模式（Alpha）" />
+      <SettingsGroupHeader title={t("settings.diagnostics.group_dev_mode")} />
       {/* Parent developer mode toggle on Level 0 (#48494A) */}
       <SettingsRow
-        title="启用开发者模式"
+        title={t("settings.diagnostics.enable_dev_mode")}
         trailing={
           <Switch
             {...devModeFocus}
             checked={store.developerMode()}
-            accessibilityLabel="启用开发者模式"
+            accessibilityLabel={t("settings.diagnostics.enable_dev_mode")}
             onChange={({ checked }) => store.setDiagnosticsDeveloperMode(checked)}
           />
         }
@@ -505,7 +534,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
       {/* Linked Alpha dev tools on Level 1 recessed surface (#313233) */}
       {store.developerMode() ? (
         <SettingsLinkedGroup level={1}>
-          <SettingsRow title="Alpha 开发工具">
+          <SettingsRow title={t("settings.diagnostics.dev_tools_title")}>
             <Button
               {...resetAllFocus}
               variant="danger"
@@ -514,7 +543,7 @@ export function DiagnosticsSection(props: { store: SettingsUiStore }) {
               isLoading={store.isResettingAll()}
               onPress={() => store.resetAllDialogOpen.set(true)}
             >
-              恢复默认设置并重载配置
+              {t("settings.diagnostics.reset_all_btn")}
             </Button>
           </SettingsRow>
         </SettingsLinkedGroup>

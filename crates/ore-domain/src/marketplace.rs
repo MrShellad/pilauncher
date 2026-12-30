@@ -642,7 +642,7 @@ pub fn validate_artifact_filename(filename: &str) -> OreResult<String> {
         || trimmed.starts_with('.')
     {
         return Err(OreError::Validation(format!(
-            "上游返回了不安全的资源文件名：{filename}"
+            "Upstream returned an unsafe artifact filename: {filename}"
         )));
     }
     Ok(trimmed.to_owned())
@@ -653,7 +653,9 @@ pub fn validate_artifact_filename(filename: &str) -> OreResult<String> {
 pub fn sanitize_relative_path(raw: &str) -> OreResult<PathBuf> {
     let normalized = raw.trim().replace('\\', "/");
     if normalized.is_empty() {
-        return Err(OreError::Validation("整合包包含空文件路径".to_owned()));
+        return Err(OreError::Validation(
+            "Modpack contains an empty file path.".to_owned(),
+        ));
     }
     let mut out = PathBuf::new();
     for comp in Path::new(&normalized).components() {
@@ -663,13 +665,16 @@ pub fn sanitize_relative_path(raw: &str) -> OreResult<PathBuf> {
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(OreError::Download(DownloadError::ArchiveExtraction {
                     path: PathBuf::from(raw),
-                    message: "整合包包含不安全的路径穿越字符，已拒绝写入".to_owned(),
+                    message: "Modpack contains unsafe path traversal components; write rejected."
+                        .to_owned(),
                 }));
             }
         }
     }
     if out.as_os_str().is_empty() {
-        return Err(OreError::Validation(format!("整合包包含无效路径：{raw}")));
+        return Err(OreError::Validation(format!(
+            "Modpack contains an invalid path: {raw}"
+        )));
     }
     Ok(out)
 }

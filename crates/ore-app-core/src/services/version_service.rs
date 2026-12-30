@@ -5,18 +5,12 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use ore_domain::{
-    DownloadError, ModLoaderKind, OreError, OreResult, ResourceKind, StorageError, TaskKind,
-    TaskPhase, TaskStage,
-};
-use ore_edition_java::cleanup_incomplete_version_dir;
-use ore_meta_mojang::{
-    MinecraftPathLayout, MojangAssetIndexFile, MojangMetaClient, MojangVersionInfo, TargetPlatform,
-    VersionCatalog, group_mojang_versions, plan_minecraft_assets, plan_minecraft_core,
-    plan_minecraft_full,
+    DownloadError, LocalizedText, ModLoaderKind, OreError, OreResult, ResourceKind, StorageError,
+    TaskKind, TaskPhase, TaskStage, VersionCatalog,
 };
 use ore_ports::{
-    DownloadReport, FetchRequest, JavaMetadataSource, LoaderVersionsCatalog, MetaCacheEntry,
-    MetaCacheRepository,
+    DownloadReport, InstanceFilesystemGuard, JavaMetadataSource, LoaderVersionsCatalog,
+    MetaCacheEntry, MetaCacheRepository, VanillaPoolDownloadPlan, VersionCatalogSource,
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -24,38 +18,35 @@ use uuid::Uuid;
 use crate::paths::AppPaths;
 use crate::services::{DownloadService, TaskService, TaskSpec, TaskStepSpec};
 
-struct FetchedVanillaMeta {
-    version_info: MojangVersionInfo,
-    version_json_bytes: Vec<u8>,
-    asset_index: MojangAssetIndexFile,
-    asset_index_bytes: Option<Vec<u8>>,
-}
-
-/// Coordinates Mojang version manifest fetching, grouping, Key Artwork caching,
+/// Coordinates upstream version catalog fetching, grouping, Key Artwork caching,
 /// and full Minecraft Vanilla version download planning via [`DownloadService`].
 pub struct VersionService {
-    mojang: Arc<MojangMetaClient>,
+    catalog: Arc<dyn VersionCatalogSource>,
     java_metadata: Arc<dyn JavaMetadataSource>,
     downloads: Arc<DownloadService>,
     tasks: Arc<TaskService>,
+    fs_guard: Arc<dyn InstanceFilesystemGuard>,
     paths: AppPaths,
 }
 
 impl VersionService {
-    /// Constructs a new [`VersionService`] backed by a shared [`MojangMetaClient`],
-    /// [`JavaMetadataSource`], [`DownloadService`], [`TaskService`], and [`AppPaths`].
+    /// Constructs a new [`VersionService`] backed by a shared [`VersionCatalogSource`],
+    /// [`JavaMetadataSource`], [`DownloadService`], [`TaskService`], [`InstanceFilesystemGuard`],
+    /// and [`AppPaths`].
     pub fn new(
-        mojang: Arc<MojangMetaClient>,
+        catalog: Arc<dyn VersionCatalogSource>,
         java_metadata: Arc<dyn JavaMetadataSource>,
         downloads: Arc<DownloadService>,
         tasks: Arc<TaskService>,
+        fs_guard: Arc<dyn InstanceFilesystemGuard>,
         paths: AppPaths,
     ) -> Self {
         Self {
-            mojang,
+            catalog,
             java_metadata,
             downloads,
             tasks,
+            fs_guard,
             paths,
         }
     }
@@ -108,26 +99,24 @@ impl VersionService {
     /// Returns the immediately available grouped catalog from SQLite cache or built-in fallback
     /// without blocking on network requests.
     pub async fn cached_catalog(&self) -> OreResult<VersionCatalog> {
-        let outcome = self.mojang.cached_manifest().await?;
-        Ok(group_mojang_versions(&outcome.manifest, outcome.from_cache))
+        self.catalog.cached_catalog().await
     }
 
-    /// Fetches (or ETag-revalidates) Mojang's live `version_manifest_v2.json` and returns
+    /// Fetches (or ETag-revalidates) the live version manifest and returns
     /// the grouped version catalog.
     pub async fn refresh_catalog(&self, force_refresh: bool) -> OreResult<VersionCatalog> {
-        let outcome = self.mojang.fetch_manifest(force_refresh).await?;
-        Ok(group_mojang_versions(&outcome.manifest, outcome.from_cache))
+        self.catalog.refresh_catalog(force_refresh).await
     }
 
-    /// Downloads and locally caches the Minecraft Wiki Key Artwork thumbnail for `group_id`,
+    /// Downloads and locally caches the Key Artwork thumbnail for `group_id`,
     /// returning a `file://` URI (or HTTPS fallback URL) suitable for `<Image src={...} />`.
     pub async fn resolve_artwork_uri(&self, group_id: &str) -> Option<String> {
-        self.mojang
-            .ensure_artwork_uri(group_id, &self.paths.cache_dir)
+        self.catalog
+            .resolve_artwork_uri(group_id, &self.paths.cache_dir)
             .await
     }
 
-    /// Resolves Mojang `<version>.json` and asset index, builds a unified multi-stage
+    /// Resolves `<version>.json` and asset index, builds a unified multi-stage
     /// `DownloadPlan` (Client JAR + Log4j2 + Libraries + Assets), and executes it through
     /// [`DownloadService`]. Commits `<version>.json` atomically only after full completion
     /// and cleans up uncommitted `versions/<id>/` residue on cancel or failure.
@@ -137,53 +126,45 @@ impl VersionService {
         natives_dir: Option<PathBuf>,
         cancel: CancellationToken,
     ) -> OreResult<DownloadReport> {
-        let downloader = self.downloads.downloader();
-        let meta = fetch_vanilla_metadata_in_memory(
-            &self.mojang,
-            downloader.as_ref(),
-            version_id,
-            &cancel,
-        )
-        .await?;
+        let planned = self
+            .catalog
+            .resolve_vanilla_pool_plan(version_id, natives_dir, cancel.clone())
+            .await?;
         let version_json_path = self
             .paths
             .versions_dir
-            .join(&meta.version_info.id)
-            .join(format!("{}.json", meta.version_info.id));
+            .join(&planned.version_id)
+            .join(format!("{}.json", planned.version_id));
         let had_existing_version_json = tokio::fs::try_exists(&version_json_path)
             .await
             .unwrap_or(false);
 
-        let layout = MinecraftPathLayout {
-            versions_dir: self.paths.versions_dir.clone(),
-            libraries_dir: self.paths.libraries_dir.clone(),
-            assets_dir: self.paths.assets_dir.clone(),
-            natives_dir,
-        };
-        let plan = plan_minecraft_full(
-            &meta.version_info,
-            &meta.asset_index,
-            &TargetPlatform::current(),
-            &layout,
-        );
-        let report = match self.downloads.run_plan_and_wait(plan, cancel).await {
+        let report = match self
+            .downloads
+            .run_plan_and_wait(planned.full_plan.clone(), cancel)
+            .await
+        {
             Ok(report) => report,
             Err(err) => {
                 if !had_existing_version_json {
-                    let _ = cleanup_incomplete_version_dir(
-                        &self.paths.versions_dir,
-                        &meta.version_info.id,
-                    )
-                    .await;
+                    let _ = self
+                        .fs_guard
+                        .cleanup_incomplete_version_dir(
+                            &self.paths.versions_dir,
+                            &planned.version_id,
+                        )
+                        .await;
                 }
                 return Err(err);
             }
         };
 
         if report.is_complete_success() {
-            persist_vanilla_metadata(&self.paths, &meta).await?;
+            persist_vanilla_metadata(&self.paths, &planned).await?;
         } else if !had_existing_version_json {
-            let _ = cleanup_incomplete_version_dir(&self.paths.versions_dir, &meta.version_info.id)
+            let _ = self
+                .fs_guard
+                .cleanup_incomplete_version_dir(&self.paths.versions_dir, &planned.version_id)
                 .await;
         }
         Ok(report)
@@ -207,44 +188,72 @@ impl VersionService {
             ));
         }
 
-        let handle = self.tasks.begin_task(TaskSpec::new(
-            format!("下载 Minecraft {trimmed}"),
+        let handle = self.tasks.begin_task(TaskSpec::new_localized(
+            LocalizedText::new(
+                "tasks.title.download_minecraft",
+                format!("Download Minecraft {trimmed}"),
+            )
+            .with_param("version", trimmed),
             TaskKind::InstallInstance,
             ResourceKind::MinecraftClient,
             TaskStage::FetchingMetadata,
             vec![
-                TaskStepSpec::new("metadata", "拉取清单", TaskPhase::Preparing),
-                TaskStepSpec::new("core", "核心与依赖", TaskPhase::Downloading),
-                TaskStepSpec::new("assets", "游戏资源", TaskPhase::Downloading),
-                TaskStepSpec::new("verify", "校验完成", TaskPhase::Installing),
+                TaskStepSpec::localized(
+                    "metadata",
+                    "tasks.steps.metadata",
+                    "Fetch Manifest",
+                    TaskPhase::Preparing,
+                ),
+                TaskStepSpec::localized(
+                    "core",
+                    "tasks.steps.core",
+                    "Core & Libraries",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "assets",
+                    "tasks.steps.assets",
+                    "Game Assets",
+                    TaskPhase::Downloading,
+                ),
+                TaskStepSpec::localized(
+                    "verify",
+                    "tasks.steps.verify_done",
+                    "Verify Complete",
+                    TaskPhase::Installing,
+                ),
             ],
         ));
         let task_id = handle.task_id();
         let cancel = handle.cancel_token();
 
-        let mojang = self.mojang.clone();
+        let catalog = self.catalog.clone();
         let downloader = self.downloads.downloader();
+        let fs_guard = self.fs_guard.clone();
         let paths = self.paths.clone();
         let ver_owned = trimmed.to_owned();
 
         tokio::spawn(async move {
-            handle.start_step(
+            handle.start_step_i18n(
                 0,
                 TaskStage::FetchingMetadata,
-                Some(format!("正在解析 Minecraft {ver_owned} 官方清单...")),
+                LocalizedText::new(
+                    "tasks.msg.resolving_official_manifest",
+                    format!("Resolving official Minecraft {ver_owned} manifest..."),
+                )
+                .with_param("version", ver_owned.clone()),
             );
 
-            let meta = match fetch_vanilla_metadata_in_memory(
-                &mojang,
-                downloader.as_ref(),
-                &ver_owned,
-                &cancel,
-            )
-            .await
+            let planned = match catalog
+                .resolve_vanilla_pool_plan(&ver_owned, natives_dir, cancel.clone())
+                .await
             {
-                Ok(m) => m,
+                Ok(p) => p,
                 Err(OreError::Cancelled) => {
-                    handle.cancel_with_message("已取消下载并清理临时文件");
+                    handle.cancel_with_i18n(LocalizedText::new(
+                        "tasks.msg.download_cancelled_cleaned",
+                        "Download cancelled and temporary files cleaned",
+                    ));
                     return;
                 }
                 Err(err) => {
@@ -255,18 +264,11 @@ impl VersionService {
 
             let version_json_path = paths
                 .versions_dir
-                .join(&meta.version_info.id)
-                .join(format!("{}.json", meta.version_info.id));
+                .join(&planned.version_id)
+                .join(format!("{}.json", planned.version_id));
             let had_existing_version_json = tokio::fs::try_exists(&version_json_path)
                 .await
                 .unwrap_or(false);
-
-            let layout = MinecraftPathLayout {
-                versions_dir: paths.versions_dir.clone(),
-                libraries_dir: paths.libraries_dir.clone(),
-                assets_dir: paths.assets_dir.clone(),
-                natives_dir,
-            };
 
             let progress_cb = handle.bridge_stage_progress(Arc::new(|stage, phase| match stage {
                 TaskStage::FetchingMetadata => 0,
@@ -281,13 +283,16 @@ impl VersionService {
             }));
 
             // Step 1: Core (Client JAR + Asset Index + Log4j2 + Maven Libraries).
-            let core_plan =
-                plan_minecraft_core(&meta.version_info, &TargetPlatform::current(), &layout);
+            let core_plan = planned.core_plan.clone();
             if core_plan.total_jobs() > 0 {
-                handle.start_step(
+                handle.start_step_i18n(
                     1,
                     TaskStage::DownloadingClient,
-                    Some(format!("正在下载 Minecraft {ver_owned} 核心与依赖库...")),
+                    LocalizedText::new(
+                        "tasks.msg.downloading_core_libs",
+                        format!("Downloading Minecraft {ver_owned} core and libraries..."),
+                    )
+                    .with_param("version", ver_owned.clone()),
                 );
                 match downloader
                     .download_plan(core_plan.clone(), cancel.clone(), Some(progress_cb.clone()))
@@ -296,17 +301,18 @@ impl VersionService {
                     Ok(report) if report.is_complete_success() => {}
                     Ok(report) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
                         let err = DownloadError::BatchPartialFailure {
                             total: core_plan.total_jobs(),
                             failed: report.failed_jobs.len() as u64,
                             summary: format!(
-                                "{} 项核心/依赖文件下载失败",
+                                "{} core/library file(s) failed to download",
                                 report.failed_jobs.len()
                             ),
                         };
@@ -315,22 +321,27 @@ impl VersionService {
                     }
                     Err(OreError::Cancelled) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
-                        handle.cancel_with_message("已取消下载并安全清理临时与残留文件");
+                        handle.cancel_with_i18n(LocalizedText::new(
+                            "tasks.msg.download_cancelled_residual_cleaned",
+                            "Download cancelled; temporary and residual files safely removed",
+                        ));
                         return;
                     }
                     Err(err) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
                         handle.fail(err.to_string());
                         return;
@@ -339,13 +350,16 @@ impl VersionService {
             }
 
             // Step 2: Deduplicated shared Mojang game asset objects.
-            let assets_plan =
-                plan_minecraft_assets(&meta.version_info.id, &meta.asset_index, &layout.assets_dir);
+            let assets_plan = planned.assets_plan.clone();
             if assets_plan.total_jobs() > 0 {
-                handle.start_step(
+                handle.start_step_i18n(
                     2,
                     TaskStage::DownloadingAssets,
-                    Some(format!("正在同步 Minecraft {ver_owned} 共享资源池...")),
+                    LocalizedText::new(
+                        "tasks.msg.syncing_shared_assets",
+                        format!("Syncing shared Minecraft {ver_owned} asset pool..."),
+                    )
+                    .with_param("version", ver_owned.clone()),
                 );
                 match downloader
                     .download_plan(assets_plan.clone(), cancel.clone(), Some(progress_cb))
@@ -354,38 +368,47 @@ impl VersionService {
                     Ok(report) if report.is_complete_success() => {}
                     Ok(report) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
                         let err = DownloadError::BatchPartialFailure {
                             total: assets_plan.total_jobs(),
                             failed: report.failed_jobs.len() as u64,
-                            summary: format!("{} 项游戏资源下载失败", report.failed_jobs.len()),
+                            summary: format!(
+                                "{} game asset file(s) failed to download",
+                                report.failed_jobs.len()
+                            ),
                         };
                         handle.fail(err.to_string());
                         return;
                     }
                     Err(OreError::Cancelled) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
-                        handle.cancel_with_message("已取消下载并安全清理临时与残留文件");
+                        handle.cancel_with_i18n(LocalizedText::new(
+                            "tasks.msg.download_cancelled_residual_cleaned",
+                            "Download cancelled; temporary and residual files safely removed",
+                        ));
                         return;
                     }
                     Err(err) => {
                         if !had_existing_version_json {
-                            let _ = cleanup_incomplete_version_dir(
-                                &paths.versions_dir,
-                                &meta.version_info.id,
-                            )
-                            .await;
+                            let _ = fs_guard
+                                .cleanup_incomplete_version_dir(
+                                    &paths.versions_dir,
+                                    &planned.version_id,
+                                )
+                                .await;
                         }
                         handle.fail(err.to_string());
                         return;
@@ -394,99 +417,53 @@ impl VersionService {
             }
 
             // Commit `<version>.json` and asset index ONLY after all core/library/asset files succeeded.
-            if let Err(err) = persist_vanilla_metadata(&paths, &meta).await {
+            if let Err(err) = persist_vanilla_metadata(&paths, &planned).await {
                 if !had_existing_version_json {
-                    let _ =
-                        cleanup_incomplete_version_dir(&paths.versions_dir, &meta.version_info.id)
-                            .await;
+                    let _ = fs_guard
+                        .cleanup_incomplete_version_dir(&paths.versions_dir, &planned.version_id)
+                        .await;
                 }
                 handle.fail(err.to_string());
                 return;
             }
 
-            handle.start_step(
+            handle.start_step_i18n(
                 3,
                 TaskStage::VerifyingIntegrity,
-                Some(format!("Minecraft {ver_owned} 本体与共享资源池校验通过")),
+                LocalizedText::new(
+                    "tasks.msg.version_pool_verified",
+                    format!("Minecraft {ver_owned} core and shared asset pool verified"),
+                )
+                .with_param("version", ver_owned.clone()),
             );
-            handle.complete(Some(format!("Minecraft {ver_owned} 已下载至共享资源池")));
+            handle.complete_i18n(
+                LocalizedText::new(
+                    "tasks.msg.version_pool_ready",
+                    format!("Minecraft {ver_owned} downloaded to shared pool"),
+                )
+                .with_param("version", ver_owned),
+            );
         });
 
         Ok(task_id)
     }
 }
 
-async fn fetch_vanilla_metadata_in_memory(
-    mojang: &MojangMetaClient,
-    downloader: &dyn ore_ports::Downloader,
-    version_id: &str,
-    cancel: &CancellationToken,
-) -> OreResult<FetchedVanillaMeta> {
-    let manifest = mojang.fetch_manifest(false).await?.manifest;
-    let entry = manifest
-        .versions
-        .iter()
-        .find(|v| v.id == version_id)
-        .ok_or_else(|| OreError::NotFound {
-            entity: "minecraft_version",
-            id: version_id.to_owned(),
-        })?;
-
-    let version_resp = downloader
-        .fetch_bytes(
-            FetchRequest::get(&entry.url, ResourceKind::Metadata),
-            cancel.clone(),
-        )
-        .await?;
-    let version_info: MojangVersionInfo =
-        serde_json::from_slice(&version_resp.body).map_err(|err| {
-            OreError::Storage(StorageError::Serialization {
-                context: "mojang_version_info",
-                message: err.to_string(),
-            })
-        })?;
-
-    let (asset_index, asset_index_bytes) = if let Some(ref idx_ref) = version_info.asset_index {
-        let idx_resp = downloader
-            .fetch_bytes(
-                FetchRequest::get(&idx_ref.url, ResourceKind::Metadata),
-                cancel.clone(),
-            )
-            .await?;
-        let parsed =
-            serde_json::from_slice::<MojangAssetIndexFile>(&idx_resp.body).map_err(|err| {
-                OreError::Storage(StorageError::Serialization {
-                    context: "mojang_asset_index",
-                    message: err.to_string(),
-                })
-            })?;
-        (parsed, Some(idx_resp.body))
-    } else {
-        (MojangAssetIndexFile::default(), None)
-    };
-
-    Ok(FetchedVanillaMeta {
-        version_info,
-        version_json_bytes: version_resp.body,
-        asset_index,
-        asset_index_bytes,
-    })
-}
-
-async fn persist_vanilla_metadata(paths: &AppPaths, meta: &FetchedVanillaMeta) -> OreResult<()> {
+async fn persist_vanilla_metadata(
+    paths: &AppPaths,
+    planned: &VanillaPoolDownloadPlan,
+) -> OreResult<()> {
     let version_json_path = paths
         .versions_dir
-        .join(&meta.version_info.id)
-        .join(format!("{}.json", meta.version_info.id));
-    write_atomic(&version_json_path, &meta.version_json_bytes).await?;
+        .join(&planned.version_id)
+        .join(format!("{}.json", planned.version_id));
+    write_atomic(&version_json_path, &planned.version_json_bytes).await?;
 
-    if let (Some(idx_ref), Some(idx_bytes)) =
-        (&meta.version_info.asset_index, &meta.asset_index_bytes)
-    {
+    if let (Some(idx_id), Some(idx_bytes)) = (&planned.asset_index_id, &planned.asset_index_bytes) {
         let idx_path = paths
             .assets_dir
             .join("indexes")
-            .join(format!("{}.json", idx_ref.id));
+            .join(format!("{idx_id}.json"));
         write_atomic(&idx_path, idx_bytes).await?;
     }
     Ok(())

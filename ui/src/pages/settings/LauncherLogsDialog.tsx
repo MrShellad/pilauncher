@@ -1,12 +1,13 @@
 import { Text, View, cleanup, effect, signal } from "nsh";
 import { Button, Dialog, ScrollArea, Tag, type TagTone } from "nsh-oreui";
-import { LauncherDiagnostics, type LauncherLogEntryDto } from "ore/launcher";
+import { diagnosticsBridge, type LauncherLogEntryDto } from "../../bridge";
 import {
   FocusableSegmentedControl,
   type FocusableSegmentOption,
   useFocusScope,
   useFocusable,
 } from "../../focus";
+import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import type { SettingsUiStore } from "./settingsState";
 
@@ -14,17 +15,19 @@ const LOGS_SCOPE_ID = "dialog.launcher_logs";
 
 type LauncherLogFilter = "all" | "ERROR" | "WARN" | "INFO" | "DEBUG";
 
-const FILTER_OPTIONS: readonly FocusableSegmentOption[] = [
-  { value: "all", label: "全部", autoFocus: true },
-  { value: "ERROR", label: "错误" },
-  { value: "WARN", label: "警告" },
-  { value: "INFO", label: "信息" },
-  { value: "DEBUG", label: "调试" },
-];
+function filterOptions(): FocusableSegmentOption[] {
+  return [
+    { value: "all", label: t("common.all"), autoFocus: true },
+    { value: "ERROR", label: t("settings.logs_dialog.filter_error") },
+    { value: "WARN", label: t("settings.logs_dialog.filter_warn") },
+    { value: "INFO", label: t("settings.logs_dialog.filter_info") },
+    { value: "DEBUG", label: t("settings.logs_dialog.filter_debug") },
+  ];
+}
 
 function safeRecentLogs(): LauncherLogEntryDto[] {
   try {
-    return LauncherDiagnostics.recentLogs(300);
+    return diagnosticsBridge.recentLogs(300);
   } catch {
     return [];
   }
@@ -57,7 +60,7 @@ function formatTranscript(entries: readonly LauncherLogEntryDto[]): string {
  * - Fixed-height recessed `#242425` viewport with a permanently mounted `<ScrollArea>` so
  *   periodic log refreshes NEVER unmount the scroll container or snap scroll position back to top;
  * - Fingerprint-deduplicated 1s polling avoids redundant reactive updates while reading logs;
- * - Displays newest entries first (`最新日志置顶`) while preserving chronological order on copy;
+ * - Displays newest entries first while preserving chronological order on copy;
  * - Supports `LT` / `RT` trigger switching across severity filters and full modal focus trap.
  */
 export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
@@ -115,21 +118,25 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
   const handleCopyVisible = () => {
     const list = filteredChronological();
     if (list.length === 0) return;
-    void LauncherDiagnostics.copyReport(formatTranscript(list))
+    void diagnosticsBridge.copyReport(formatTranscript(list))
       .then((ok) => {
         if (ok) {
           store.showToast(
-            "已复制启动器日志",
-            `已将 ${list.length} 条脱敏日志复制到剪贴板。`,
+            t("settings.logs_dialog.copied_title"),
+            t("settings.logs_dialog.copied_desc", { count: list.length }),
             "success",
           );
         } else {
-          store.showToast("复制失败", "系统剪贴板当前不可用。", "warning");
+          store.showToast(
+            t("settings.state.diag_copy_unavailable_title"),
+            t("settings.state.diag_copy_unavailable_desc"),
+            "warning",
+          );
         }
       })
       .catch((err) => {
         store.showToast(
-          "复制失败",
+          t("settings.state.diag_copy_unavailable_title"),
           err instanceof Error ? err.message : String(err),
           "danger",
         );
@@ -138,13 +145,17 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
 
   const handleClear = () => {
     try {
-      LauncherDiagnostics.clearLogs();
+      diagnosticsBridge.clearLogs();
       lastFingerprint = "0";
       entries.set([]);
-      store.showToast("已清空内存日志缓冲", "后续新的启动器日志将继续实时记录。", "info");
+      store.showToast(
+        t("settings.logs_dialog.cleared_title"),
+        t("settings.logs_dialog.cleared_desc"),
+        "info",
+      );
     } catch (err) {
       store.showToast(
-        "清空日志失败",
+        t("settings.logs_dialog.clear_failed"),
         err instanceof Error ? err.message : String(err),
         "danger",
       );
@@ -158,8 +169,8 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
       defaultFocusId: "launcher_logs.filter.all",
       onBack: closeDialog,
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "back", label: "关闭日志" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "back", label: t("settings.logs_dialog.legend_close") },
       ],
     },
     () => store.liveLogsDialogOpen(),
@@ -183,7 +194,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
   return (
     <Dialog
       open={store.liveLogsDialogOpen()}
-      title="实时启动器日志（已强制脱敏）"
+      title={t("settings.logs_dialog.dialog_title")}
       footerLayout="stacked"
       maxWidth={720}
       onOpenChange={({ open }) => {
@@ -201,7 +212,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
                 isDisabled={filteredChronological().length === 0}
                 onPress={handleCopyVisible}
               >
-                复制当前日志
+                {t("settings.logs_dialog.btn_copy")}
               </Button>
             </View>
             <View style={{ flex: 1 }}>
@@ -212,7 +223,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
                 fullWidth={true}
                 onPress={() => refreshLogs(true)}
               >
-                刷新
+                {t("common.refresh")}
               </Button>
             </View>
             <View style={{ flex: 1 }}>
@@ -224,7 +235,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
                 isDisabled={entries().length === 0}
                 onPress={handleClear}
               >
-                清空缓冲
+                {t("settings.logs_dialog.btn_clear")}
               </Button>
             </View>
           </View>
@@ -235,7 +246,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
             fullWidth={true}
             onPress={closeDialog}
           >
-            关闭
+            {t("common.close")}
           </Button>
         </View>
       }
@@ -254,7 +265,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
             groupId="launcher_logs.filter"
             size="sm"
             value={filter}
-            options={() => FILTER_OPTIONS}
+            options={filterOptions}
             onChange={(val) => {
               if (
                 val === "ERROR" ||
@@ -272,13 +283,16 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
 
         <View class="flex-row items-center justify-between gap-2 w-full shrink-0">
           <Text style={TYPO.caption}>
-            {`显示 ${filteredChronological().length} / ${entries().length} 条（最新日志置顶）`}
+            {t("settings.logs_dialog.count_summary", {
+              shown: filteredChronological().length,
+              total: entries().length,
+            })}
           </Text>
-          <Tag tone="info" label="实时脱敏缓冲" />
+          <Tag tone="info" label={t("settings.logs_dialog.tag_redacted")} />
         </View>
 
         <View
-          accessibilityLabel="启动器实时日志列表"
+          accessibilityLabel={t("settings.logs_dialog.list_a11y")}
           style={{
             flex: 1,
             minHeight: 0,
@@ -292,7 +306,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
           }}
         >
           {/* Permanently mounted ScrollArea: updating entries never unmounts or resets scroll position */}
-          <ScrollArea accessibilityLabel="启动器日志滚动区">
+          <ScrollArea accessibilityLabel={t("settings.logs_dialog.scroll_a11y")}>
             <View class="flex-col gap-2 w-full">
               {displayEntries().length === 0 ? (
                 <View
@@ -303,7 +317,7 @@ export function LauncherLogsDialog(props: { store: SettingsUiStore }) {
                     justifyContent: "center",
                   }}
                 >
-                  <Text style={TYPO.meta}>当前筛选条件下暂无启动器日志记录。</Text>
+                  <Text style={TYPO.meta}>{t("settings.logs_dialog.empty")}</Text>
                 </View>
               ) : (
                 displayEntries().map((entry) => (

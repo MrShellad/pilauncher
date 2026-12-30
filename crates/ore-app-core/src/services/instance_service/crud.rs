@@ -7,9 +7,6 @@ use ore_domain::{
     BedrockInstanceConfig, CreateInstanceSpec, EditionInstanceConfig, GameEdition, Instance,
     InstanceStatus, JavaInstanceConfig, OreError, OreResult, StorageError, UpdateInstanceSpec,
 };
-use ore_edition_java::{
-    cleanup_incomplete_version_dir, instance_has_preserved_user_data, remove_instance_dir_safely,
-};
 use ore_event::OreEvent;
 use ore_ports::java_profile_id;
 use uuid::Uuid;
@@ -83,7 +80,7 @@ impl InstanceService {
                     .any(|inst| inst.slug.eq_ignore_ascii_case(&sanitized))
                 {
                     return Err(OreError::Validation(format!(
-                        "文件夹名称已存在：{sanitized}"
+                        "Folder name already exists: {sanitized}"
                     )));
                 }
                 sanitized
@@ -129,7 +126,9 @@ impl InstanceService {
         if let Some(raw_name) = spec.name {
             let trimmed = raw_name.trim();
             if trimmed.is_empty() {
-                return Err(OreError::Validation("实例名称不能为空".to_owned()));
+                return Err(OreError::Validation(
+                    "Instance name cannot be empty.".to_owned(),
+                ));
             }
             instance.name = trimmed.to_owned();
         }
@@ -140,7 +139,7 @@ impl InstanceService {
                     && !(512..=65536).contains(&mb)
                 {
                     return Err(OreError::Validation(
-                        "最大内存需介于 512 MB 与 65536 MB 之间".to_owned(),
+                        "Maximum memory must be between 512 MB and 65536 MB.".to_owned(),
                     ));
                 }
                 java_cfg.memory_max_mb = mem;
@@ -162,6 +161,14 @@ impl InstanceService {
             }
             if let Some(wrapper) = spec.wrapper_command {
                 java_cfg.wrapper_command = wrapper;
+            }
+            if let Some(android_ov) = spec.android_override {
+                java_cfg.android_override = android_ov.map(|mut ov| {
+                    ov.resolution_scale_pct = ov
+                        .resolution_scale_pct
+                        .map(ore_domain::clamp_android_resolution_scale_pct);
+                    ov
+                });
             }
         }
 
@@ -200,23 +207,32 @@ impl InstanceService {
                     inst.status,
                     InstanceStatus::Draft | InstanceStatus::Installing
                 ) || (inst.status == InstanceStatus::Broken
-                    && !instance_has_preserved_user_data(&instance_dir).await)
+                    && !self
+                        .fs_guard
+                        .instance_has_preserved_user_data(&instance_dir)
+                        .await)
                 {
-                    let _ =
-                        remove_instance_dir_safely(&self.paths.instances_dir, &instance_dir).await;
+                    let _ = self
+                        .fs_guard
+                        .remove_instance_dir_safely(&self.paths.instances_dir, &instance_dir)
+                        .await;
                     let profile_id = java_profile_id(
                         &inst.game_version,
                         inst.loader_kind,
                         inst.loader_version.as_deref(),
                     );
-                    let _ =
-                        cleanup_incomplete_version_dir(&self.paths.versions_dir, &profile_id).await;
-                    if profile_id != inst.game_version {
-                        let _ = cleanup_incomplete_version_dir(
-                            &self.paths.versions_dir,
-                            &inst.game_version,
-                        )
+                    let _ = self
+                        .fs_guard
+                        .cleanup_incomplete_version_dir(&self.paths.versions_dir, &profile_id)
                         .await;
+                    if profile_id != inst.game_version {
+                        let _ = self
+                            .fs_guard
+                            .cleanup_incomplete_version_dir(
+                                &self.paths.versions_dir,
+                                &inst.game_version,
+                            )
+                            .await;
                     }
                 }
             }
@@ -230,21 +246,23 @@ impl InstanceService {
 pub fn validate_folder_name(raw: &str) -> OreResult<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(OreError::Validation("文件夹名称不能为空".to_owned()));
+        return Err(OreError::Validation(
+            "Folder name cannot be empty.".to_owned(),
+        ));
     }
     if trimmed.chars().count() > 64 {
         return Err(OreError::Validation(
-            "文件夹名称长度不能超过 64 个字符".to_owned(),
+            "Folder name cannot exceed 64 characters.".to_owned(),
         ));
     }
     if trimmed == "." || trimmed == ".." || trimmed.starts_with('.') || trimmed.ends_with('.') {
         return Err(OreError::Validation(
-            "文件夹名称不能以点号开头或结尾".to_owned(),
+            "Folder name cannot start or end with a dot.".to_owned(),
         ));
     }
     if trimmed.contains("..") {
         return Err(OreError::Validation(
-            "文件夹名称不能包含连续点号 `..`".to_owned(),
+            "Folder name cannot contain consecutive dots `..`.".to_owned(),
         ));
     }
     const FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
@@ -253,7 +271,7 @@ pub fn validate_folder_name(raw: &str) -> OreResult<String> {
         .any(|c| c.is_control() || FORBIDDEN.contains(&c))
     {
         return Err(OreError::Validation(
-            "文件夹名称包含非法路径字符（/ \\ : * ? \" < > |）".to_owned(),
+            "Folder name contains invalid path characters (/ \\ : * ? \" < > |).".to_owned(),
         ));
     }
 
@@ -268,7 +286,7 @@ pub fn validate_folder_name(raw: &str) -> OreResult<String> {
     ];
     if WINDOWS_RESERVED.contains(&stem.as_str()) {
         return Err(OreError::Validation(format!(
-            "文件夹名称不能使用系统保留名称：{trimmed}"
+            "Folder name cannot use a reserved system name: {trimmed}"
         )));
     }
 

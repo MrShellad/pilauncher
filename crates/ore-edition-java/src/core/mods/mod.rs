@@ -129,7 +129,7 @@ pub fn inspect_mod_jar_blocking(
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| OreError::Validation(format!("无效的模组文件路径：{}", path.display())))?
+        .ok_or_else(|| OreError::Validation(format!("Invalid mod file path: {}", path.display())))?
         .to_owned();
     let enabled = file_name.ends_with(".jar");
     let (size_bytes, sha1, curseforge_fingerprint) = hash_file_sha1_and_murmur2(path)?;
@@ -184,7 +184,7 @@ pub fn inspect_mod_jar_blocking(
     match parsed {
         Some(mut desc) => {
             if desc.version.contains("${file.jarVersion}") {
-                desc.version = manifest_version.unwrap_or_else(|| "未知版本".to_owned());
+                desc.version = manifest_version.unwrap_or_else(|| "unknown".to_owned());
             }
             Ok(InstalledMod {
                 file_name,
@@ -215,7 +215,7 @@ pub fn inspect_mod_jar_blocking(
             project_id: None,
             version_id: None,
             name: stem,
-            version: manifest_version.unwrap_or_else(|| "未知版本".to_owned()),
+            version: manifest_version.unwrap_or_else(|| "unknown".to_owned()),
             description: None,
             authors: Vec::new(),
             required_deps: Vec::new(),

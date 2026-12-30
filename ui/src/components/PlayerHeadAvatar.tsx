@@ -1,19 +1,20 @@
 import { Canvas, Image, View, signal } from "nsh";
-import { LauncherAccounts } from "ore/launcher";
+import { accountsBridge } from "../bridge";
+import { t } from "../i18n";
 
 const avatarUriCache = signal<Record<string, string>>({});
 const requestedAvatarUuids = new Set<string>();
 
 /**
  * Triggers asynchronous resolution and caching of a player's real Minecraft skin head PNG
- * via `LauncherAccounts.avatarUri(mcUuid)`. Safe to call repeatedly across HomePage and
+ * via `accountsBridge.avatarUri(mcUuid)`. Safe to call repeatedly across HomePage and
  * AccountsDrawer; deduplicates requests and shares one reactive URI cache app-wide.
  */
 export function ensurePlayerAvatar(mcUuid: string | null | undefined): void {
   const normalized = mcUuid?.trim();
   if (!normalized || requestedAvatarUuids.has(normalized)) return;
   requestedAvatarUuids.add(normalized);
-  void LauncherAccounts.avatarUri(normalized)
+  void accountsBridge.avatarUri(normalized)
     .then((uri) => {
       if (uri) {
         avatarUriCache.set({ ...avatarUriCache(), [normalized]: uri });
@@ -106,7 +107,7 @@ interface PlayerHeadAvatarProps {
 
 /**
  * Shared Minecraft Bedrock-framed player head avatar:
- * - Resolves and displays the player's real skin head PNG via `LauncherAccounts.avatarUri`.
+ * - Resolves and displays the player's real skin head PNG via `accountsBridge.avatarUri`.
  * - Falls back cleanly to `PixelHeadAvatar` while loading, offline, or unsigned.
  * - Accepts reactive accessors so it updates live even when mounted inside a `Button` `prefix` slot.
  */
@@ -121,7 +122,10 @@ export function PlayerHeadAvatar(props: PlayerHeadAvatarProps) {
 
   return (
     <View
-      accessibilityLabel={props.accessibilityLabel ?? `账号头像 ${resolveName()}`}
+      accessibilityLabel={
+        props.accessibilityLabel ??
+        t("accounts.avatar_a11y", { name: resolveName() })
+      }
       style={{
         width: resolveSize(),
         height: resolveSize(),
@@ -145,7 +149,9 @@ export function PlayerHeadAvatar(props: PlayerHeadAvatarProps) {
             <Image
               src={uri}
               style={{ width: innerSize, height: innerSize }}
-              accessibilityLabel={`${playerName} 头像大头贴`}
+              accessibilityLabel={t("accounts.head_portrait_a11y", {
+                name: playerName,
+              })}
             />
           );
         }

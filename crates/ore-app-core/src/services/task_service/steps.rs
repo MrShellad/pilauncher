@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ore_domain::{
-    ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot, TaskStage, TaskStepSnapshot,
-    TaskStepState,
+    LocalizedText, ResourceKind, TaskKind, TaskPhase, TaskProgressSnapshot, TaskStage,
+    TaskStepSnapshot, TaskStepState,
 };
 use ore_ports::DownloadPlan;
 use parking_lot::RwLock;
@@ -18,12 +18,14 @@ pub(super) fn activate_step(
     step_idx: usize,
     stage: TaskStage,
     status_message: Option<String>,
+    status_i18n: Option<LocalizedText>,
 ) {
     let stage_changed = snapshot.stage != stage || snapshot.current_step_index as usize != step_idx;
     snapshot.stage = stage;
     snapshot.phase = stage.phase();
     if status_message.is_some() || stage_changed {
         snapshot.status_message = status_message;
+        snapshot.status_i18n = status_i18n;
     }
     if snapshot.phase != TaskPhase::Downloading {
         snapshot.speed_bytes_per_sec = 0;
@@ -57,10 +59,16 @@ pub(super) fn mark_all_steps_completed(steps: &mut [TaskStepSnapshot]) {
     }
 }
 
-pub(super) fn mark_current_step_failed(steps: &mut [TaskStepSnapshot], idx: usize, msg: String) {
+pub(super) fn mark_current_step_failed(
+    steps: &mut [TaskStepSnapshot],
+    idx: usize,
+    msg: String,
+    detail_i18n: Option<LocalizedText>,
+) {
     if let Some(step) = steps.get_mut(idx) {
         step.state = TaskStepState::Failed;
         step.detail = Some(msg);
+        step.detail_i18n = detail_i18n;
     }
 }
 
@@ -130,33 +138,39 @@ pub(super) fn build_download_plan_steps(plan: &DownloadPlan) -> Vec<TaskStepSnap
 
     let mut steps = vec![TaskStepSnapshot {
         id: "download".to_owned(),
-        label: "下载".to_owned(),
+        label: "Download".to_owned(),
+        label_i18n: Some(LocalizedText::new("tasks.steps.download", "Download")),
         phase: TaskPhase::Downloading,
         state: TaskStepState::Pending,
         completed_units: 0,
         total_units: plan.total_jobs(),
         detail: None,
+        detail_i18n: None,
     }];
     if has_checksums {
         steps.push(TaskStepSnapshot {
             id: "verify".to_owned(),
-            label: "校验".to_owned(),
+            label: "Verify".to_owned(),
+            label_i18n: Some(LocalizedText::new("tasks.steps.verify", "Verify")),
             phase: TaskPhase::Verifying,
             state: TaskStepState::Pending,
             completed_units: 0,
             total_units: 0,
             detail: None,
+            detail_i18n: None,
         });
     }
     if has_extraction {
         steps.push(TaskStepSnapshot {
             id: "extract".to_owned(),
-            label: "解压".to_owned(),
+            label: "Extract".to_owned(),
+            label_i18n: Some(LocalizedText::new("tasks.steps.extract", "Extract")),
             phase: TaskPhase::Extracting,
             state: TaskStepState::Pending,
             completed_units: 0,
             total_units: 0,
             detail: None,
+            detail_i18n: None,
         });
     }
     steps

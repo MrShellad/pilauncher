@@ -4,6 +4,7 @@ import { Button, IconButton } from "nsh-oreui";
 import type { InstanceScreenshotDto } from "ore/launcher";
 import { OreIcon } from "../../../components/OreIcon";
 import { useFocusScope, useFocusable } from "../../../focus";
+import { t } from "../../../i18n";
 import { TYPO } from "../../../layout/typography";
 import { resolveChromeInsets } from "../../../layout/windowChrome";
 import {
@@ -87,10 +88,10 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
         store.stepLightbox(dir === "up" ? -1 : 1);
       },
       legend: () => [
-        { action: "confirm", label: "确认" },
-        { action: "scroll_up", label: "上一张" },
-        { action: "scroll_down", label: "下一张" },
-        { action: "back", label: "关闭预览" },
+        { action: "confirm", label: t("legend.confirm") },
+        { action: "scroll_up", label: t("instanceDetail.screenshots.legend_prev") },
+        { action: "scroll_down", label: t("instanceDetail.screenshots.legend_next") },
+        { action: "back", label: t("instanceDetail.screenshots.legend_close") },
       ],
     },
     () => isOpen() && store.pendingDeleteFiles().length === 0,
@@ -166,7 +167,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
     <>
       {isOpen() ? (
         <Overlay
-          accessibilityLabel="截图大图预览"
+          accessibilityLabel={t("instanceDetail.screenshots.lightbox_a11y")}
       onCancel={() => {
         if (store.pendingDeleteFiles().length === 0) {
           store.closeLightbox();
@@ -251,7 +252,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
             {...closeFocus}
             variant="neutral"
             size="sm"
-            accessibilityLabel="关闭截图预览"
+            accessibilityLabel={t("instanceDetail.screenshots.close_a11y")}
             onPress={store.closeLightbox}
           >
             <OreIcon name="x" size={16} color="#FFFFFF" />
@@ -288,7 +289,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   variant="neutral"
                   size="md"
                   isDisabled={visible().length <= 1}
-                  accessibilityLabel="上一张截图"
+                  accessibilityLabel={t("instanceDetail.screenshots.prev_a11y")}
                   onPress={() => store.stepLightbox(-1)}
                 >
                   <OreIcon name="chevron-left" size={18} color="#FFFFFF" />
@@ -317,7 +318,9 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                       height: "100%",
                       objectFit: "contain",
                     }}
-                    accessibilityLabel={`大图预览 ${active()!.displayName}`}
+                    accessibilityLabel={t("instanceDetail.screenshots.preview_image_a11y", {
+                      name: active()!.displayName,
+                    })}
                   />
                 ) : null}
               </View>
@@ -328,7 +331,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   variant="neutral"
                   size="md"
                   isDisabled={visible().length <= 1}
-                  accessibilityLabel="下一张截图"
+                  accessibilityLabel={t("instanceDetail.screenshots.next_a11y")}
                   onPress={() => store.stepLightbox(1)}
                 >
                   <OreIcon name="chevron-right" size={18} color="#FFFFFF" />
@@ -359,7 +362,9 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                     return (
                       <BaseButton
                         class="cursor-pointer"
-                        accessibilityLabel={`切换预览 ${thumb.displayName}`}
+                        accessibilityLabel={t("instanceDetail.screenshots.filmstrip_a11y", {
+                          name: thumb.displayName,
+                        })}
                         onPress={() => store.openLightbox(thumb.fileName)}
                         style={{
                           width: 96,
@@ -413,7 +418,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   if (cur) void store.copyScreenshot(cur);
                 }}
               >
-                复制图片
+                {t("instanceDetail.screenshots.copy_image")}
               </Button>
 
               <Button
@@ -428,7 +433,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   if (cur) void store.setAsWallpaper(cur);
                 }}
               >
-                设为启动器壁纸
+                {t("instanceDetail.screenshots.set_wallpaper")}
               </Button>
 
               <Button
@@ -443,7 +448,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   if (cur) void store.exportScreenshots([cur.fileName]);
                 }}
               >
-                导出到桌面
+                {t("instanceDetail.screenshots.export_desktop")}
               </Button>
 
               <Button
@@ -457,7 +462,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                   if (cur) void store.revealScreenshot(cur.fileName);
                 }}
               >
-                在文件夹中显示
+                {t("instanceDetail.screenshots.reveal_folder")}
               </Button>
 
               {/* Recessed Metadata Card */}
@@ -474,28 +479,28 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                 }}
               >
                 <LightboxMetaRow
-                  label="拍摄时间"
+                  label={t("instanceDetail.screenshots.meta_captured_at")}
                   value={formatScreenshotDateTime(active()?.capturedAtMs ?? 0)}
                 />
                 <LightboxMetaRow
-                  label="分辨率"
+                  label={t("instanceDetail.screenshots.meta_resolution")}
                   value={
                     formatResolutionLabel(
                       active()?.width ?? 0,
                       active()?.height ?? 0,
-                    ) || "未知"
+                    ) || t("common.unknown")
                   }
                 />
                 <LightboxMetaRow
-                  label="文件大小"
+                  label={t("instanceDetail.screenshots.meta_file_size")}
                   value={formatScreenshotFileSize(active()?.sizeBytes ?? 0)}
                 />
                 <LightboxMetaRow
-                  label="所属实例"
+                  label={t("instanceDetail.screenshots.meta_instance")}
                   value={store.instance().name}
                 />
                 <LightboxMetaRow
-                  label="文件名"
+                  label={t("instanceDetail.screenshots.meta_file_name")}
                   value={active()?.fileName ?? ""}
                   stacked={true}
                 />
@@ -514,7 +519,7 @@ export function ScreenshotLightbox(props: { store: ScreenshotsStore }) {
                 if (cur) store.requestDelete([cur.fileName]);
               }}
             >
-              删除截图
+              {t("instanceDetail.screenshots.delete_screenshot")}
             </Button>
           </View>
         </View>
