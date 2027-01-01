@@ -58,7 +58,7 @@ jobs:
   build-android:
     name: Build Android (${{ inputs.abi }} / ${{ inputs.profile }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -182,20 +182,25 @@ jobs:
           restore-keys: |
             cargo-android-${{ runner.os }}-
 
-      - name: Cache NSH CLI and Android Java runtime (classes.dex)
+      - name: Restore NSH CLI and Android Java runtime cache (classes.dex)
         id: nsh-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/nsh-ci/src
             ~/.cache/nsh-ci/bin/nsh
             ~/.cache/nsh-ci/runtime/android/release/classes.dex
-          key: nsh-cli-android-v1-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.nsh_rev }}
+          key: nsh-cli-android-v2-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.nsh_rev }}
 
-      - name: Build NSH CLI and compile Android Java runtime (on cache miss)
+      - name: Build NSH CLI and compile Android Java runtime (on cache miss, fast build without Fat LTO)
         if: steps.nsh-cache.outputs.cache-hit != 'true'
         env:
           NSH_REV: ${{ steps.meta.outputs.nsh_rev }}
+          # Override longbridge/nsh's [profile.release] (lto=fat, codegen-units=1) so the CLI tool compiles fast.
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
         run: |
           set -euo pipefail
           NSH_ROOT="$HOME/.cache/nsh-ci"
@@ -242,6 +247,16 @@ jobs:
 
           rm -rf "$CLASSES_DIR" "$SRC_LIST" "$RUNNER_TEMP/nsh-classes.jar"
           ls -lh "$NSH_BIN/nsh" "$NSH_RT_OUT/classes.dex"
+
+      - name: Save NSH CLI and Android Java runtime cache immediately
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/nsh-ci/src
+            ~/.cache/nsh-ci/bin/nsh
+            ~/.cache/nsh-ci/runtime/android/release/classes.dex
+          key: nsh-cli-android-v2-${{ runner.os }}-${{ steps.meta.outputs.rust_version }}-${{ steps.meta.outputs.nsh_rev }}
 
       - name: Cache Android Rust build artifacts
         uses: actions/cache@v4
