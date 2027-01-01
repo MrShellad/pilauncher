@@ -1,5 +1,5 @@
 /**
- * Single Source of Truth (SSOT) for OreLauncher User Agreement, Privacy Policy,
+ * Single Source of Truth (SSOT) for PiLauncher User Agreement, Privacy Policy,
  * and Legal/Onboarding revision constants consumed by both the first-run OOBE gate
  * and `设置 -> 诊断与关于`.
  */
@@ -37,7 +37,7 @@ const LEGAL_ZH_CN: LegalContentBundle = {
   summaryBullets: [
     {
       title: "非官方开源启动器（GPL v3.0-only）",
-      body: "OreLauncher 并非 Minecraft 官方产品，未获 Mojang 或 Microsoft 批准或关联；游玩需拥有正版授权并遵守《Minecraft EULA》。",
+      body: "PiLauncher 并非 Minecraft 官方产品，未获 Mojang 或 Microsoft 批准或关联；游玩需拥有正版授权并遵守《Minecraft EULA》。",
     },
     {
       title: "本地优先 · 零遥测追踪",
@@ -52,20 +52,20 @@ const LEGAL_ZH_CN: LegalContentBundle = {
       body: "仅在触发登录、下载或市场检索时直连 Microsoft、Mojang/BMCLAPI、Modrinth 或 Adoptium/Zulu 服务端。",
     },
   ],
-  termsTitle: "OreLauncher 用户协议（使用条款）",
+  termsTitle: "PiLauncher 用户协议（使用条款）",
   termsSections: [
     {
       heading: "1. 项目定位与非官方免责声明",
       paragraphs: [
-        "OreLauncher 是一款基于 GNU General Public License v3.0-only（GPL-3.0-only）发布的独立开源跨平台 Minecraft 启动器。",
+        "PiLauncher 是一款基于 GNU General Public License v3.0-only（GPL-3.0-only）发布的独立开源跨平台 Minecraft 启动器。",
         "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. 本软件与 Mojang Studios、Microsoft Corporation 无任何隶属、赞助或背书关系。",
       ],
     },
     {
       heading: "2. 正版授权与合法使用要求",
       paragraphs: [
-        "使用 OreLauncher 启动 Minecraft: Java Edition 前，您必须拥有合法有效的微软正版账号及对应游戏所有权，并严格遵守《Minecraft 最终用户许可协议（EULA）》与《Microsoft 服务协议》。",
-        "OreLauncher 不内置、不分发、不提供任何受版权保护的游戏本体、贴图或音频文件。若您启用“本机 MC 动态全景背景”或“本机主菜单音乐”，启动器仅在您另行确认知情同意后，以只读方式加载您本机合法已安装的客户端资源。",
+        "使用 PiLauncher 启动 Minecraft: Java Edition 前，您必须拥有合法有效的微软正版账号及对应游戏所有权，并严格遵守《Minecraft 最终用户许可协议（EULA）》与《Microsoft 服务协议》。",
+        "PiLauncher 不内置、不分发、不提供任何受版权保护的游戏本体、贴图或音频文件。若您启用“本机 MC 动态全景背景”或“本机主菜单音乐”，启动器仅在您另行确认知情同意后，以只读方式加载您本机合法已安装的客户端资源。",
       ],
     },
     {
@@ -81,18 +81,18 @@ const LEGAL_ZH_CN: LegalContentBundle = {
       ],
     },
   ],
-  privacyTitle: "OreLauncher 隐私政策",
+  privacyTitle: "PiLauncher 隐私政策",
   privacySections: [
     {
       heading: "1. 零遥测与本地优先原则",
       paragraphs: [
-        "OreLauncher 不运营集中式用户数据库、不嵌入广告 SDK、不收集分析埋点或崩溃自动上报。您的实例列表、游玩时长统计、全局偏好与语言设置全部保存在您本地的数据目录（settings.json 与 SQLite 数据库）中。",
+        "PiLauncher 不运营集中式用户数据库、不嵌入广告 SDK、不收集分析埋点或崩溃自动上报。您的实例列表、游玩时长统计、全局偏好与语言设置全部保存在您本地的数据目录（settings.json 与 SQLite 数据库）中。",
       ],
     },
     {
       heading: "2. 账号凭据与敏感信息保护",
       paragraphs: [
-        "使用微软 Device Code 登录时，您的微软账号密码仅在微软官方网页或手机浏览器中输入，OreLauncher 永不接触或保存您的账号密码。",
+        "使用微软 Device Code 登录时，您的微软账号密码仅在微软官方网页或手机浏览器中输入，PiLauncher 永不接触或保存您的账号密码。",
         "授权完成后返回的 OAuth 刷新令牌、Minecraft 访问令牌及可选的代理密码，仅保存在操作系统密钥链或本机加密密钥库中。所有运行日志、启动命令回显与导出的诊断报告均执行强制脱敏（***REDACTED***），不会泄露任何认证凭据。",
       ],
     },
@@ -118,7 +118,7 @@ const LEGAL_ZH_CN: LegalContentBundle = {
     {
       heading: "1. 本项目开源许可",
       paragraphs: [
-        "OreLauncher 基于 GNU General Public License v3.0-only（GPL-3.0-only）协议开源发布，您可以依据该协议自由使用、研究、修改与分发源代码。",
+        "PiLauncher 基于 GNU General Public License v3.0-only（GPL-3.0-only）协议开源发布，您可以依据该协议自由使用、研究、修改与分发源代码。",
       ],
     },
     {
@@ -160,12 +160,12 @@ const LEGAL_EN: LegalContentBundle = {
       body: "Connects directly to Microsoft/Xbox, Mojang/BMCLAPI mirrors, Modrinth, and Adoptium/Zulu only when you use those features.",
     },
   ],
-  termsTitle: "OreLauncher Terms of Use",
+  termsTitle: "PiLauncher Terms of Use",
   termsSections: [
     {
       heading: "1. Unofficial Notice & Open-Source License",
       paragraphs: [
-        "OreLauncher is an independent, open-source cross-platform Minecraft launcher licensed under GNU General Public License v3.0-only (GPL-3.0-only).",
+        "PiLauncher is an independent, open-source cross-platform Minecraft launcher licensed under GNU General Public License v3.0-only (GPL-3.0-only).",
         "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
       ],
     },
@@ -173,7 +173,7 @@ const LEGAL_EN: LegalContentBundle = {
       heading: "2. Legitimate Ownership & Compliance",
       paragraphs: [
         "Launching Minecraft: Java Edition requires a valid Microsoft account owning Minecraft: Java Edition and compliance with the Minecraft EULA and Microsoft Services Agreement.",
-        "OreLauncher does not bundle or redistribute copyrighted game assets. Optional local panorama and menu music features only perform read-only access to locally installed assets after separate explicit user consent.",
+        "PiLauncher does not bundle or redistribute copyrighted game assets. Optional local panorama and menu music features only perform read-only access to locally installed assets after separate explicit user consent.",
       ],
     },
     {
@@ -183,18 +183,18 @@ const LEGAL_EN: LegalContentBundle = {
       ],
     },
   ],
-  privacyTitle: "OreLauncher Privacy Policy",
+  privacyTitle: "PiLauncher Privacy Policy",
   privacySections: [
     {
       heading: "1. Local-First & Zero Telemetry",
       paragraphs: [
-        "OreLauncher operates no telemetry, advertising, or user-tracking backend. All launcher configuration, instance metadata, and playtime history remain stored locally in your data directory (settings.json and SQLite).",
+        "PiLauncher operates no telemetry, advertising, or user-tracking backend. All launcher configuration, instance metadata, and playtime history remain stored locally in your data directory (settings.json and SQLite).",
       ],
     },
     {
       heading: "2. Credential Security & Mandatory Redaction",
       paragraphs: [
-        "Microsoft Device Code sign-in happens directly on Microsoft's official verification page; OreLauncher never sees your password. Issued tokens and optional proxy passwords are stored in the OS keychain or local encrypted vault and are strictly redacted (***REDACTED***) from logs and diagnostic exports.",
+        "Microsoft Device Code sign-in happens directly on Microsoft's official verification page; PiLauncher never sees your password. Issued tokens and optional proxy passwords are stored in the OS keychain or local encrypted vault and are strictly redacted (***REDACTED***) from logs and diagnostic exports.",
       ],
     },
     {
@@ -215,13 +215,13 @@ const LEGAL_EN: LegalContentBundle = {
     {
       heading: "1. Project License",
       paragraphs: [
-        "OreLauncher is licensed under the GNU General Public License v3.0-only (GPL-3.0-only).",
+        "PiLauncher is licensed under the GNU General Public License v3.0-only (GPL-3.0-only).",
       ],
     },
     {
       heading: "2. Upstream Open-Source Projects",
       paragraphs: [
-        "OreLauncher builds upon and gratefully acknowledges the following open-source projects:",
+        "PiLauncher builds upon and gratefully acknowledges the following open-source projects:",
         "• Modrinth open-source ecosystem (daedalus — MIT; app-lib — GNU GPL v3.0-only), with zero Modrinth brand assets included;",
         "• Native Shell (NSH) & OreUI-NSH cross-platform UI framework and component library;",
         "• Lucide Icons (ISC), Fusion Pixel font (SIL OFL 1.1), and OPPO Sans font;",

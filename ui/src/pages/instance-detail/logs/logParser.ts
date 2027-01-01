@@ -335,7 +335,7 @@ export function formatCapturedLogs(
     prevLevel = level;
     const thread =
       item.stream === "launcher"
-        ? "OreLauncher"
+        ? "PiLauncher"
         : item.stream === "stderr"
           ? "JVM"
           : stack

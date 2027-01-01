@@ -29,10 +29,25 @@ class PointerCaptureHandler(
     }
 
     fun requestCaptureIfGrabbed() {
+        if (!hasPhysicalMouseConnected()) return
         if (sink.isCursorGrabbed() && !targetView.hasPointerCapture()) {
             targetView.requestFocus()
             targetView.requestPointerCapture()
         }
+    }
+
+    private fun hasPhysicalMouseConnected(): Boolean {
+        for (id in InputDevice.getDeviceIds()) {
+            val dev = InputDevice.getDevice(id) ?: continue
+            if (dev.isVirtual) continue
+            val src = dev.sources
+            if ((src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
+                (src and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun releaseCapture() {

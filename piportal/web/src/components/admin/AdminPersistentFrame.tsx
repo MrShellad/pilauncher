@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -29,6 +29,7 @@ import LanguageOutlinedIcon from "@mui/icons-material/LanguageOutlined";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import MemoryOutlinedIcon from "@mui/icons-material/MemoryOutlined";
+import FeedbackOutlinedIcon from "@mui/icons-material/FeedbackOutlined";
 import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
@@ -51,11 +52,13 @@ interface AdminHeaderMeta {
 
 interface AdminContextValue {
   me: AdminMe | null;
+  basePath: string;
   setHeaderMeta: (meta: AdminHeaderMeta) => void;
 }
 
 const AdminContext = createContext<AdminContextValue>({
   me: null,
+  basePath: "",
   setHeaderMeta: () => {},
 });
 
@@ -69,43 +72,77 @@ export function clearCachedAdminSession() {
   cachedAdminSession = null;
 }
 
+/** Resolve randomized `/m/<code...>` base path from current URL or middleware cookie. */
+export function resolveAdminBasePath(pathname: string, initialBase?: string): string {
+  const fromPath = pathname.match(/^(\/m\/[A-Za-z0-9_-]{8,64})/)?.[1];
+  if (fromPath) return fromPath;
+  if (initialBase && initialBase.startsWith("/m/")) return initialBase;
+  if (typeof document !== "undefined") {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)piportal_admin_base=([^;]+)/);
+    if (cookieMatch) {
+      const decoded = decodeURIComponent(cookieMatch[1]);
+      if (decoded.startsWith("/m/")) return decoded;
+    }
+  }
+  return "/m/invalid";
+}
+
+function stripAdminPrefix(pathname: string): string {
+  const mMatch = pathname.match(/^\/m\/[A-Za-z0-9_-]{8,64}(\/.*)?$/);
+  if (mMatch) return mMatch[1] || "/";
+  if (pathname === "/admin") return "/";
+  if (pathname.startsWith("/admin/")) return pathname.slice("/admin".length);
+  return pathname;
+}
+
 const NAV_GROUPS = [
   {
-    group: "总览",
-    items: [
-      { href: "/admin", label: "数据仪表盘", icon: DashboardOutlinedIcon },
-    ],
+    group: "分析总览",
+    items: [{ subPath: "", label: "综合统计仪表盘", icon: DashboardOutlinedIcon }],
   },
   {
     group: "官网与分发",
     items: [
-      { href: "/admin/site", label: "网站与 SEO 管理", icon: LanguageOutlinedIcon },
-      { href: "/admin/releases", label: "包体上传与发布", icon: Inventory2OutlinedIcon },
+      { subPath: "/site", label: "网站与 SEO 管理", icon: LanguageOutlinedIcon },
+      { subPath: "/releases", label: "包体上传与发布", icon: Inventory2OutlinedIcon },
     ],
   },
   {
-    group: "客户端云服务",
+    group: "用户洞察与推送",
     items: [
-      { href: "/admin/telemetry", label: "激活与活跃统计", icon: InsightsOutlinedIcon },
-      { href: "/admin/hardware", label: "硬件调查回收", icon: MemoryOutlinedIcon },
-      { href: "/admin/push", label: "客户端消息 PUSH", icon: NotificationsActiveOutlinedIcon },
+      { subPath: "/telemetry", label: "下载与激活分析", icon: InsightsOutlinedIcon },
+      { subPath: "/hardware", label: "硬件调查统计", icon: MemoryOutlinedIcon },
+      { subPath: "/feedback", label: "用户反馈中心", icon: FeedbackOutlinedIcon },
+      { subPath: "/push", label: "客户端消息 PUSH", icon: NotificationsActiveOutlinedIcon },
     ],
   },
 ];
 
-function AdminFrameInner({ children }: { children: React.ReactNode }) {
+function AdminFrameInner({
+  children,
+  initialBasePath,
+}: {
+  children: React.ReactNode;
+  initialBasePath?: string;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up("lg"));
-  const isLoginPage = pathname === "/admin/login";
+
+  const basePath = useMemo(
+    () => resolveAdminBasePath(pathname, initialBasePath),
+    [pathname, initialBasePath]
+  );
+  const subRoute = useMemo(() => stripAdminPrefix(pathname), [pathname]);
+  const isLoginPage = subRoute === "/login";
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [me, setMe] = useState<AdminMe | null>(cachedAdminSession);
   const [checking, setChecking] = useState(!isLoginPage && cachedAdminSession === null);
   const [headerMeta, setHeaderMeta] = useState<AdminHeaderMeta>({
     title: "PiPortal 控制台",
-    subtitle: "管理官网内容、包体分发、统计与客户端 Push",
+    subtitle: "统计分析、反馈回收、包体分发与客户端 Push",
   });
 
   useEffect(() => {
@@ -130,19 +167,19 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
       .catch(() => {
         cachedAdminSession = null;
         if (active) {
-          router.replace("/admin/login");
+          router.replace(`${basePath}/login`);
         }
       });
     return () => {
       active = false;
     };
-  }, [isLoginPage, router]);
+  }, [isLoginPage, router, basePath]);
 
   if (isLoginPage) {
     return (
-      <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
-        {children}
-      </Box>
+      <AdminContext.Provider value={{ me, basePath, setHeaderMeta }}>
+        <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>{children}</Box>
+      </AdminContext.Provider>
     );
   }
 
@@ -152,7 +189,7 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
     } finally {
       clearCachedAdminSession();
       setMe(null);
-      router.replace("/admin/login");
+      router.replace(`${basePath}/login`);
     }
   };
 
@@ -191,7 +228,7 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
             PiPortal
           </Typography>
           <Typography variant="caption" color="text.secondary" noWrap>
-            Admin Console
+            Secure Console
           </Typography>
         </Box>
       </Toolbar>
@@ -220,16 +257,17 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
             }
           >
             {section.items.map((item) => {
+              const targetHref = `${basePath}${item.subPath}`;
               const active =
-                item.href === "/admin"
-                  ? pathname === "/admin"
-                  : pathname.startsWith(item.href);
+                item.subPath === ""
+                  ? subRoute === "/" || subRoute === ""
+                  : subRoute.startsWith(item.subPath);
               const Icon = item.icon;
               return (
                 <ListItemButton
-                  key={item.href}
+                  key={item.subPath || "root"}
                   component={Link}
-                  href={item.href}
+                  href={targetHref}
                   prefetch
                   selected={active}
                   onClick={() => setMobileOpen(false)}
@@ -274,7 +312,7 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AdminContext.Provider value={{ me, setHeaderMeta }}>
+    <AdminContext.Provider value={{ me, basePath, setHeaderMeta }}>
       <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
         <AppBar
           position="fixed"
@@ -318,12 +356,7 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
               >
                 @{me?.username}
               </Typography>
-              <Chip
-                label={me?.role || "owner"}
-                size="small"
-                color="primary"
-                variant="outlined"
-              />
+              <Chip label={me?.role || "owner"} size="small" color="primary" variant="outlined" />
               <Button
                 component={Link}
                 href="/"
@@ -347,10 +380,7 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
           </Toolbar>
         </AppBar>
 
-        <Box
-          component="nav"
-          sx={{ width: { lg: DRAWER_WIDTH }, flexShrink: { lg: 0 } }}
-        >
+        <Box component="nav" sx={{ width: { lg: DRAWER_WIDTH }, flexShrink: { lg: 0 } }}>
           {isDesktop ? (
             <Drawer
               variant="permanent"
@@ -400,11 +430,17 @@ function AdminFrameInner({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AdminPersistentFrame({ children }: { children: React.ReactNode }) {
+export function AdminPersistentFrame({
+  children,
+  initialBasePath,
+}: {
+  children: React.ReactNode;
+  initialBasePath?: string;
+}) {
   return (
     <ThemeProvider theme={adminMuiTheme}>
       <CssBaseline />
-      <AdminFrameInner>{children}</AdminFrameInner>
+      <AdminFrameInner initialBasePath={initialBasePath}>{children}</AdminFrameInner>
     </ThemeProvider>
   );
 }

@@ -417,7 +417,7 @@ fn stage_data_root_override(
     let cleaned = clean_lexical_path(Path::new(&trimmed));
     if !cleaned.is_absolute() {
         return Err(OreError::Validation(
-            "Data root must be an absolute path (e.g. D:\\Games\\OreLauncher).".to_owned(),
+            "Data root must be an absolute path (e.g. D:\\Games\\com.pilauncher).".to_owned(),
         ));
     }
 

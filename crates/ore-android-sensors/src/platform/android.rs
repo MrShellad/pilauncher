@@ -150,9 +150,8 @@ fn run_sensor_loop(shared: Arc<SharedWorkerState>) {
     };
 
     // SAFETY: Prepares an `ALooper` bound to this dedicated worker thread.
-    let looper = unsafe {
-        ndk_sys::ALooper_prepare(ndk_sys::ALOOPER_PREPARE_ALLOW_NON_CALLBACKS as c_int)
-    };
+    let looper =
+        unsafe { ndk_sys::ALooper_prepare(ndk_sys::ALOOPER_PREPARE_ALLOW_NON_CALLBACKS as c_int) };
     if looper.is_null() {
         warn!("ALooper_prepare returned null on sensor thread");
         shared.supported.store(false, Ordering::Relaxed);
@@ -179,7 +178,10 @@ fn run_sensor_loop(shared: Arc<SharedWorkerState>) {
     // SAFETY: `queue` and `sensor` are non-null pointers returned by `ASensorManager`.
     let enabled = unsafe { ndk_sys::ASensorEventQueue_enableSensor(queue, sensor) };
     if enabled < 0 {
-        warn!(code = enabled, sensor_type, "ASensorEventQueue_enableSensor failed");
+        warn!(
+            code = enabled,
+            sensor_type, "ASensorEventQueue_enableSensor failed"
+        );
         // SAFETY: `manager` and `queue` are valid and must be released before exiting.
         unsafe {
             ndk_sys::ASensorManager_destroyEventQueue(manager, queue);
@@ -191,7 +193,10 @@ fn run_sensor_loop(shared: Arc<SharedWorkerState>) {
     // SAFETY: Best-effort event rate hint (~30 Hz) for battery efficiency.
     let _ = unsafe { ndk_sys::ASensorEventQueue_setEventRate(queue, sensor, TARGET_PERIOD_USEC) };
     shared.supported.store(true, Ordering::Relaxed);
-    debug!(sensor_type, "Android motion sensor queue started for parallax wallpaper");
+    debug!(
+        sensor_type,
+        "Android motion sensor queue started for parallax wallpaper"
+    );
 
     let mut events = [unsafe { std::mem::zeroed::<ndk_sys::ASensorEvent>() }; 8];
     let mut last_gyro_ts_ns: Option<i64> = None;

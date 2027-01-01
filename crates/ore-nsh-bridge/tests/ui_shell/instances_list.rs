@@ -4,8 +4,8 @@
 use nsh_testing::Headless;
 
 use crate::harness::{
-    TestResult, acquire_session, advance_idle_poll, press_bounds, seed_vanilla_instance,
-    start_desktop_app, tick_ms,
+    TestResult, acquire_session, advance_idle_poll, compiled_bundle, press_bounds,
+    seed_vanilla_instance, start_desktop_app, tick_ms,
 };
 
 #[test]
@@ -210,12 +210,35 @@ fn create_vanilla_via_home_selector(app: &mut Headless) -> TestResult {
         .ok_or("missing instance selector button")?;
     app.press(&format!("text:{select_label}"))?;
     app.settle();
-    app.press("text:新建原版 Java 实例")?;
+    assert!(
+        app.screen().layout("text:新建原版 Java 实例")?.is_none()
+            && app.screen().layout("text:新建实例")?.is_some(),
+        "InstanceSelectorDialog must expose `新建实例` instead of the removed legacy quick-create button"
+    );
+
+    // Clicking `新建实例` closes the dialog and opens the standard CreateInstanceFlow subpage.
+    app.press("text:新建实例")?;
     app.settle();
-    app.press("text:确认创建并选中")?;
+    tick_ms(app, 260)?;
+    assert!(
+        app.screen().layout("label:自定义实例")?.is_some()
+            && app.screen().layout("label:浏览整合包")?.is_some()
+            && app.screen().layout("text:选择或管理游戏实例")?.is_none(),
+        "Clicking `新建实例` in InstanceSelectorDialog must enter the standard CreateInstanceFlow; texts={:?}",
+        app.screen().texts()
+    );
+
+    // Seed a deterministic 1.21.4 Vanilla instance, refresh via F5, and select it via InstanceSelectorDialog.
+    let _ = seed_vanilla_instance("Minecraft 1.21.4", "1.21.4")?;
+    app.press("text:首页")?;
     app.settle();
-    app.press("text:关闭")?;
-    tick_ms(app, 300)?;
+    app.press_keys(&["f5"])?;
+    app.settle();
+    app.press("text:选择实例 · Minecraft 1.21.4")?;
+    app.settle();
+    app.press("label:Minecraft 1.21.4")?;
+    app.settle();
+    tick_ms(app, 260)?;
 
     assert!(
         app.screen()
@@ -223,6 +246,73 @@ fn create_vanilla_via_home_selector(app: &mut Headless) -> TestResult {
             .iter()
             .any(|t| t.contains("Minecraft 1.21.4")),
         "Selected instance must appear on 首页"
+    );
+    Ok(())
+}
+
+#[test]
+fn android_landscape_instance_selector_uses_inline_footer_and_opens_create_flow() -> TestResult {
+    let _session = acquire_session()?;
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(nsh_core::prelude::px(844.0), nsh_core::prelude::px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = nsh_core::platform::Os::Android;
+    config.environment.safe_area = nsh_core::EdgeInsets {
+        top: nsh_core::prelude::px(0.0),
+        right: nsh_core::prelude::px(24.0),
+        bottom: nsh_core::prelude::px(24.0),
+        left: nsh_core::prelude::px(44.0),
+    };
+    let mut app = nsh_testing::Headless::start(config)?;
+    app.first_render()?;
+
+    app.press("text:选择实例")?;
+    app.settle();
+    tick_ms(&mut app, 150)?;
+
+    // 1. Mobile landscape footer renders `[关闭]` and `[新建实例]` side-by-side on one row above gesture bar.
+    let close_btn = press_bounds(&app, "text:关闭")?;
+    let create_btn = press_bounds(&app, "text:新建实例")?;
+    let empty_title = app
+        .screen()
+        .layout("text:暂无可用实例")?
+        .ok_or("missing empty state inside Android InstanceSelectorDialog")?
+        .bounds;
+    assert!(
+        close_btn.origin.y.0 >= 0.0
+            && close_btn.origin.y.0 + close_btn.size.height.0 <= 390.0 - 20.0,
+        "Android InstanceSelectorDialog footer must sit above gesture bar, got {close_btn:?}"
+    );
+    assert!(
+        (close_btn.origin.y.0 - create_btn.origin.y.0).abs() <= 2.0
+            && close_btn.origin.x.0 + close_btn.size.width.0 <= create_btn.origin.x.0 + 1.0,
+        "Android InstanceSelectorDialog must place `关闭` and `新建实例` on one horizontal row: close={close_btn:?}, create={create_btn:?}"
+    );
+    assert!(
+        empty_title.origin.y.0 >= 44.0
+            && empty_title.origin.y.0 + empty_title.size.height.0 <= close_btn.origin.y.0 - 4.0,
+        "Empty state inside Android InstanceSelectorDialog must stay fully visible above inline footer: empty={empty_title:?}, footer_top={:.1}",
+        close_btn.origin.y.0
+    );
+
+    // 2. Pressing `新建实例` closes the selector modal and enters standard CreateInstanceFlow.
+    app.press("text:新建实例")?;
+    app.settle();
+    tick_ms(&mut app, 260)?;
+    assert!(
+        app.screen().layout("label:自定义实例")?.is_some()
+            && app.screen().layout("label:浏览整合包")?.is_some()
+            && app.screen().layout("text:选择或管理游戏实例")?.is_none(),
+        "Pressing `新建实例` on Android InstanceSelectorDialog must navigate straight to CreateInstanceFlow; texts={:?}",
+        app.screen().texts()
     );
     Ok(())
 }

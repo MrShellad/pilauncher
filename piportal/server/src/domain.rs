@@ -86,11 +86,12 @@ pub struct ReleaseDto {
     pub id: String,
     pub version: String,
     pub channel: String, // "stable" | "beta" | "alpha"
-    pub status: String,  // "draft" | "published" | "yanked"
+    pub status: String,  // "draft" | "scheduled" | "published" | "yanked"
     pub title: String,
     pub changelog_md: String,
     pub min_supported_version: Option<String>,
     pub is_latest: bool,
+    pub scheduled_publish_at: Option<DateTime<Utc>>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub artifacts: Vec<ReleaseArtifactDto>,
@@ -320,6 +321,128 @@ pub struct ClientSyncResponse {
     pub latest_release: Option<ReleaseDto>,
     pub messages: Vec<PushMessageDto>,
     pub survey_invitation: Option<SurveyCampaignDto>,
+}
+
+// ============================================================================
+// User Feedback & Comprehensive Analytics Models
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubmitFeedbackRequest {
+    pub install_id: Option<String>,
+    pub category: String, // bug | feature | performance | handheld | other
+    pub title: String,
+    pub message: String,
+    pub rating: Option<i64>, // 1..=5
+    pub app_version: Option<String>,
+    pub channel: Option<String>,
+    pub os: Option<String>,
+    pub arch: Option<String>,
+    pub device_form_factor: Option<String>,
+    pub is_steam_deck: Option<bool>,
+    pub locale: Option<String>,
+    pub contact: Option<String>,
+    pub diagnostics_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedbackItemDto {
+    pub id: String,
+    pub install_id: Option<String>,
+    pub category: String,
+    pub title: String,
+    pub message: String,
+    pub rating: Option<i64>,
+    pub status: String, // open | triaged | resolved | closed
+    pub admin_note: Option<String>,
+    pub app_version: Option<String>,
+    pub channel: Option<String>,
+    pub os: Option<String>,
+    pub arch: Option<String>,
+    pub device_form_factor: Option<String>,
+    pub is_steam_deck: bool,
+    pub locale: Option<String>,
+    pub contact: Option<String>,
+    pub diagnostics_summary: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedbackListResponse {
+    pub total: i64,
+    pub open_count: i64,
+    pub average_rating: Option<f64>,
+    pub items: Vec<FeedbackItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalyticsTimelinePoint {
+    pub date: String,
+    pub downloads: i64,
+    pub activations: i64,
+    pub dau: i64,
+    pub feedbacks: i64,
+    pub hardware_submissions: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReleaseDownloadStat {
+    pub version: String,
+    pub channel: String,
+    pub downloads: i64,
+    pub artifact_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComprehensiveAnalyticsDto {
+    pub window_days: i64,
+    pub generated_at: DateTime<Utc>,
+    pub total_downloads: i64,
+    pub window_downloads: i64,
+    pub total_activations: i64,
+    pub today_activations: i64,
+    pub dau: i64,
+    pub wau: i64,
+    pub mau: i64,
+    pub steam_deck_count: i64,
+    pub activation_conversion_percent: f64,
+    pub total_feedbacks: i64,
+    pub open_feedbacks: i64,
+    pub average_rating: Option<f64>,
+    pub total_hardware_submissions: i64,
+    pub timeline: Vec<AnalyticsTimelinePoint>,
+    pub downloads_by_os: Vec<DistributionItem>,
+    pub downloads_by_arch: Vec<DistributionItem>,
+    pub downloads_by_release: Vec<ReleaseDownloadStat>,
+    pub activations_by_os: Vec<DistributionItem>,
+    pub activations_by_version: Vec<DistributionItem>,
+    pub activations_by_form_factor: Vec<DistributionItem>,
+    pub feedback_by_category: Vec<DistributionItem>,
+    pub feedback_by_status: Vec<DistributionItem>,
+    pub feedback_by_os: Vec<DistributionItem>,
+}
+
+/// Redact potential credential/JWT patterns from user-submitted feedback or diagnostic text.
+pub fn redact_sensitive_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for token in input.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '&')) {
+        let lower = token.to_ascii_lowercase();
+        let trimmed = token.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '&'));
+        let lower_trimmed = trimmed.to_ascii_lowercase();
+        let looks_like_jwt = lower_trimmed.starts_with("eyj")
+            && trimmed.matches('.').count() >= 2
+            && trimmed.len() > 24;
+        let looks_like_bearer = lower.contains("accesstoken") || lower.contains("refresh_token") || lower.contains("xsts");
+        if looks_like_jwt {
+            out.push_str("***REDACTED_TOKEN*** ");
+        } else if looks_like_bearer {
+            out.push_str("***REDACTED_FIELD***=");
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
 }
 
 // ============================================================================

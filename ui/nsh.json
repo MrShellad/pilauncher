@@ -1,13 +1,13 @@
 {
-  "name": "OreLauncher",
-  "id": "org.orelauncher.app",
+  "name": "PiLauncher",
+  "id": "com.pilauncher",
   "version": "0.1.0",
   "appearance": "dark",
   "statusBar": {
     "hidden": true,
     "foreground": "light"
   },
-  "schemes": ["orelauncher"],
+  "schemes": ["pilauncher", "orelauncher"],
   "rust": ["../crates/ore-nsh-bridge"],
   "dependencies": {
     "nsh-oreui": {
@@ -16,7 +16,7 @@
     }
   },
   "window": {
-    "title": "OreLauncher",
+    "title": "PiLauncher",
     "defaultSize": {
       "width": 1280,
       "height": 800

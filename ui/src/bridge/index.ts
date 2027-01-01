@@ -33,6 +33,8 @@ export type {
   CreateInstanceInputDto,
   DetectedLauncherInstallDto,
   DiagnosticReportExportDto,
+  ExportExtraDirInputDto,
+  ExportExtraDirPreviewDto,
   ExportFileNodeDto,
   ExportInstanceInputDto,
   ExportPackResultDto,

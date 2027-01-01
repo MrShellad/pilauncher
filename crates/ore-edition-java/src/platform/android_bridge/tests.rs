@@ -1,4 +1,4 @@
-﻿use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 use tokio::sync::mpsc;
@@ -38,7 +38,10 @@ async fn send_server(writer: &mut tokio::io::WriteHalf<DuplexStream>, frame: Bri
 fn sample_launch_spec() -> LaunchCommandSpec {
     let mut env = BTreeMap::new();
     env.insert("ORE_ANDROID_RENDERER".to_owned(), "mobileglues".to_owned());
-    env.insert("ORE_ANDROID_RESOLUTION_SCALE_PCT".to_owned(), "85".to_owned());
+    env.insert(
+        "ORE_ANDROID_RESOLUTION_SCALE_PCT".to_owned(),
+        "85".to_owned(),
+    );
     LaunchCommandSpec {
         program: PathBuf::from("/data/user/0/org.orelauncher.app/files/runtime/java/21/bin/java"),
         args: vec![
@@ -109,8 +112,7 @@ async fn streams_redacted_logs_and_reports_clean_and_oom_exits()
                 let Some(Ok(hello_line)) = lines.next_line().await.transpose() else {
                     return;
                 };
-                let Ok(BridgeClientFrame::Hello { token, .. }) =
-                    decode_ndjson_line(&hello_line)
+                let Ok(BridgeClientFrame::Hello { token, .. }) = decode_ndjson_line(&hello_line)
                 else {
                     return;
                 };

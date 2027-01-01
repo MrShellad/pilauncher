@@ -7,7 +7,6 @@ use ore_domain::LogLevel;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
-use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry, reload};
 
 use crate::ring_buffer::{LogEntry, LogRingBuffer};
@@ -102,13 +101,16 @@ pub fn init_tracing(default_filter: &str) {
     let (filter_layer, reload_handle) = reload::Layer::new(env_filter);
 
     let fmt_layer = tracing_subscriber::fmt::layer().with_target(true);
-    let init_res = Registry::default()
+    let subscriber = Registry::default()
         .with(filter_layer)
         .with(fmt_layer)
-        .with(RingBufferLayer)
-        .try_init();
+        .with(RingBufferLayer);
 
-    if init_res.is_ok() {
+    // Use `set_global_default` directly instead of `SubscriberInitExt::try_init` so platforms
+    // where the host already registered a `log::Log` logger (such as `nsh-platform-android`
+    // forwarding `log` to Android logcat) do not fail with `SetLoggerError` and skip installing
+    // `RingBufferLayer` / `LOG_FILTER_HANDLE`.
+    if tracing::subscriber::set_global_default(subscriber).is_ok() {
         let _ = LOG_FILTER_HANDLE.set(reload_handle);
     }
 }
@@ -122,4 +124,28 @@ pub fn set_runtime_log_level(level: LogLevel) -> bool {
     let next_filter =
         EnvFilter::try_new(level.tracing_filter()).unwrap_or_else(|_| EnvFilter::new("info"));
     handle.reload(next_filter).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn init_tracing_and_hot_reload_capture_debug_events() {
+        init_tracing("info");
+        clear_global_logs();
+
+        assert!(set_runtime_log_level(LogLevel::Debug));
+        tracing::debug!("android_debug_hot_reload_probe");
+
+        let entries = recent_global_logs(50);
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.message.contains("android_debug_hot_reload_probe")),
+            "expected debug probe log to be captured after hot-reloading Debug level"
+        );
+
+        let _ = set_runtime_log_level(LogLevel::Info);
+    }
 }

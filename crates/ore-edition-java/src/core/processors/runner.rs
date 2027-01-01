@@ -313,13 +313,7 @@ async fn execute_single_processor(
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .or_else(|| {
-                outcome
-                    .stdout
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-            })
+            .or_else(|| outcome.stdout.lines().rev().find(|l| !l.trim().is_empty()))
             .unwrap_or("unknown processor error");
         return Err(OreError::Launch(LaunchError::LoaderProcessorFailed {
             processor: short_label.to_owned(),

@@ -173,7 +173,9 @@ fn assert_source_selection_step(app: &mut Headless, tab_y_before: f32) -> TestRe
     let import_texts = app.screen().texts();
     assert!(
         import_texts.iter().any(|t| t.contains("导入本地整合包"))
-            && import_texts.iter().any(|t| t.contains("选择本地整合包开始导入"))
+            && import_texts
+                .iter()
+                .any(|t| t.contains("选择本地整合包开始导入"))
             && import_texts.iter().any(|t| t.contains("选择整合包文件"))
             && !import_texts.iter().any(|t| t.contains(".pipack（专属）"))
             && import_texts

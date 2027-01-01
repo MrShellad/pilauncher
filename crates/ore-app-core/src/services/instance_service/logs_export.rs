@@ -288,7 +288,7 @@ fn build_summary_txt(
     };
     let raw = format!(
         concat!(
-            "OreLauncher Diagnostic Log Bundle (Redacted)\n",
+            "PiLauncher Diagnostic Log Bundle (Redacted)\n",
             "============================================\n",
             "Exported At   : {}\n",
             "Host OS / Arch: {} / {}\n",

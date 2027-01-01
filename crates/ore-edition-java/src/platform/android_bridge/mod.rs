@@ -1,4 +1,4 @@
-﻿//! Pure-safe Rust client & NDJSON protocol state machine for the private Android UDS bridge.
+//! Pure-safe Rust client & NDJSON protocol state machine for the private Android UDS bridge.
 //!
 //! This module is intentionally platform-independent (compiled and unit-tested on Windows,
 //! Linux, macOS, and Android) with **zero `unsafe` code**. The concrete transport is injected
@@ -393,7 +393,11 @@ impl<C: AndroidBridgeConnector> AndroidBridgeClient<C> {
     /// Sends a fire-and-forget mute toggle for launcher UI gamepad forwarding.
     pub async fn set_launcher_input_muted(&self, muted: bool) -> OreResult<()> {
         let (_reader, mut writer) = self.connect_and_authenticate().await?;
-        write_frame(&mut writer, &BridgeClientFrame::SetLauncherInputMuted { muted }).await?;
+        write_frame(
+            &mut writer,
+            &BridgeClientFrame::SetLauncherInputMuted { muted },
+        )
+        .await?;
         let _ = writer.shutdown().await;
         Ok(())
     }
@@ -410,8 +414,9 @@ impl<C: AndroidBridgeConnector> AndroidBridgeClient<C> {
         )
         .await?;
 
-        if let Ok(Ok(Some(BridgeServerFrame::TerminateAck { ok: false, error, .. }))) =
-            tokio::time::timeout(Duration::from_secs(5), read_server_frame(&mut reader)).await
+        if let Ok(Ok(Some(BridgeServerFrame::TerminateAck {
+            ok: false, error, ..
+        }))) = tokio::time::timeout(Duration::from_secs(5), read_server_frame(&mut reader)).await
         {
             warn!(
                 %instance_id,
@@ -505,7 +510,10 @@ impl<C: AndroidBridgeConnector + 'static> JavaProcessSpawner for AndroidBridgeCl
                         }));
                     }
                     other => {
-                        debug!(?other, "Ignoring unrelated Android bridge frame during spawn");
+                        debug!(
+                            ?other,
+                            "Ignoring unrelated Android bridge frame during spawn"
+                        );
                     }
                 }
             }

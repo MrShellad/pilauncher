@@ -256,8 +256,16 @@ mod tests {
             },
             0.033,
         );
-        assert!(tilted.x > 0.75 && tilted.x <= 1.0, "expected strong +x, got {}", tilted.x);
-        assert!(tilted.y > 0.35 && tilted.y <= 1.0, "expected moderate +y, got {}", tilted.y);
+        assert!(
+            tilted.x > 0.75 && tilted.x <= 1.0,
+            "expected strong +x, got {}",
+            tilted.x
+        );
+        assert!(
+            tilted.y > 0.35 && tilted.y <= 1.0,
+            "expected moderate +y, got {}",
+            tilted.y
+        );
 
         // Holding the new angle steadily for ~20 seconds lets the resting baseline adapt back near 0
         let mut settled = tilted;
@@ -271,8 +279,16 @@ mod tests {
                 0.033,
             );
         }
-        assert!(settled.x.abs() < 0.05, "expected x to self-center, got {}", settled.x);
-        assert!(settled.y.abs() < 0.05, "expected y to self-center, got {}", settled.y);
+        assert!(
+            settled.x.abs() < 0.05,
+            "expected x to self-center, got {}",
+            settled.x
+        );
+        assert!(
+            settled.y.abs() < 0.05,
+            "expected y to self-center, got {}",
+            settled.y
+        );
     }
 
     #[test]

@@ -47,7 +47,7 @@ export const adminMuiTheme = createTheme({
   },
   typography: {
     fontFamily:
-      'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif',
+      '"Sarasa UI SC", "Sarasa Gothic SC", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
     h5: {
       fontWeight: 600,
       letterSpacing: "-0.01em",
@@ -62,6 +62,46 @@ export const adminMuiTheme = createTheme({
     },
   },
   components: {
+    // Prevent MUI ModalManager from injecting padding-right / overflow:hidden onto body & AppBar
+    // when html already reserves `scrollbar-gutter: stable`, eliminating right-edge layout shift.
+    MuiModal: {
+      defaultProps: {
+        disableScrollLock: true,
+      },
+    },
+    MuiDialog: {
+      defaultProps: {
+        disableScrollLock: true,
+      },
+    },
+    MuiPopover: {
+      defaultProps: {
+        disableScrollLock: true,
+      },
+    },
+    MuiMenu: {
+      defaultProps: {
+        disableScrollLock: true,
+      },
+    },
+    MuiSelect: {
+      defaultProps: {
+        MenuProps: {
+          disableScrollLock: true,
+        },
+      },
+    },
+    MuiTextField: {
+      defaultProps: {
+        slotProps: {
+          select: {
+            MenuProps: {
+              disableScrollLock: true,
+            },
+          },
+        },
+      },
+    },
     MuiPaper: {
       defaultProps: {
         elevation: 0,
@@ -93,6 +133,7 @@ export const adminMuiTheme = createTheme({
           backgroundImage: "none",
           backgroundColor: "#14171f",
           borderBottom: "1px solid #262b36",
+          paddingRight: "0 !important",
         },
       },
     },

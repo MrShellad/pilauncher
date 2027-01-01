@@ -43,29 +43,18 @@ export default function UiGalleryPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <MaskReveal immediate>
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap gap-2">
-              <OreTag tone="primary">@piportal/ore-ui-web</OreTag>
-              <OreTag tone="info">1:1 Bedrock 1.27 Spec</OreTag>
-              <OreTag tone="realms">Motion-Prompt Choreography</OreTag>
-            </div>
-            <h1 className="text-3xl font-bold text-white">
-              Web 版 OreUI 1:1 规范展厅 & Motion-Prompt 动效库
-            </h1>
-            <p className="text-sm text-[#d0d1d4] max-w-3xl">
-              外层 2px 黑框完整包裹按钮面与 4px 底部 3D 唇边（零双黑线割裂）、底对齐带 I/O 像素符且顶部凸起 4px 的开关、共享黑缝的下沉式 Bedrock Tabs 与 45° 菱形宝石单选框。
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-3xl font-bold text-white">OreUI 组件展厅</h1>
+        {tab === "motion" && (
           <OreButton variant="gold" onClick={() => setReplayKey((k) => k + 1)}>
-            重播入场动效
+            重播动效示例
           </OreButton>
-        </div>
-      </MaskReveal>
+        )}
+      </div>
 
       <OreTabs
         variant="bedrock"
+        gridClassName="grid-cols-1 sm:grid-cols-3"
         activeId={tab}
         onChange={setTab}
         items={[

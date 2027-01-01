@@ -60,7 +60,11 @@ impl ArchiveFormat {
         let lower = raw.to_ascii_lowercase();
         if lower.ends_with(".zip") || lower == "zip" {
             Self::Zip
-        } else if lower.ends_with(".tar.xz") || lower.ends_with(".txz") || lower == "tar.xz" || lower == "xz" {
+        } else if lower.ends_with(".tar.xz")
+            || lower.ends_with(".txz")
+            || lower == "tar.xz"
+            || lower == "xz"
+        {
             Self::TarXz
         } else {
             Self::TarGz
@@ -272,13 +276,13 @@ pub(crate) async fn download_managed_java(
             find_java_binary_in_dir(&dir_clone)
         }
     })
-        .await
-        .map_err(|err| {
-            OreError::Java(JavaError::InvalidBinary {
-                path: install_dir.clone(),
-                reason: format!("archive scan task failed: {err}"),
-            })
-        })?;
+    .await
+    .map_err(|err| {
+        OreError::Java(JavaError::InvalidBinary {
+            path: install_dir.clone(),
+            reason: format!("archive scan task failed: {err}"),
+        })
+    })?;
 
     executable.ok_or_else(|| {
         OreError::Java(JavaError::InvalidBinary {
@@ -323,9 +327,8 @@ async fn resolve_adoptium_asset(
         })?;
         for asset in assets {
             if let Some(pkg) = asset.binary.and_then(|b| b.package) {
-                let format = ArchiveFormat::from_name_or_url(
-                    pkg.name.as_deref().unwrap_or(&pkg.link),
-                );
+                let format =
+                    ArchiveFormat::from_name_or_url(pkg.name.as_deref().unwrap_or(&pkg.link));
                 return Ok(ArchiveAsset {
                     url: pkg.link,
                     fallback_urls: Vec::new(),
@@ -390,9 +393,8 @@ async fn resolve_zulu_asset(
             })
         })?;
         if let Some(pkg) = pkgs.into_iter().next() {
-            let format = ArchiveFormat::from_name_or_url(
-                pkg.name.as_deref().unwrap_or(&pkg.download_url),
-            );
+            let format =
+                ArchiveFormat::from_name_or_url(pkg.name.as_deref().unwrap_or(&pkg.download_url));
             return Ok(ArchiveAsset {
                 url: pkg.download_url,
                 fallback_urls: Vec::new(),
@@ -665,9 +667,8 @@ async fn resolve_android_openjdk_asset(
             .get(&major.to_string())
             .and_then(|by_arch| by_arch.get(arch.as_str()))
         {
-            let format = ArchiveFormat::from_name_or_url(
-                entry.format.as_deref().unwrap_or(&entry.url),
-            );
+            let format =
+                ArchiveFormat::from_name_or_url(entry.format.as_deref().unwrap_or(&entry.url));
             return Ok(ArchiveAsset {
                 url: entry.url.clone(),
                 fallback_urls: Vec::new(),

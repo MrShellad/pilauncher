@@ -375,7 +375,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ore-symlink-test-{}", uuid::Uuid::new_v4()));
         let link = dir.join("lib").join("jli").join("libjli.so");
         assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("../libjli.so")).is_ok());
-        assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("../../../etc/passwd")).is_err());
+        assert!(
+            validate_and_create_safe_symlink(&dir, &link, Path::new("../../../etc/passwd"))
+                .is_err()
+        );
         assert!(validate_and_create_safe_symlink(&dir, &link, Path::new("/etc/passwd")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

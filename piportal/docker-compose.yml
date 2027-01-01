@@ -7,9 +7,11 @@ services:
       PIPORTAL_DATABASE_URL: "sqlite:///app/data/piportal.db?mode=rwc"
       PIPORTAL_UPLOAD_DIR: "/app/data/uploads"
       PIPORTAL_PUBLIC_BASE_URL: "${PIPORTAL_PUBLIC_BASE_URL:-http://localhost:3000}"
+      PIPORTAL_WEB_PUBLIC_URL: "${PIPORTAL_WEB_PUBLIC_URL:-http://localhost:3000}"
       PIPORTAL_CORS_ORIGIN: "${PIPORTAL_CORS_ORIGIN:-http://localhost:3000}"
       PIPORTAL_ADMIN_USER: "${PIPORTAL_ADMIN_USER:-admin}"
       PIPORTAL_ADMIN_PASSWORD: "${PIPORTAL_ADMIN_PASSWORD:-ChangeMeNow!2026}"
+      PIPORTAL_ADMIN_ENTRY_CODE: "${PIPORTAL_ADMIN_ENTRY_CODE:-}"
     volumes:
       - piportal_data:/app/data
     ports:
@@ -22,6 +24,7 @@ services:
       dockerfile: ./web/Dockerfile
     environment:
       PIPORTAL_INTERNAL_API_URL: "http://server:4100"
+      PIPORTAL_ADMIN_ENTRY_CODE: "${PIPORTAL_ADMIN_ENTRY_CODE:-}"
     depends_on:
       - server
     ports:

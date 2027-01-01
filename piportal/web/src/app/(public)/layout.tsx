@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { fetchPublicSiteServer } from "@/lib/api";
-import { OreDivider, ScrollProgressBeam } from "@ore-ui";
+import { OreDivider, OreParallaxBackdrop } from "@ore-ui";
 import { PublicHeader } from "@/components/public/PublicHeader";
 
 export default async function PublicLayout({
@@ -11,23 +10,40 @@ export default async function PublicLayout({
   const { site } = await fetchPublicSiteServer();
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <ScrollProgressBeam />
-      <PublicHeader
-        siteName={site.site_name}
-        showPublicStats={site.show_public_stats}
+    <div className="relative min-h-screen flex flex-col">
+      {/* Global fixed 5-layer parallax wallpaper (pinned to viewport, h-[100lvh] prevents iOS/Android address bar gap) */}
+      <OreParallaxBackdrop
+        scrollFactor={0}
+        maxShiftX={14}
+        maxShiftY={8}
+        className="fixed inset-x-0 top-0 h-[100lvh] z-0"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-x-0 top-0 h-[100lvh] z-0 pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(ellipse 85% 65% at 50% 22%, rgba(15,18,28,0.46) 0%, rgba(18,20,26,0.76) 68%, rgba(20,21,24,0.88) 100%)",
+        }}
       />
 
-      <main className="flex-1">{children}</main>
+      <div className="relative z-10 min-h-screen flex flex-col">
+        <PublicHeader
+          siteName={site.site_name}
+          githubUrl={site.github_url}
+        />
 
-      <footer
-        className="mt-20"
-        style={{
-          backgroundColor: "var(--ore-gray-100)",
-          borderTop: "2px solid var(--ore-black)",
-        }}
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+        <main className="flex-1">{children}</main>
+
+        <footer
+          className="mt-20"
+          style={{
+            backgroundColor: "rgba(24, 25, 27, 0.92)",
+            borderTop: "2px solid var(--ore-black)",
+            backdropFilter: "blur(8px)",
+          }}
+        >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-6">
           <div className="flex flex-col md:flex-row justify-between gap-6">
             <div className="space-y-2 max-w-md">
               <div className="flex items-center gap-2.5">
@@ -39,20 +55,19 @@ export default async function PublicLayout({
             </div>
 
             <div className="flex flex-wrap gap-x-6 gap-y-2 items-start text-sm">
-              {site.footer_links.map((link) => (
-                <a
-                  key={`${link.label}-${link.url}`}
-                  href={link.url}
-                  target={link.url.startsWith("http") ? "_blank" : undefined}
-                  rel={link.url.startsWith("http") ? "noreferrer" : undefined}
-                  className="text-[#d0d1d4] hover:text-[#a0e081] transition-colors"
-                >
-                  {link.label}
-                </a>
-              ))}
-              <Link href="/admin" className="text-[#b1b2b5] hover:text-white">
-                管理后台
-              </Link>
+              {site.footer_links
+                .filter((link) => !link.url.startsWith("/stats"))
+                .map((link) => (
+                  <a
+                    key={`${link.label}-${link.url}`}
+                    href={link.url}
+                    target={link.url.startsWith("http") ? "_blank" : undefined}
+                    rel={link.url.startsWith("http") ? "noreferrer" : undefined}
+                    className="text-[#d0d1d4] hover:text-[#a0e081] transition-colors"
+                  >
+                    {link.label}
+                  </a>
+                ))}
             </div>
           </div>
 
@@ -69,7 +84,8 @@ export default async function PublicLayout({
             </p>
           </div>
         </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 }

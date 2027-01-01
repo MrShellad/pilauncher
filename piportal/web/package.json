@@ -14,11 +14,14 @@
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@mui/material-nextjs": "^9.6.0",
+    "@ordchaos/sarasa-ui-sc": "^1.0.44",
     "@piportal/ore-ui-web": "workspace:*",
     "lucide-react": "^0.511.0",
     "next": "^15.3.3",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-icons": "^5.7.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.8",

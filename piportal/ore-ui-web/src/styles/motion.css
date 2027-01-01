@@ -150,6 +150,21 @@
   100% { opacity: 1.00; }
 }
 
+@keyframes ore-panel-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ore-panel-reveal {
+  animation: ore-panel-reveal 160ms ease-out both;
+}
+
 .mp-reveal-hidden {
   opacity: 0;
 }
@@ -253,6 +268,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ore-panel-reveal,
   .mp-reveal-hidden,
   .mp-reveal-up,
   .mp-wipe-right,

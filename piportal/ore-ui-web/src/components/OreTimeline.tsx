@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { StaggerItem } from "../motion/primitives";
 import { OreCard, OreTag, type OreTagTone } from "./OreSurface";
 
 export interface OreTimelineEntry {
@@ -41,11 +40,11 @@ export function OreTimeline({
   }
 
   return (
-    <div className="relative pl-8 sm:pl-10 space-y-6">
+    <div className="relative pl-6 sm:pl-10 space-y-5 sm:space-y-6">
       {/* Vertical 4px OreUI Groove Rail */}
       <div
         aria-hidden="true"
-        className="absolute top-3 bottom-3 left-[13px] sm:left-[15px] w-[6px]"
+        className="absolute top-3 bottom-3 left-[9px] sm:left-[15px] w-[6px]"
         style={{
           backgroundColor: "var(--ore-gray-80)",
           borderLeft: "2px solid var(--ore-gray-100)",
@@ -53,7 +52,7 @@ export function OreTimeline({
         }}
       />
 
-      {entries.map((entry, idx) => {
+      {entries.map((entry) => {
         const nodeColor = entry.isLatest
           ? "var(--ore-green-40)"
           : entry.tone === "info"
@@ -65,11 +64,11 @@ export function OreTimeline({
                 : "var(--ore-gray-50)";
 
         return (
-          <StaggerItem key={entry.id} index={idx} className="relative">
+          <div key={entry.id} className="relative">
             {/* 45-degree Pixel Diamond Node */}
             <div
               aria-hidden="true"
-              className="absolute -left-[27px] sm:-left-[33px] top-5 w-[18px] h-[18px] flex items-center justify-center"
+              className="absolute -left-[21px] sm:-left-[33px] top-5 w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] flex items-center justify-center"
               style={{
                 transform: "rotate(45deg)",
                 backgroundColor: nodeColor,
@@ -84,7 +83,6 @@ export function OreTimeline({
 
             <OreCard
               surface="panel"
-              spotlight
               header={
                 <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -95,7 +93,7 @@ export function OreTimeline({
                       <OreTag tone="neutral">{entry.channel.toUpperCase()}</OreTag>
                     )}
                     {entry.isLatest && <OreTag tone="realms">LATEST</OreTag>}
-                    <span className="text-sm sm:text-base font-medium text-white truncate">
+                    <span className="text-sm sm:text-base font-medium text-white break-words">
                       {entry.title}
                     </span>
                   </div>
@@ -136,7 +134,7 @@ export function OreTimeline({
                 )}
               </div>
             </OreCard>
-          </StaggerItem>
+          </div>
         );
       })}
     </div>

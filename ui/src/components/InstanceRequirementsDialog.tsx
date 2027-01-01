@@ -1,6 +1,5 @@
 import { View, signal } from "nsh";
 import {
-  Button,
   CalloutBanner,
   DescriptionList,
   Dialog,
@@ -15,6 +14,13 @@ import {
 } from "../bridge";
 import { useFocusScope, useFocusable } from "../focus";
 import { t } from "../i18n";
+import {
+  AdaptiveDialogActions,
+  type AdaptiveDialogAction,
+  adaptiveDialogFooterLayout,
+  adaptiveDialogMaxWidth,
+  isCompactLandscapeDialog,
+} from "./AdaptiveDialogFooter";
 
 interface InstanceRequirementsDialogProps {
   open: () => boolean;
@@ -135,137 +141,151 @@ export function InstanceRequirementsDialog(props: InstanceRequirementsDialogProp
     return inst;
   };
 
+  const reqActions = (): AdaptiveDialogAction[] => {
+    const list: AdaptiveDialogAction[] = [];
+    const inst = currentInstance();
+    if (inst && props.onDeploy) {
+      const isInstalling = inst.status === "installing";
+      const isVanilla = inst.loaderKind === "vanilla";
+      list.push({
+        focusProps: deployFocus,
+        variant: "primary",
+        isDisabled: isInstalling,
+        mobileFlex: 1.4,
+        mobileMinWidth: 140,
+        label: isInstalling
+          ? t("instances.requirements.deploying")
+          : inst.status === "ready"
+            ? isVanilla
+              ? t("instances.requirements.verify_repair_vanilla")
+              : t("instances.requirements.verify_repair_instance")
+            : isVanilla
+              ? t("instances.requirements.deploy_now_vanilla")
+              : t("instances.requirements.deploy_now_instance"),
+        onPress: () => props.onDeploy?.(inst.id),
+      });
+    }
+    list.push({
+      focusProps: closeReqFocus,
+      variant: "secondary",
+      mobileFlex: 0.9,
+      mobileMinWidth: 88,
+      label: t("common.close"),
+      onPress: props.onClose,
+    });
+    return list;
+  };
+
+  const renderRequirementsBody = () => (
+    <View class="flex-col gap-3 p-1">
+      {currentInstance() === null ? (
+        <CalloutBanner
+          tone="warning"
+          title={t("instances.requirements.no_instance_title")}
+          description={t("instances.requirements.no_instance_desc")}
+        />
+      ) : (
+        (() => {
+          const inst = currentInstance()!;
+          const rep = readiness();
+          const javaMajor =
+            rep?.requiredJavaMajor ?? requiredJavaMajorForVersion(inst.gameVersion);
+          const javaValue = rep?.javaReady
+            ? t("instances.requirements.java_ready_value", {
+                major: javaMajor,
+                version:
+                  rep.resolvedJavaVersion ??
+                  t("instances.requirements.java_local_binding"),
+              })
+            : t("instances.requirements.java_auto_value", { major: javaMajor });
+          return (
+            <View class="flex-col gap-3">
+              <DescriptionList
+                title={t("instances.requirements.list_title")}
+                bordered={true}
+              >
+                <StatItem
+                  label={t("instances.requirements.stat_name")}
+                  value={inst.name}
+                />
+                <StatItem
+                  label={t("instances.requirements.stat_version_engine")}
+                  value={`Java ${inst.gameVersion} (${inst.loaderKind})`}
+                  striped={true}
+                />
+                <StatItem
+                  label={t("instances.requirements.stat_java")}
+                  value={javaValue}
+                />
+                <StatItem
+                  label={t("instances.requirements.stat_memory")}
+                  value={`${inst.javaConfig?.memoryMaxMb ?? props.settings().defaultMemoryMaxMb} MB`}
+                  striped={true}
+                />
+                <StatItem
+                  label={t("instances.requirements.stat_integrity")}
+                  value={
+                    verifying()
+                      ? t("instances.requirements.checking_local_files")
+                      : statusText(inst.status, rep)
+                  }
+                />
+                {rep && rep.librariesTotal > 0 ? (
+                  <StatItem
+                    label={t("instances.requirements.stat_core_libs")}
+                    value={t("instances.requirements.core_libs_value", {
+                      client: rep.clientJarOk
+                        ? t("instances.requirements.client_ok")
+                        : t("instances.requirements.client_missing"),
+                      libsOk: rep.librariesOk,
+                      libsTotal: rep.librariesTotal,
+                      assetsOk: rep.assetsOk,
+                      assetsTotal: rep.assetsTotal,
+                    })}
+                    striped={true}
+                  />
+                ) : null}
+                <StatItem
+                  label={t("instances.requirements.stat_dir")}
+                  value={`instances/${inst.slug}`}
+                  striped={!(rep && rep.librariesTotal > 0)}
+                />
+              </DescriptionList>
+
+              <CalloutBanner
+                tone="info"
+                title={
+                  props.isSteamDeck
+                    ? t("instances.requirements.steam_deck_banner_title")
+                    : t("instances.requirements.cross_platform_banner_title")
+                }
+                description={t("instances.requirements.banner_desc")}
+              />
+            </View>
+          );
+        })()
+      )}
+    </View>
+  );
+
   return (
     <Dialog
       open={props.open()}
       title={t("instances.requirements.title")}
-      footerLayout="stacked"
+      footerLayout={adaptiveDialogFooterLayout()}
+      maxWidth={adaptiveDialogMaxWidth(560, 660)}
       onOpenChange={({ open }) => {
         if (!open) props.onClose();
       }}
-      footer={
-        <View class="flex-col gap-2 w-full">
-          {(() => {
-            const inst = currentInstance();
-            if (!inst || !props.onDeploy) return null;
-            const isInstalling = inst.status === "installing";
-            const isVanilla = inst.loaderKind === "vanilla";
-            return (
-              <Button
-                {...deployFocus}
-                variant="primary"
-                isDisabled={isInstalling}
-                onPress={() => props.onDeploy?.(inst.id)}
-              >
-                {isInstalling
-                  ? t("instances.requirements.deploying")
-                  : inst.status === "ready"
-                    ? isVanilla
-                      ? t("instances.requirements.verify_repair_vanilla")
-                      : t("instances.requirements.verify_repair_instance")
-                    : isVanilla
-                      ? t("instances.requirements.deploy_now_vanilla")
-                      : t("instances.requirements.deploy_now_instance")}
-              </Button>
-            );
-          })()}
-          <Button {...closeReqFocus} variant="secondary" onPress={props.onClose}>
-            {t("common.close")}
-          </Button>
-        </View>
-      }
+      footer={<AdaptiveDialogActions actions={reqActions} />}
     >
-      <ScrollArea maxHeight={340} accessibilityLabel={t("instances.requirements.scroll_a11y")}>
-        <View class="flex-col gap-3 p-1">
-          {currentInstance() === null ? (
-            <CalloutBanner
-              tone="warning"
-              title={t("instances.requirements.no_instance_title")}
-              description={t("instances.requirements.no_instance_desc")}
-            />
-          ) : (
-            (() => {
-              const inst = currentInstance()!;
-              const rep = readiness();
-              const javaMajor =
-                rep?.requiredJavaMajor ?? requiredJavaMajorForVersion(inst.gameVersion);
-              const javaValue = rep?.javaReady
-                ? t("instances.requirements.java_ready_value", {
-                    major: javaMajor,
-                    version:
-                      rep.resolvedJavaVersion ??
-                      t("instances.requirements.java_local_binding"),
-                  })
-                : t("instances.requirements.java_auto_value", { major: javaMajor });
-              return (
-                <View class="flex-col gap-3">
-                  <DescriptionList
-                    title={t("instances.requirements.list_title")}
-                    bordered={true}
-                  >
-                    <StatItem
-                      label={t("instances.requirements.stat_name")}
-                      value={inst.name}
-                    />
-                    <StatItem
-                      label={t("instances.requirements.stat_version_engine")}
-                      value={`Java ${inst.gameVersion} (${inst.loaderKind})`}
-                      striped={true}
-                    />
-                    <StatItem
-                      label={t("instances.requirements.stat_java")}
-                      value={javaValue}
-                    />
-                    <StatItem
-                      label={t("instances.requirements.stat_memory")}
-                      value={`${inst.javaConfig?.memoryMaxMb ?? props.settings().defaultMemoryMaxMb} MB`}
-                      striped={true}
-                    />
-                    <StatItem
-                      label={t("instances.requirements.stat_integrity")}
-                      value={
-                        verifying()
-                          ? t("instances.requirements.checking_local_files")
-                          : statusText(inst.status, rep)
-                      }
-                    />
-                    {rep && rep.librariesTotal > 0 ? (
-                      <StatItem
-                        label={t("instances.requirements.stat_core_libs")}
-                        value={t("instances.requirements.core_libs_value", {
-                          client: rep.clientJarOk
-                            ? t("instances.requirements.client_ok")
-                            : t("instances.requirements.client_missing"),
-                          libsOk: rep.librariesOk,
-                          libsTotal: rep.librariesTotal,
-                          assetsOk: rep.assetsOk,
-                          assetsTotal: rep.assetsTotal,
-                        })}
-                        striped={true}
-                      />
-                    ) : null}
-                    <StatItem
-                      label={t("instances.requirements.stat_dir")}
-                      value={`instances/${inst.slug}`}
-                      striped={!(rep && rep.librariesTotal > 0)}
-                    />
-                  </DescriptionList>
-
-                  <CalloutBanner
-                    tone="info"
-                    title={
-                      props.isSteamDeck
-                        ? t("instances.requirements.steam_deck_banner_title")
-                        : t("instances.requirements.cross_platform_banner_title")
-                    }
-                    description={t("instances.requirements.banner_desc")}
-                  />
-                </View>
-              );
-            })()
-          )}
-        </View>
-      </ScrollArea>
+      {isCompactLandscapeDialog() ? (
+        renderRequirementsBody()
+      ) : (
+        <ScrollArea maxHeight={340} accessibilityLabel={t("instances.requirements.scroll_a11y")}>
+          {renderRequirementsBody()}
+        </ScrollArea>
+      )}
     </Dialog>
   );
 }

@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod cache;
 pub mod config;
 pub mod db;
 pub mod domain;
@@ -14,7 +15,7 @@ use axum::{
     routing::get,
 };
 use serde_json::json;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{compression::CompressionLayer, cors::CorsLayer, trace::TraceLayer};
 
 use crate::state::AppState;
 
@@ -49,6 +50,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::public::router())
         .merge(routes::client::router())
         .merge(routes::admin::router(max_upload))
+        .layer(CompressionLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

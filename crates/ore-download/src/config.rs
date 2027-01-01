@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use ore_domain::{DownloadError, DownloadSettings, OreError, OreResult, ProxyMode};
 
-/// Default User-Agent header identifying OreLauncher.
-pub const USER_AGENT: &str = concat!("OreLauncher/", env!("CARGO_PKG_VERSION"), " (GPL-3.0-only)");
+/// Default User-Agent header identifying PiLauncher.
+pub const USER_AGENT: &str = concat!("PiLauncher/", env!("CARGO_PKG_VERSION"), " (GPL-3.0-only)");
 
 /// Minimum expected size before keeping resumable `.part` files across interruptions (4 MiB).
 pub const RESUME_MIN_SIZE_BYTES: u64 = 4 * 1024 * 1024;

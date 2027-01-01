@@ -14,6 +14,8 @@ import {
   useFocusable,
 } from "../focus";
 import { t } from "../i18n";
+import { scaled } from "../layout/uiScale";
+import { resolveInstanceLaunchCta } from "../utils/instanceVisuals";
 import { DownloadsPage } from "./DownloadsPage";
 import { EnvironmentSection } from "./instance-detail/EnvironmentSection";
 import { ExportSection } from "./instance-detail/ExportSection";
@@ -46,6 +48,13 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
   const DETAIL_SCOPE_ID = "instance_detail";
   const isSidebarNode = (nodeId: string) =>
     nodeId === "instance_detail.launch" || nodeId.startsWith("instance_detail.nav.");
+
+  const launchCta = () =>
+    resolveInstanceLaunchCta({
+      surface: "detail",
+      instance: store.instance(),
+      launching: store.launching(),
+    });
 
   useFocusScope({
     id: DETAIL_SCOPE_ID,
@@ -84,10 +93,7 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
         { action: "confirm", label: t("common.confirm") },
         {
           action: "primary_action",
-          label:
-            store.instance().status === "running"
-              ? t("instanceDetail.legend_quick_stop")
-              : t("instanceDetail.legend_quick_launch"),
+          label: launchCta().legendLabel,
         },
         {
           action: "back",
@@ -138,22 +144,20 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
           <View style={{ width: "100%", paddingTop: 2, paddingBottom: 4 }}>
             <Button
               {...detailLaunchFocus}
-              variant={store.instance().status === "running" ? "danger" : "realms"}
+              variant={launchCta().variant}
               size="md"
               fullWidth={true}
-              isLoading={store.launching()}
+              isLoading={launchCta().isLoading}
               prefix={
                 <OreIcon
-                  name={store.instance().status === "running" ? "square" : "play"}
-                  size={16}
-                  color="#FFFFFF"
+                  name={launchCta().icon}
+                  size={scaled(16)}
+                  color={launchCta().iconColor}
                 />
               }
               onPress={store.handleLaunchInstance}
             >
-              {store.instance().status === "running"
-                ? t("instanceDetail.cta_stop_game")
-                : t("instanceDetail.cta_launch_game")}
+              {launchCta().label}
             </Button>
           </View>
         }
@@ -198,9 +202,13 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
           </View>
         }
       >
-        {store.effectiveSection() === "logs" ? (
+        {store.effectiveSection() === "logs" || store.effectiveSection() === "export" ? (
           <View class="flex-1 flex-col w-full min-h-0">
-            <LogsSection store={store} />
+            {store.effectiveSection() === "logs" ? (
+              <LogsSection store={store} />
+            ) : (
+              <ExportSection store={store} />
+            )}
           </View>
         ) : (
           <ScrollArea accessibilityLabel={t("instanceDetail.content_scroll_a11y")}>
@@ -213,9 +221,6 @@ export function InstanceDetailPage(props: InstanceDetailPageProps) {
               ) : null}
               {store.effectiveSection() === "environment" ? (
                 <EnvironmentSection store={store} />
-              ) : null}
-              {store.effectiveSection() === "export" ? (
-                <ExportSection store={store} />
               ) : null}
               {store.effectiveSection() === "mods" ? (
                 <ModsSection store={store} />

@@ -1,10 +1,10 @@
 # Third-Party Notices & Attributions
 
-OreLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**.
+PiLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**.
 See [LICENSE](LICENSE) for full terms.
 
 This document acknowledges upstream open-source projects whose libraries, design systems,
-or architectural references contribute to OreLauncher.
+or architectural references contribute to PiLauncher.
 
 ---
 
@@ -19,10 +19,10 @@ or architectural references contribute to OreLauncher.
 
 ## 3. Modrinth Open-Source Packages (`modrinth/code`)
 - **Repository**: https://github.com/modrinth/code
-- **Modrinth Branding Notice**: OreLauncher does **not** use any Modrinth branding assets, logos,
+- **Modrinth Branding Notice**: PiLauncher does **not** use any Modrinth branding assets, logos,
   trademarks, or Modrinth-exclusive API Client IDs (`All rights reserved. © 2020-2025 Rinth, Inc.`).
 - **Modrinth Public API v2 (`https://api.modrinth.com/v2`)**:
-  - **Usage**: Live mod/shader/resourcepack/modpack catalog search, project details, version & dependency resolution, and verified CDN downloads via `crates/ore-market-modrinth` using OreLauncher's own `User-Agent` header. Zero Modrinth logos, trademarks, or proprietary brand assets are used.
+  - **Usage**: Live mod/shader/resourcepack/modpack catalog search, project details, version & dependency resolution, and verified CDN downloads via `crates/ore-market-modrinth` using PiLauncher's own `User-Agent` header. Zero Modrinth logos, trademarks, or proprietary brand assets are used.
 - **`daedalus`** (`packages/daedalus`):
   - **License**: MIT (Copyright © 2024 Rinth, Inc.)
   - **Usage**: Architectural reference for partial mod loader profile merging (`crates/ore-meta-mojang/src/loaders.rs` referencing `packages/daedalus/src/modded.rs`: Vanilla + Loader library override deduplication, `arguments.{jvm,game}` concatenation, and Forge/NeoForge `processors` + `data` models).
@@ -41,7 +41,7 @@ or architectural references contribute to OreLauncher.
 
 ## 5. Mojang Metadata & Minecraft Wiki Artwork
 - **Mojang Piston Meta**: Official Java Edition version catalog fetched from `https://piston-meta.mojang.com/mc/game/version_manifest_v2.json` via `crates/ore-meta-mojang`.
-- **Minecraft Wiki (`https://minecraft.wiki/`)**: Official update Key Artwork thumbnails resolved and locally cached via `crates/ore-meta-mojang` (`artwork.rs`) solely for displaying update cover previews. Minecraft is a trademark of Mojang Synergies AB; OreLauncher is an unofficial open-source launcher not affiliated with Mojang or Microsoft.
+- **Minecraft Wiki (`https://minecraft.wiki/`)**: Official update Key Artwork thumbnails resolved and locally cached via `crates/ore-meta-mojang` (`artwork.rs`) solely for displaying update cover previews. Minecraft is a trademark of Mojang Synergies AB; PiLauncher is an unofficial open-source launcher not affiliated with Mojang or Microsoft.
 
 ## 6. Fusion Pixel Font (`TakWolf/fusion-pixel-font`)
 - **Repository**: https://github.com/TakWolf/fusion-pixel-font
@@ -64,14 +64,18 @@ or architectural references contribute to OreLauncher.
 - **Usage**: Named landing-page and UI micro-interaction choreography vocabulary, timing, and easing inspiration adapted into `piportal/ore-ui-web` (`src/styles/motion.css`, `src/motion/primitives.tsx`) alongside `nsh-oreui` Bedrock 1.27 design tokens.
 
 ## 10. Android Minecraft Runtime & Controls Ecosystem References
-- **PojavLauncher (`PojavLauncherTeam/PojavLauncher`) & ZalithLauncher 2 (`ZalithLauncher/ZalithLauncher2`)**:
+- **PojavLauncher (`PojavLauncherTeam/PojavLauncher`) & ZalithLauncher 2 (`ZalithLauncher/ZalithLauncher2` v2.9.3)**:
   - **Repositories**: https://github.com/PojavLauncherTeam/PojavLauncher · https://github.com/ZalithLauncher/ZalithLauncher2
   - **License**: GNU GPL v3.0
-  - **Usage**: Architectural & protocol reference for Android bionic OpenJDK `dlopen(libjli.so) -> JLI_Launch(...)` launch sequencing (`platforms/android-runner/app/src/main/cpp/ore_jre_exec.cpp`, `JreLauncher.kt`), `ANativeWindow` surface handoff, POSIX `pipe()`/`dup2()` stdio capture, and community `controlDataList` touch layout JSON import (`ControlLayoutCodec.kt`). Zero upstream brand assets, package names, or proprietary identifiers are used.
+  - **Usage**: Open-source Android bionic OpenJDK JNI execution core (`libpojavexec.so`, `libpojavexec_awt.so`, `libawt_xawt.so`, `libawt_headless.so`, `libdriver_helper.so`, `liblinkerhook.so`, `libexithook.so`, `libbytehook.so`, `libjsound.so`, `libflite*.so`, `libunpack200.so`, JNA 5.19.1 `libjnidispatch.so`), `MioLibPatcher.jar` (GPL-3.0 JVM agent patching LWJGL native hash checks & Java 25 OSHI FFM libc calls on Android), and LWJGL 3.3.3 / 3.4.1 Android runtime bundles staged via `platforms/android-runner/sync-android-runtime.ps1`, alongside JNI bridge adapters (`CallbackBridge.java`, `ZLBridge.java`, `LoggerBridge.java`, `ZLNativeInvoker.java`, `SdlBridge.java`, `VMLauncher.java`) and community `controlDataList` touch layout JSON import (`ControlLayoutCodec.kt`). Zero upstream launcher UI, brand assets, or package identifiers are used.
+- **Simple DirectMedia Layer 3 (`libsdl-org/SDL` Android Java bindings & `libSDL3.so` / `libSDL2.so`)**:
+  - **Repository**: https://github.com/libsdl-org/SDL
+  - **License**: zlib License (with Android SDL3 surface/IME integration adapted from ZalithLauncher 2 under GNU GPL v3.0)
+  - **Usage**: `org.libsdl.app.*` Android Java bindings and `libSDL3.so` / `libSDL2.so` required by Minecraft 26.3+ / LWJGL 3.4.1 SDL3 windowing and input subsystems.
 - **Android OpenJDK Builds (`AngelAuraMC/angelauramc-openjdk-build` & `PojavLauncherTeam/android-openjdk-build-multiarch`)**:
   - **Repositories**: https://github.com/AngelAuraMC/angelauramc-openjdk-build · https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch
   - **License**: GNU GPL v2.0 with Classpath Exception
-  - **Usage**: Managed Android bionic OpenJDK 8/17/21/25 runtime downloads (`crates/ore-java/src/core/android_openjdk.rs` & `crates/ore-java/src/download.rs`), fetched on demand at runtime and never statically linked into OreLauncher.
+  - **Usage**: Managed Android bionic OpenJDK 8/17/21/25 runtime downloads (`crates/ore-java/src/core/android_openjdk.rs` & `crates/ore-java/src/download.rs`), fetched on demand at runtime and never statically linked into PiLauncher.
 - **MobileGlues & GL4ES**:
   - **Usage**: Dynamically loaded OpenGL-to-GLES renderer targets registered in `RendererRegistry.kt` (`libmobileglues.so` for modern Minecraft 1.17–1.21+ over GLES 3.2; `libgl4es_114.so` MIT-licensed legacy fallback for Minecraft 1.7.10–1.16.5).
 - **TouchController (`TouchController/TouchController`)**:

@@ -14,7 +14,7 @@ use ore_domain::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{ExportInstanceRequest, PackTransferService};
+use super::{ExportExtraDirInput, ExportInstanceRequest, PackTransferService};
 use crate::services::{TaskSpec, TaskStepSpec};
 
 /// Top-level directories always excluded from export preview & packaging.
@@ -112,6 +112,45 @@ impl PackTransferService {
             indexed_mod_count,
             total_mod_count,
         })
+    }
+
+    /// Inspects a user-picked extra directory so the Export UI can show its sanitized folder name,
+    /// exact file count, and byte size before bundling it into `overrides/<folder>/`.
+    pub async fn inspect_extra_export_dir(&self, source_dir: &Path) -> OreResult<ExportFileNode> {
+        let dir = source_dir.to_path_buf();
+        let err_dir = dir.clone();
+        tokio::task::spawn_blocking(move || {
+            if !dir.is_dir() {
+                return Err(OreError::Validation(format!(
+                    "Selected extra directory does not exist: {}",
+                    dir.display()
+                )));
+            }
+            let raw_name = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("extra");
+            let clean = sanitize_relative_path(raw_name)?;
+            let target_rel = clean.to_string_lossy().replace('\\', "/");
+            let (file_count, size_bytes) = measure_export_dir_safe(&dir);
+            Ok(ExportFileNode {
+                relative_path: target_rel.clone(),
+                label: target_rel,
+                is_dir: true,
+                file_count,
+                size_bytes,
+                default_selected: true,
+            })
+        })
+        .await
+        .map_err(|err| {
+            OreError::Storage(StorageError::Io {
+                path: err_dir,
+                message: format!("extra directory inspection failed: {err}"),
+            })
+        })?
     }
 
     /// Exports an existing instance into `.pipack`, `.mrpack`, CurseForge `.zip`, MultiMC `.zip`,
@@ -212,8 +251,23 @@ impl PackTransferService {
 
         let scan_dir = instance_dir.to_path_buf();
         let scan_selected = selected_set.clone();
+        let scan_extra = req.extra_dirs.clone();
         let all_files = tokio::task::spawn_blocking(move || {
-            collect_selected_files_blocking(&scan_dir, &scan_selected)
+            let mut collected = collect_selected_files_blocking(&scan_dir, &scan_selected)?;
+            let mut seen: HashSet<String> = collected
+                .iter()
+                .map(|(rel, _)| rel.to_string_lossy().replace('\\', "/"))
+                .collect();
+            for extra in &scan_extra {
+                for (rel, abs) in collect_extra_dir_files_blocking(extra) {
+                    let key = rel.to_string_lossy().replace('\\', "/");
+                    if seen.insert(key) {
+                        collected.push((rel, abs));
+                    }
+                }
+            }
+            collected.sort_by(|a, b| a.0.cmp(&b.0));
+            Ok::<_, OreError>(collected)
         })
         .await
         .map_err(|err| {
@@ -650,6 +704,69 @@ fn collect_all_files_under_blocking(root: &Path) -> Vec<(PathBuf, PathBuf)> {
                 continue;
             };
             if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(p);
+            } else if meta.is_file()
+                && let Ok(rel) = p.strip_prefix(root)
+            {
+                out.push((rel.to_path_buf(), p));
+            }
+        }
+    }
+    out
+}
+
+fn measure_export_dir_safe(dir: &Path) -> (u32, u64) {
+    let mut count: u32 = 0;
+    let mut bytes: u64 = 0;
+    for (_, abs) in collect_safe_files_under_blocking(dir) {
+        if let Ok(meta) = std::fs::symlink_metadata(&abs) {
+            count = count.saturating_add(1);
+            bytes = bytes.saturating_add(meta.len());
+        }
+    }
+    (count, bytes)
+}
+
+fn collect_extra_dir_files_blocking(extra: &ExportExtraDirInput) -> Vec<(PathBuf, PathBuf)> {
+    let Ok(clean_top) = sanitize_relative_path(extra.target_relative_dir.trim()) else {
+        return Vec::new();
+    };
+    if !extra.source_dir.is_dir() {
+        return Vec::new();
+    }
+    collect_safe_files_under_blocking(&extra.source_dir)
+        .into_iter()
+        .map(|(sub_rel, abs)| (clean_top.join(sub_rel), abs))
+        .collect()
+}
+
+fn collect_safe_files_under_blocking(root: &Path) -> Vec<(PathBuf, PathBuf)> {
+    if !root.is_dir() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&cur) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let lower_name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if lower_name.starts_with('.') || is_sensitive_filename(&lower_name) {
                 continue;
             }
             if meta.is_dir() {

@@ -125,7 +125,7 @@ export function OreCalloutBanner({
 }: OreCalloutBannerProps) {
   return (
     <div
-      className={`ore-surface-raised mp-wipe-right flex flex-wrap items-center justify-between gap-3 px-4 py-3 ${className}`}
+      className={`ore-surface-raised flex flex-wrap items-center justify-between gap-3 px-4 py-3 ${className}`}
       style={{ borderLeft: `6px solid ${CALLOUT_ACCENT[tone]}` }}
     >
       <div className="min-w-0 flex-1">

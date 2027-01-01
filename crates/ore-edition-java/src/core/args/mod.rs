@@ -1,4 +1,4 @@
-﻿//! Pure, deterministic Minecraft: Java Edition JVM and game argument builder.
+//! Pure, deterministic Minecraft: Java Edition JVM and game argument builder.
 //!
 //! # Attribution & License
 //! Mojang placeholder substitution (`${natives_directory}`, `${classpath}`, `${auth_player_name}`,
@@ -24,8 +24,11 @@ use ore_domain::{
 };
 use ore_ports::{JavaLaunchMetadata, LaunchCommandSpec};
 
-/// Placeholder classpath token replaced by Android's `JreLauncher` with the bundled LWJGL3 bridge JAR.
+/// Placeholder classpath token replaced by Android's `JreLauncher` with the version-matched Android LWJGL3 JAR classpath (`3.3.3` or `3.4.1`).
 pub const ANDROID_LWJGL_BRIDGE_PLACEHOLDER: &str = "${ore_android_lwjgl_jar}";
+
+/// Placeholder LWJGL native library directory resolved by Android's `JreLauncher` (`app_runtime/lwjgl/<ver>/natives/arm64`).
+pub const ANDROID_LWJGL_NATIVES_DIR_PLACEHOLDER: &str = "${ore_android_lwjgl_natives_dir}";
 
 /// Placeholder native library directory resolved by Android's `JreLauncher` (`nativeLibraryDir`).
 pub const ANDROID_NATIVE_LIB_DIR_PLACEHOLDER: &str = "${ore_android_native_lib_dir}";
@@ -102,11 +105,8 @@ pub fn build_launch_command(input: &JavaLaunchBuildInput<'_>) -> OreResult<Launc
     }
 
     let cp_sep = input.target_os.classpath_separator();
-    let classpath = build_classpath_string(
-        &input.metadata.classpath_entries,
-        input.target_os,
-        cp_sep,
-    );
+    let classpath =
+        build_classpath_string(&input.metadata.classpath_entries, input.target_os, cp_sep);
 
     let natives_dir = if input.target_os == LaunchTargetOs::Android {
         ANDROID_NATIVE_LIB_DIR_PLACEHOLDER.to_owned()
@@ -161,23 +161,31 @@ pub fn build_launch_command(input: &JavaLaunchBuildInput<'_>) -> OreResult<Launc
                 .replace("${natives_directory}", &natives_dir)
                 .replace("${library_directory}", &libraries_dir)
                 .replace("${classpath_separator}", cp_sep)
-                .replace("${launcher_name}", "OreLauncher")
+                .replace("${launcher_name}", "PiLauncher")
                 .replace("${launcher_version}", input.launcher_version)
                 .replace("${version_name}", &input.metadata.version_id)
                 .replace("${classpath}", &classpath);
             if resolved.is_empty() {
                 continue;
             }
-            if input.target_os == LaunchTargetOs::Android
-                && is_desktop_only_jvm_arg_for_android(&resolved)
-            {
-                continue;
+            if input.target_os == LaunchTargetOs::Android {
+                if is_desktop_only_jvm_arg_for_android(&resolved) {
+                    continue;
+                }
+                // MC 26.2+ emits an absolute `-Djava.library.path=...` pointing to desktop natives;
+                // redirect it to Android's resolved native library directory placeholder.
+                if resolved.starts_with("-Djava.library.path=") {
+                    jvm_args.push(format!(
+                        "-Djava.library.path={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"
+                    ));
+                    continue;
+                }
             }
             jvm_args.push(resolved);
         }
     } else {
         jvm_args.push(format!("-Djava.library.path={natives_dir}"));
-        jvm_args.push("-Dminecraft.launcher.brand=OreLauncher".to_owned());
+        jvm_args.push("-Dminecraft.launcher.brand=PiLauncher".to_owned());
         jvm_args.push(format!(
             "-Dminecraft.launcher.version={}",
             input.launcher_version
@@ -442,9 +450,31 @@ fn is_desktop_only_jvm_arg_for_android(arg: &str) -> bool {
         || arg.starts_with("-Dos.name=Windows")
         || arg.starts_with("-Dos.version=")
         || arg.starts_with("-Dorg.lwjgl.librarypath=")
+        || arg.starts_with("-Dorg.lwjgl.system.SharedLibraryExtractPath")
         || arg.starts_with("-Dorg.lwjgl.glfw.libname=")
         || arg.starts_with("-Dorg.lwjgl.opengl.libname=")
         || arg.starts_with("-Dorg.lwjgl.openal.libname=")
+}
+
+fn detect_android_lwjgl_bundle_version(metadata: &JavaLaunchMetadata) -> &'static str {
+    let has_lwjgl_34 = metadata.classpath_entries.iter().any(|p| {
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        name.starts_with("lwjgl-3.4.") || name.starts_with("lwjgl-glfw-3.4.")
+    });
+    if has_lwjgl_34 {
+        return "3.4.1";
+    }
+    let major = metadata
+        .version_id
+        .split('.')
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(1);
+    if major >= 26 { "3.4.1" } else { "3.3.3" }
 }
 
 fn android_renderer_gl_lib(renderer_id: &str) -> &'static str {
@@ -475,10 +505,38 @@ fn inject_android_jvm_properties(
             "-Dorg.lwjgl.openal.libname=libopenal.so".to_owned(),
         ),
         (
-            "-Dorg.lwjgl.librarypath=",
-            format!("-Dorg.lwjgl.librarypath={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"),
+            "-Dorg.lwjgl.vulkan.libname=",
+            "-Dorg.lwjgl.vulkan.libname=libvulkan.so".to_owned(),
         ),
-        ("-Djava.awt.headless=", "-Djava.awt.headless=true".to_owned()),
+        (
+            "-Dorg.lwjgl.librarypath=",
+            format!("-Dorg.lwjgl.librarypath={ANDROID_LWJGL_NATIVES_DIR_PLACEHOLDER}"),
+        ),
+        (
+            "-Djna.boot.library.path=",
+            format!("-Djna.boot.library.path={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"),
+        ),
+        ("-Dglfwstub.initEgl=", "-Dglfwstub.initEgl=false".to_owned()),
+        (
+            "-Dfml.earlyprogresswindow=",
+            "-Dfml.earlyprogresswindow=false".to_owned(),
+        ),
+        (
+            "-Dloader.disable_forked_guis=",
+            "-Dloader.disable_forked_guis=true".to_owned(),
+        ),
+        (
+            "-Djdk.lang.Process.launchMechanism=",
+            "-Djdk.lang.Process.launchMechanism=FORK".to_owned(),
+        ),
+        (
+            "-Dsodium.checks.issue2561=",
+            "-Dsodium.checks.issue2561=false".to_owned(),
+        ),
+        (
+            "-Djava.awt.headless=",
+            "-Djava.awt.headless=true".to_owned(),
+        ),
     ];
     for (prefix, full_arg) in required {
         if !jvm_args.iter().any(|existing| existing.starts_with(prefix)) {
@@ -494,7 +552,9 @@ fn populate_android_env(
 ) {
     let renderer_id = android_cfg.renderer_id.as_str();
     let gl_lib = android_renderer_gl_lib(renderer_id);
+    let lwjgl_ver = detect_android_lwjgl_bundle_version(metadata);
     env.insert("ORE_ANDROID_RENDERER".to_owned(), renderer_id.to_owned());
+    env.insert("ORE_ANDROID_LWJGL_VERSION".to_owned(), lwjgl_ver.to_owned());
     env.insert(
         "ORE_ANDROID_RESOLUTION_SCALE_PCT".to_owned(),
         android_cfg.resolution_scale_pct.to_string(),
@@ -516,17 +576,29 @@ fn populate_android_env(
         metadata.loader_kind.as_str().to_owned(),
     );
     env.insert("LIBGL_NAME".to_owned(), gl_lib.to_owned());
+    env.insert("ALSOFT_DRIVERS".to_owned(), "opensl".to_owned());
 
     match renderer_id {
         ANDROID_RENDERER_MOBILEGLUES => {
-            env.insert("MG_ENABLE_ANGLE".to_owned(), "0".to_owned());
+            env.insert(
+                "POJAV_RENDERER".to_owned(),
+                "opengles3_mobileglues".to_owned(),
+            );
+            env.insert("LIBGL_ES".to_owned(), "3".to_owned());
+            env.insert("LIBGL_EGL".to_owned(), "libmobileglues.so".to_owned());
+            env.insert("MG_COUNT_LAUNCH".to_owned(), "1".to_owned());
         }
         ANDROID_RENDERER_GL4ES => {
+            env.insert("POJAV_RENDERER".to_owned(), "opengles2".to_owned());
             env.insert("LIBGL_ES".to_owned(), "2".to_owned());
             env.insert("LIBGL_MIPMAP".to_owned(), "3".to_owned());
             env.insert("LIBGL_NORMALIZE".to_owned(), "1".to_owned());
+            env.insert("LIBGL_NOINTOVLHACK".to_owned(), "1".to_owned());
+            env.insert("LIBGL_NOERROR".to_owned(), "1".to_owned());
         }
-        _ => {}
+        _ => {
+            env.insert("POJAV_RENDERER".to_owned(), "opengles3".to_owned());
+        }
     }
 }
 

@@ -134,13 +134,10 @@ impl LauncherInstances {
                 )),
             };
             let touch_control_mode = match java_patch.android_touch_control_mode {
-                Some(raw) if !raw.trim().is_empty() => {
-                    Some(
-                        ore_domain::AndroidTouchControlMode::parse_str(&raw).ok_or_else(|| {
-                            format!("unsupported android_touch_control_mode: {raw}")
-                        })?,
-                    )
-                }
+                Some(raw) if !raw.trim().is_empty() => Some(
+                    ore_domain::AndroidTouchControlMode::parse_str(&raw)
+                        .ok_or_else(|| format!("unsupported android_touch_control_mode: {raw}"))?,
+                ),
                 _ => None,
             };
             let gamepad_in_game_mode = match java_patch.android_gamepad_in_game_mode {

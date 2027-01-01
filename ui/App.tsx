@@ -92,7 +92,6 @@ export default function App() {
     openInstanceDetailSection,
     handleDeployInstance,
     handleCancelDeployInstance,
-    handleCreateQuickInstance,
     handleCreateCustomInstance,
     handleUpdateInstance,
     handleDeleteInstance,
@@ -173,8 +172,6 @@ export default function App() {
                   metrics={metrics}
                   isSteamDeck={platformInfo.isSteamDeck}
                   onSelectInstance={(id) => selectedInstanceId.set(id)}
-                  onCreateInstance={handleCreateQuickInstance}
-                  onDeleteInstance={handleDeleteInstance}
                   onDeployInstance={(id) => handleDeployInstance(id, true)}
                   onLaunchInstance={handleLaunchInstance}
                   onStopInstance={handleStopInstance}
@@ -399,7 +396,7 @@ export default function App() {
 mount(() => (
   <Window
     id="main"
-    title="OreLauncher"
+    title="PiLauncher"
     size={{ width: 1280, height: 800 }}
     minSize={{ width: 1280, height: 800 }}
     titleBar={{ style: "hidden", height: TITLE_BAR_HEIGHT_DESKTOP }}

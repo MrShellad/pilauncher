@@ -1,6 +1,12 @@
 import { Text, View } from "nsh";
 import { Button, Dialog, TextField } from "nsh-oreui";
 import {
+  AdaptiveDialogActions,
+  type AdaptiveDialogAction,
+  adaptiveDialogFooterLayout,
+  adaptiveDialogMaxWidth,
+} from "../../components/AdaptiveDialogFooter";
+import {
   useFocusScope,
   useFocusable,
   useTextFieldFocus,
@@ -14,23 +20,6 @@ import {
 import type { MarketplaceStore } from "./marketplaceState";
 
 const SEARCH_SCOPE_ID = "dialog.market_search";
-
-function MarketSearchClearButton(props: { onPress: () => void }) {
-  const clearFocus = useFocusable(SEARCH_SCOPE_ID, "market_search.clear", {
-    onActivate: props.onPress,
-  });
-  return (
-    <Button
-      {...clearFocus}
-      variant="neutral"
-      size="md"
-      fullWidth={true}
-      onPress={props.onPress}
-    >
-      {t("market.search_dialog.clear_query")}
-    </Button>
-  );
-}
 
 function MarketSearchChipButton(props: {
   index: number;
@@ -86,15 +75,57 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
     () => store.searchDialogOpen(),
   );
 
+  const clearSearch = () => {
+    store.setSearchQuery("");
+    store.setSearchDialogOpen(false);
+    store.submitSearch();
+  };
+
   const inputFocus = useTextFieldFocus(SEARCH_SCOPE_ID, "market_search.input", {
     autoFocus: true,
   });
   const submitFocus = useFocusable(SEARCH_SCOPE_ID, "market_search.submit", {
     onActivate: confirmSearch,
   });
+  const clearFocus = useFocusable(SEARCH_SCOPE_ID, "market_search.clear", {
+    isDisabled: () => store.searchQuery().trim().length === 0,
+    onActivate: clearSearch,
+  });
   const closeFocus = useFocusable(SEARCH_SCOPE_ID, "market_search.close", {
     onActivate: () => store.setSearchDialogOpen(false),
   });
+
+  const searchActions = (): AdaptiveDialogAction[] => {
+    const list: AdaptiveDialogAction[] = [
+      {
+        focusProps: submitFocus,
+        variant: "primary",
+        label: t("market.search_dialog.submit"),
+        mobileFlex: 1.3,
+        mobileMinWidth: 112,
+        onPress: confirmSearch,
+      },
+    ];
+    if (store.searchQuery().trim().length > 0) {
+      list.push({
+        focusProps: clearFocus,
+        variant: "neutral",
+        label: t("market.search_dialog.clear_query"),
+        mobileFlex: 1.1,
+        mobileMinWidth: 108,
+        onPress: clearSearch,
+      });
+    }
+    list.push({
+      focusProps: closeFocus,
+      variant: "secondary",
+      label: t("common.close"),
+      mobileFlex: 0.9,
+      mobileMinWidth: 84,
+      onPress: () => store.setSearchDialogOpen(false),
+    });
+    return list;
+  };
 
   return (
     <Dialog
@@ -109,39 +140,10 @@ export function MarketSearchDialog(props: { store: MarketplaceStore }) {
           ? t("market.search_dialog.desc_modpack")
           : t("market.search_dialog.desc_default")
       }
-      footerLayout="stacked"
+      footerLayout={adaptiveDialogFooterLayout()}
+      maxWidth={adaptiveDialogMaxWidth(520, 620)}
       onOpenChange={({ open }) => store.setSearchDialogOpen(open)}
-      footer={
-        <View class="flex-col gap-2 w-full">
-          <Button
-            {...submitFocus}
-            variant="primary"
-            size="md"
-            fullWidth={true}
-            onPress={confirmSearch}
-          >
-            {t("market.search_dialog.submit")}
-          </Button>
-          {store.searchQuery().trim().length > 0 ? (
-            <MarketSearchClearButton
-              onPress={() => {
-                store.setSearchQuery("");
-                store.setSearchDialogOpen(false);
-                store.submitSearch();
-              }}
-            />
-          ) : null}
-          <Button
-            {...closeFocus}
-            variant="secondary"
-            size="md"
-            fullWidth={true}
-            onPress={() => store.setSearchDialogOpen(false)}
-          >
-            {t("common.close")}
-          </Button>
-        </View>
-      }
+      footer={<AdaptiveDialogActions actions={searchActions} />}
     >
       <View class="flex-col gap-3 w-full">
         <TextField

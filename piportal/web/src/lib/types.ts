@@ -67,11 +67,12 @@ export interface ReleaseDto {
   id: string;
   version: string;
   channel: "stable" | "beta" | "alpha";
-  status: "draft" | "published" | "yanked";
+  status: "draft" | "scheduled" | "published" | "yanked";
   title: string;
   changelog_md: string;
   min_supported_version?: string | null;
   is_latest: boolean;
+  scheduled_publish_at?: string | null;
   published_at?: string | null;
   created_at: string;
   artifacts: ReleaseArtifactDto[];
@@ -192,4 +193,77 @@ export interface AuditLogItem {
   target_id: string;
   detail: string;
   created_at: string;
+}
+
+export interface FeedbackItemDto {
+  id: string;
+  install_id?: string | null;
+  category: "bug" | "feature" | "performance" | "handheld" | "other" | string;
+  title: string;
+  message: string;
+  rating?: number | null;
+  status: "open" | "triaged" | "resolved" | "closed" | string;
+  admin_note?: string | null;
+  app_version?: string | null;
+  channel?: string | null;
+  os?: string | null;
+  arch?: string | null;
+  device_form_factor?: string | null;
+  is_steam_deck: boolean;
+  locale?: string | null;
+  contact?: string | null;
+  diagnostics_summary?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackListResponse {
+  total: number;
+  open_count: number;
+  average_rating?: number | null;
+  items: FeedbackItemDto[];
+}
+
+export interface AnalyticsTimelinePoint {
+  date: string;
+  downloads: number;
+  activations: number;
+  dau: number;
+  feedbacks: number;
+  hardware_submissions: number;
+}
+
+export interface ReleaseDownloadStat {
+  version: string;
+  channel: string;
+  downloads: number;
+  artifact_count: number;
+}
+
+export interface ComprehensiveAnalyticsDto {
+  window_days: number;
+  generated_at: string;
+  total_downloads: number;
+  window_downloads: number;
+  total_activations: number;
+  today_activations: number;
+  dau: number;
+  wau: number;
+  mau: number;
+  steam_deck_count: number;
+  activation_conversion_percent: number;
+  total_feedbacks: number;
+  open_feedbacks: number;
+  average_rating?: number | null;
+  total_hardware_submissions: number;
+  timeline: AnalyticsTimelinePoint[];
+  downloads_by_os: DistributionItem[];
+  downloads_by_arch: DistributionItem[];
+  downloads_by_release: ReleaseDownloadStat[];
+  activations_by_os: DistributionItem[];
+  activations_by_version: DistributionItem[];
+  activations_by_form_factor: DistributionItem[];
+  feedback_by_category: DistributionItem[];
+  feedback_by_status: DistributionItem[];
+  feedback_by_os: DistributionItem[];
 }

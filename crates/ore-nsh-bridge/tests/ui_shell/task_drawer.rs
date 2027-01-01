@@ -6,7 +6,9 @@
 
 use nsh_testing::Headless;
 
-use crate::harness::{TestResult, acquire_session, press_bounds, start_desktop_app, tick_ms};
+use crate::harness::{
+    TestResult, acquire_session, compiled_bundle, press_bounds, start_desktop_app, tick_ms,
+};
 
 #[test]
 fn task_drawer_opens_from_bottom_shows_multistep_pipeline_and_navigates_to_network_settings()
@@ -17,8 +19,8 @@ fn task_drawer_opens_from_bottom_shows_multistep_pipeline_and_navigates_to_netwo
     assert_no_titlebar_or_idle_bottom_bar(&app)?;
     assert_empty_drawer_header_and_controls(&mut app)?;
 
-    // Close the empty drawer so we can verify the dynamic bottom task bar on active downloads.
-    app.press("label:关闭任务管理")?;
+    // Close the empty drawer via header `✕` so we can verify the dynamic bottom task bar on active downloads.
+    app.press("text:✕")?;
     tick_ms(&mut app, 260)?;
 
     let sample_task_id = uuid::Uuid::new_v4();
@@ -126,8 +128,7 @@ fn localized_backend_task_snapshot_switches_live_between_zh_cn_and_en() -> TestR
     app.settle();
     for expected in [
         "部署 Survival 1.21.4",
-        "✓ 拉取清单",
-        "核心与依赖",
+        "步骤 2/2 · 核心与依赖",
         "正在检查匹配的 Java 21 运行时...",
     ] {
         assert!(
@@ -136,9 +137,19 @@ fn localized_backend_task_snapshot_switches_live_between_zh_cn_and_en() -> TestR
             app.screen().texts()
         );
     }
+    app.press("text:详情")?;
+    app.settle();
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("✓ 拉取清单")),
+        "Expanded details must show localized completed step `✓ 拉取清单`; on screen: {:?}",
+        app.screen().texts()
+    );
 
     // Close drawer, switch app locale to English live in Settings, and reopen TaskDrawer.
-    app.press("label:关闭任务管理")?;
+    app.press("text:✕")?;
     tick_ms(&mut app, 260)?;
     app.press("text:设置")?;
     app.settle();
@@ -149,8 +160,7 @@ fn localized_backend_task_snapshot_switches_live_between_zh_cn_and_en() -> TestR
     app.settle();
     for expected in [
         "Deploy Survival 1.21.4",
-        "✓ Fetch Manifest",
-        "Core & Libraries",
+        "Step 2/2 · Core & Libraries",
         "Checking compatible Java 21 runtime...",
     ] {
         assert!(
@@ -159,6 +169,14 @@ fn localized_backend_task_snapshot_switches_live_between_zh_cn_and_en() -> TestR
             app.screen().texts()
         );
     }
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("✓ Fetch Manifest")),
+        "Expanded details must live-switch to `✓ Fetch Manifest` under en; on screen: {:?}",
+        app.screen().texts()
+    );
 
     complete_and_clear_task(task_id)?;
     tick_ms(&mut app, 350)?;
@@ -189,10 +207,7 @@ fn assert_empty_drawer_header_and_controls(app: &mut Headless) -> TestResult {
         .screen()
         .layout("text:队列空闲")?
         .ok_or("Bottom TaskDrawer header must display status badge `队列空闲`")?;
-    let counts = app
-        .screen()
-        .layout("text:全部 0 · 完成 0 · 异常 0")?
-        .ok_or("Bottom TaskDrawer header must display queue summary counts")?;
+    let net_btn = press_bounds(app, "text:下载与网络设置")?;
     assert!(
         status.bounds.origin.y.0 > 240.0,
         "Bottom-anchored TaskDrawer must rise from the lower portion of the 800pt viewport, got status y={:.1}pt",
@@ -201,28 +216,34 @@ fn assert_empty_drawer_header_and_controls(app: &mut Headless) -> TestResult {
 
     let header_cy = close_x.bounds.origin.y.0 + close_x.bounds.size.height.0 * 0.5;
     let status_cy = status.bounds.origin.y.0 + status.bounds.size.height.0 * 0.5;
-    let counts_cy = counts.bounds.origin.y.0 + counts.bounds.size.height.0 * 0.5;
+    let net_cy = net_btn.origin.y.0 + net_btn.size.height.0 * 0.5;
     assert!(
-        (header_cy - status_cy).abs() <= 16.0 && (header_cy - counts_cy).abs() <= 16.0,
-        "Queue telemetry must live inline inside the Drawer header alongside `✕`: header_y={header_cy:.1}, status_y={status_cy:.1}, counts_y={counts_cy:.1}"
+        (header_cy - status_cy).abs() <= 16.0 && (header_cy - net_cy).abs() <= 16.0,
+        "Queue status & network shortcut must live inline inside the Drawer header alongside `✕`: header_y={header_cy:.1}, status_y={status_cy:.1}, net_y={net_cy:.1}"
     );
-    for expected in [
-        "队列空闲",
-        "全部 0 · 完成 0 · 异常 0",
-        "当前没有进行中的后台任务",
-        "下载与网络设置",
-    ] {
+    for expected in ["队列空闲", "当前没有进行中的后台任务", "下载与网络设置"]
+    {
         assert!(
             app.screen().layout(&format!("text:{expected}"))?.is_some(),
             "Bottom TaskDrawer must render `{expected}`"
         );
     }
-    for removed in ["进行中", "已完成", "异常 / 失败", "刷新"] {
+    for removed in [
+        "全部 0 · 完成 0 · 异常 0",
+        "进行中",
+        "已完成",
+        "异常 / 失败",
+        "刷新",
+    ] {
         assert!(
             app.screen().layout(&format!("text:{removed}"))?.is_none(),
             "Bottom TaskDrawer must not render removed control `{removed}`"
         );
     }
+    assert!(
+        app.screen().layout("label:关闭任务管理")?.is_none(),
+        "Bottom TaskDrawer footer must not render a duplicate bottom `关闭` button"
+    );
     Ok(())
 }
 
@@ -265,10 +286,7 @@ fn assert_extracting_telemetry(app: &Headless) -> TestResult {
     for expected in [
         "1 运行中 · 解压中",
         "安装 Java 21 (Adoptium)",
-        "✓ 解析源",
-        "✓ 下载",
-        "校验与解压",
-        "探测注册",
+        "步骤 3/4 · 校验与解压",
         "已解压 184 / 420 项",
     ] {
         assert!(
@@ -286,29 +304,35 @@ fn assert_extracting_telemetry(app: &Headless) -> TestResult {
         "Non-transfer extracting phase must never display misleading `0 B/s`"
     );
 
-    // Scroll viewport must sit flush edge-to-edge against the Drawer header & footer dividers
+    // Scroll viewport must sit flush edge-to-edge against the Drawer header & slim footer dividers
     // (no floating 16pt clipping gap above or below scrolled task cards).
     let scroll_bounds = app
         .screen()
         .layout("label:任务管理列表")?
         .ok_or("missing `label:任务管理列表` scroll viewport")?
         .bounds;
-    let header_status = app
+    let header_net_btn = press_bounds(app, "text:下载与网络设置")?;
+    let footer_text = app
         .screen()
-        .layout("text:1 运行中 · 解压中")?
-        .ok_or("missing header status text")?
+        .texts()
+        .into_iter()
+        .find(|t| t.contains("并发") && t.contains("写入"))
+        .ok_or("missing slim footer concurrency telemetry text")?;
+    let footer_status = app
+        .screen()
+        .layout(&format!("text:{footer_text}"))?
+        .ok_or("missing slim footer concurrency telemetry bounds")?
         .bounds;
-    let footer_settings_btn = press_bounds(app, "text:下载与网络设置")?;
     let scroll_top = scroll_bounds.origin.y.0;
     let scroll_bottom = scroll_bounds.origin.y.0 + scroll_bounds.size.height.0;
-    let header_to_scroll = scroll_top - (header_status.origin.y.0 + header_status.size.height.0);
-    let scroll_to_footer = footer_settings_btn.origin.y.0 - scroll_bottom;
+    let header_to_scroll = scroll_top - (header_net_btn.origin.y.0 + header_net_btn.size.height.0);
+    let scroll_to_footer = footer_status.origin.y.0 - scroll_bottom;
     assert!(
         scroll_bounds.origin.x.0 <= 2.0 && scroll_bounds.size.width.0 >= 1270.0,
         "TaskDrawer scroll viewport must span flush edge-to-edge: {scroll_bounds:?}"
     );
     assert!(
-        header_to_scroll <= 22.0 && scroll_to_footer <= 18.0,
+        header_to_scroll <= 20.0 && scroll_to_footer <= 24.0,
         "TaskDrawer scroll viewport must clip flush against header & footer borders without outer 16pt gap: header_to_scroll={header_to_scroll:.1}pt, scroll_to_footer={scroll_to_footer:.1}pt, scroll={scroll_bounds:?}"
     );
     Ok(())
@@ -326,13 +350,16 @@ fn assert_live_tick_preserves_node_ids(app: &mut Headless, task_id: uuid::Uuid) 
 
     app.press("text:详情")?;
     app.settle();
+    let expanded_texts = app.screen().texts();
     assert!(
         app.screen().layout("text:收起详情")?.is_some()
             && app
                 .screen()
                 .layout(&format!("text:任务 ID：{task_id}"))?
-                .is_some(),
-        "Clicking `详情` must expand the task detail pane on the very first click"
+                .is_some()
+            && expanded_texts.iter().any(|t| t.contains("✓ 解析源"))
+            && expanded_texts.iter().any(|t| t.contains("探测注册")),
+        "Clicking `详情` must expand the full step list and task detail pane on the very first click"
     );
 
     ore_nsh_bridge::record_task_snapshot_for_test(make_extracting_snapshot(
@@ -399,7 +426,7 @@ fn assert_network_shortcut_and_close_animation(app: &mut Headless) -> TestResult
         app.screen().layout("text:下载与网络设置")?.is_some(),
         "TaskDrawer must be summonable from Settings screen via BottomTaskBar as well"
     );
-    app.press("label:关闭任务管理")?;
+    app.press("text:✕")?;
     app.settle();
     assert!(
         app.screen().layout("text:下载与网络设置")?.is_some(),
@@ -408,8 +435,177 @@ fn assert_network_shortcut_and_close_animation(app: &mut Headless) -> TestResult
     tick_ms(app, 260)?;
     assert!(
         app.screen().layout("text:下载与网络设置")?.is_none(),
-        "Pressing `关闭` must unmount the bottom TaskDrawer after the exit animation completes"
+        "Pressing header `✕` must unmount the bottom TaskDrawer after the exit animation completes"
     );
+    Ok(())
+}
+
+#[test]
+fn android_landscape_task_drawer_uses_scheme_a_single_line_steps_and_no_header_counts() -> TestResult
+{
+    let _session = acquire_session()?;
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(nsh_core::prelude::px(844.0), nsh_core::prelude::px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = nsh_core::platform::Os::Android;
+    config.environment.safe_area = nsh_core::EdgeInsets {
+        top: nsh_core::prelude::px(0.0),
+        right: nsh_core::prelude::px(0.0),
+        bottom: nsh_core::prelude::px(24.0),
+        left: nsh_core::prelude::px(44.0),
+    };
+    let mut app = nsh_testing::Headless::start(config)?;
+    app.first_render()?;
+
+    let task_id = uuid::Uuid::new_v4();
+    ore_nsh_bridge::record_task_snapshot_for_test(ore_domain::TaskProgressSnapshot {
+        task_id,
+        instance_id: None,
+        title: "部署 Minecraft 1.21.1 NeoForge".to_owned(),
+        title_i18n: None,
+        task_kind: ore_domain::TaskKind::InstallModLoader,
+        resource_kind: ore_domain::ResourceKind::MinecraftAsset,
+        phase: ore_domain::TaskPhase::Downloading,
+        stage: ore_domain::TaskStage::DownloadingAssets,
+        current_step_index: 2,
+        steps: vec![
+            ore_domain::TaskStepSnapshot {
+                id: "manifest".to_owned(),
+                label: "拉取清单".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Preparing,
+                state: ore_domain::TaskStepState::Completed,
+                completed_units: 1,
+                total_units: 1,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "core".to_owned(),
+                label: "核心与依赖".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Downloading,
+                state: ore_domain::TaskStepState::Completed,
+                completed_units: 86,
+                total_units: 86,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "assets".to_owned(),
+                label: "游戏资源".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Downloading,
+                state: ore_domain::TaskStepState::Running,
+                completed_units: 1170,
+                total_units: 3890,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "loader".to_owned(),
+                label: "引导器安装".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Installing,
+                state: ore_domain::TaskStepState::Pending,
+                completed_units: 0,
+                total_units: 0,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "env".to_owned(),
+                label: "部署环境".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Installing,
+                state: ore_domain::TaskStepState::Pending,
+                completed_units: 0,
+                total_units: 0,
+                detail: None,
+                detail_i18n: None,
+            },
+            ore_domain::TaskStepSnapshot {
+                id: "verify".to_owned(),
+                label: "校验就绪".to_owned(),
+                label_i18n: None,
+                phase: ore_domain::TaskPhase::Verifying,
+                state: ore_domain::TaskStepState::Pending,
+                completed_units: 0,
+                total_units: 0,
+                detail: None,
+                detail_i18n: None,
+            },
+        ],
+        status_message: Some("下载共享游戏资源".to_owned()),
+        status_i18n: None,
+        completed_items: 1170,
+        total_items: 3890,
+        failed_items: 0,
+        downloaded_bytes: 153_406_668,
+        total_bytes: 828_899_328,
+        speed_bytes_per_sec: 394_445,
+        eta_secs: Some(1713),
+        active_file: None,
+        cancellable: true,
+        state: ore_domain::TaskRunState::Running,
+    })?;
+    struct TaskGuard(uuid::Uuid);
+    impl Drop for TaskGuard {
+        fn drop(&mut self) {
+            let _ = complete_and_clear_task(self.0);
+        }
+    }
+    let _guard = TaskGuard(task_id);
+
+    // Advance two 350ms timer ticks so idle 600ms polling picks up the seeded snapshot.
+    tick_ms(&mut app, 350)?;
+    tick_ms(&mut app, 350)?;
+
+    app.press("label:打开任务管理")?;
+    app.settle();
+
+    let texts = app.screen().texts();
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.contains("全部 ") && t.contains("异常 ")),
+        "TaskDrawer header must omit the removed `全部 X · 完成 Y · 异常 Z` counts; texts={texts:?}"
+    );
+    assert!(
+        app.screen().layout("label:关闭任务管理")?.is_none()
+            && app.screen().layout("text:关闭")?.is_none(),
+        "TaskDrawer footer must omit the duplicate bottom `关闭` button and idle gamepad keycaps on touch Android; texts={texts:?}"
+    );
+
+    // Compact step strip must stay strictly single-line (no orphan `› 校验就绪` wrap).
+    let step_bounds = app
+        .screen()
+        .layout("text:步骤 3/6 · 游戏资源")?
+        .ok_or("missing compact single-line step label `步骤 3/6 · 游戏资源`")?
+        .bounds;
+    assert!(
+        step_bounds.size.height.0 <= 22.0,
+        "Compact step strip must remain strictly single-line on Android landscape, got {step_bounds:?}"
+    );
+
+    // Expanding `详情` reveals all 6 steps cleanly.
+    app.press("text:详情")?;
+    app.settle();
+    assert!(
+        app.screen().texts().iter().any(|t| t.contains("校验就绪")),
+        "Expanding `详情` must show full 6-step list including `校验就绪`"
+    );
+
+    drop(_guard);
+    tick_ms(&mut app, 350)?;
     Ok(())
 }
 

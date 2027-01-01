@@ -15,12 +15,14 @@ export interface OreTabsProps {
   onChange: (id: string) => void;
   variant?: "bedrock" | "segmented";
   equalWidth?: boolean;
+  /** Optional responsive Tailwind grid columns class (e.g. `grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`). */
+  gridClassName?: string;
   className?: string;
 }
 
 /**
  * 1:1 Bedrock 1.27 3D Depressed Tabs (`bedrock`) or Raised/Green SegmentedControl (`segmented`).
- * Supports `equalWidth` grid mode so every tab shares identical width with seamless 2px black borders.
+ * Supports `equalWidth` grid mode and multi-row responsive `gridClassName` with seamless 2px seams.
  */
 export function OreTabs({
   items,
@@ -28,10 +30,12 @@ export function OreTabs({
   onChange,
   variant = "bedrock",
   equalWidth = true,
+  gridClassName,
   className = "",
 }: OreTabsProps) {
-  const wrapClass =
-    variant === "segmented"
+  const wrapClass = gridClassName
+    ? `ore-tabs--responsive-grid ${gridClassName}`
+    : variant === "segmented"
       ? equalWidth
         ? "ore-segmented--equal"
         : "ore-segmented flex-wrap"
@@ -45,7 +49,7 @@ export function OreTabs({
       role="tablist"
       className={`${wrapClass} ${className}`}
       style={
-        equalWidth
+        !gridClassName && equalWidth
           ? { gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }
           : undefined
       }
@@ -239,7 +243,7 @@ export function OreAccordion({ items }: { items: OreAccordionItem[] }) {
             </button>
             {isOpen && (
               <div
-                className="px-5 py-4 text-sm leading-relaxed mp-stagger-item bg-[#242425] text-[#d0d1d4]"
+                className="px-5 py-4 text-sm leading-relaxed ore-panel-reveal bg-[#242425] text-[#d0d1d4]"
                 style={{ borderTop: "2px solid var(--ore-gray-100)" }}
               >
                 {item.answer}

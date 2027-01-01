@@ -1,11 +1,17 @@
 import { Text, View, signal } from "nsh";
-import { Button, Dialog, ScrollArea, Tag } from "nsh-oreui";
+import { Dialog, ScrollArea, Tag } from "nsh-oreui";
 import { instancesBridge, type GameLogLineDto } from "../bridge";
 import { useFocusScope, useFocusable } from "../focus";
 import { t, tOptional, type LocalizedTextLike } from "../i18n";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
 import { pxBorder, rem } from "../layout/uiScale";
+import {
+  AdaptiveDialogActions,
+  adaptiveDialogFooterLayout,
+  adaptiveDialogMaxWidth,
+  isCompactLandscapeDialog,
+} from "./AdaptiveDialogFooter";
 
 export interface CrashDiagnosticsPayload {
   instanceId: string;
@@ -121,51 +127,58 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
     onActivate: handleClose,
   });
 
+  const isCompactMobile = () => isCompactLandscapeDialog();
+
   return (
     <Dialog
       open={isOpen()}
       title={t("crash.dialog_title")}
-      footerLayout="stacked"
-      maxWidth={620}
+      footerLayout={adaptiveDialogFooterLayout()}
+      maxWidth={adaptiveDialogMaxWidth(620, 680)}
       onOpenChange={({ open }) => {
         if (!open) handleClose();
       }}
       footer={
-        <View class="flex-col gap-2 w-full">
-          <Button
-            {...openLogsFocus}
-            variant="primary"
-            size="md"
-            fullWidth={true}
-            onPress={handleOpenLogs}
-          >
-            {t("crash.open_logs_cta")}
-          </Button>
-          <Button
-            {...exportFocus}
-            variant="secondary"
-            size="md"
-            fullWidth={true}
-            isLoading={exporting()}
-            isDisabled={exporting()}
-            onPress={handleExportBundle}
-          >
-            {t("crash.export_bundle_cta")}
-          </Button>
-          <Button
-            {...closeFocus}
-            variant="neutral"
-            size="md"
-            fullWidth={true}
-            onPress={handleClose}
-          >
-            {t("common.close")}
-          </Button>
-        </View>
+        <AdaptiveDialogActions
+          actions={() => [
+            {
+              focusProps: openLogsFocus,
+              variant: "primary",
+              label: t("crash.open_logs_cta"),
+              mobileFlex: 1.3,
+              mobileMinWidth: 136,
+              onPress: handleOpenLogs,
+            },
+            {
+              focusProps: exportFocus,
+              variant: "secondary",
+              label: t("crash.export_bundle_cta"),
+              isLoading: exporting(),
+              isDisabled: exporting(),
+              mobileFlex: 1.25,
+              mobileMinWidth: 136,
+              onPress: handleExportBundle,
+            },
+            {
+              focusProps: closeFocus,
+              variant: "neutral",
+              label: t("common.close"),
+              mobileFlex: 0.75,
+              mobileMinWidth: 76,
+              onPress: handleClose,
+            },
+          ]}
+        />
       }
     >
       {current() ? (
-        <View style={{ flexDirection: "column", gap: rem(1.2), width: "100%" }}>
+        <View
+          style={{
+            flexDirection: "column",
+            gap: isCompactMobile() ? rem(0.8) : rem(1.2),
+            width: "100%",
+          }}
+        >
           <View class="flex-row items-center justify-between gap-3 w-full">
             <Text class="truncate" style={{ ...TYPO.heading, color: pal().textPrimary }}>
               {current()?.instanceName ?? ""}
@@ -187,10 +200,10 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
               backgroundColor: pal().level1Bg,
               borderWidth: pxBorder(2),
               borderColor: "#8E2929",
-              paddingHorizontal: rem(1.4),
-              paddingVertical: rem(1.1),
+              paddingHorizontal: isCompactMobile() ? rem(1.1) : rem(1.4),
+              paddingVertical: isCompactMobile() ? rem(0.8) : rem(1.1),
               flexDirection: "column",
-              gap: rem(0.6),
+              gap: rem(0.5),
             }}
           >
             <Text style={{ ...TYPO.body, color: "#FF8A8A" }}>
@@ -211,34 +224,55 @@ export function CrashDiagnosticsDialog(props: CrashDiagnosticsDialogProps) {
                 backgroundColor: pal().level0Bg,
                 borderWidth: pxBorder(2),
                 borderColor: pal().border,
-                paddingHorizontal: rem(1.2),
-                paddingVertical: rem(1.0),
+                paddingHorizontal: rem(1.1),
+                paddingVertical: rem(0.8),
                 flexDirection: "column",
-                gap: rem(0.6),
+                gap: rem(0.5),
               }}
             >
               <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
                 {t("crash.recent_logs_title")}
               </Text>
-              <View style={{ width: "100%", height: rem(15) }}>
-                <ScrollArea accessibilityLabel={t("crash.recent_logs_a11y")}>
-                  <View style={{ flexDirection: "column", gap: rem(0.3), width: "100%" }}>
-                    {(current()?.recentLogs ?? []).slice(-10).map((entry) => (
-                      <Text
-                        style={{
-                          ...TYPO.caption,
-                          color:
-                            entry.stream === "stderr"
-                              ? "#FF9B9B"
-                              : pal().textSecondary,
-                        }}
-                      >
-                        {entry.line}
-                      </Text>
-                    ))}
-                  </View>
-                </ScrollArea>
-              </View>
+              {isCompactMobile() ? (
+                <View
+                  accessibilityLabel={t("crash.recent_logs_a11y")}
+                  style={{ flexDirection: "column", gap: rem(0.3), width: "100%" }}
+                >
+                  {(current()?.recentLogs ?? []).slice(-10).map((entry) => (
+                    <Text
+                      style={{
+                        ...TYPO.caption,
+                        color:
+                          entry.stream === "stderr"
+                            ? "#FF9B9B"
+                            : pal().textSecondary,
+                      }}
+                    >
+                      {entry.line}
+                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <View style={{ width: "100%", height: rem(15) }}>
+                  <ScrollArea accessibilityLabel={t("crash.recent_logs_a11y")}>
+                    <View style={{ flexDirection: "column", gap: rem(0.3), width: "100%" }}>
+                      {(current()?.recentLogs ?? []).slice(-10).map((entry) => (
+                        <Text
+                          style={{
+                            ...TYPO.caption,
+                            color:
+                              entry.stream === "stderr"
+                                ? "#FF9B9B"
+                                : pal().textSecondary,
+                          }}
+                        >
+                          {entry.line}
+                        </Text>
+                      ))}
+                    </View>
+                  </ScrollArea>
+                </View>
+              )}
             </View>
           ) : null}
 

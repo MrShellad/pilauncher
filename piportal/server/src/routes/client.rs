@@ -16,8 +16,8 @@ use crate::{
     db::{load_push_messages, load_releases},
     domain::{
         ActivateRequest, ClientContext, ClientSyncResponse, HardwareSubmitRequest,
-        HeartbeatRequest, ReleaseDto, bucket_ram_mb, hits_sample, normalize_cpu_cores,
-        normalize_gpu_vendor, normalize_resolution,
+        HeartbeatRequest, ReleaseDto, SubmitFeedbackRequest, bucket_ram_mb, hits_sample,
+        normalize_cpu_cores, normalize_gpu_vendor, normalize_resolution, redact_sensitive_text,
     },
     error::{AppError, AppResult},
     push::PushBroadcastEvent,
@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/telemetry/activate", post(activate))
         .route("/api/v1/telemetry/heartbeat", post(heartbeat))
         .route("/api/v1/survey/submit", post(submit_hardware_survey))
+        .route("/api/v1/feedback", post(submit_feedback))
         .route("/api/v1/releases/latest", get(latest_release))
         .route("/api/v1/client/sync", get(client_sync))
         .route("/api/v1/client/push/stream", get(push_stream))
@@ -101,6 +102,9 @@ async fn activate(
     .execute(&state.pool)
     .await?;
 
+    state.cache.invalidate_prefix("analytics:");
+    state.cache.invalidate_prefix("public:");
+
     Ok(Json(OkAck {
         ok: true,
         recorded_at: now_iso,
@@ -158,6 +162,8 @@ async fn heartbeat(
     .bind(&req.os)
     .execute(&state.pool)
     .await?;
+
+    state.cache.invalidate_prefix("analytics:");
 
     Ok(Json(OkAck {
         ok: true,
@@ -270,6 +276,79 @@ async fn submit_hardware_survey(
     .bind(&now_iso)
     .execute(&state.pool)
     .await?;
+
+    state.cache.invalidate_prefix("analytics:");
+    state.cache.invalidate_prefix("public:");
+
+    Ok(Json(OkAck {
+        ok: true,
+        recorded_at: now_iso,
+    }))
+}
+
+async fn submit_feedback(
+    State(state): State<AppState>,
+    Json(req): Json<SubmitFeedbackRequest>,
+) -> AppResult<Json<OkAck>> {
+    let title = req.title.trim();
+    let message = req.message.trim();
+    if title.is_empty() || title.len() > 160 {
+        return Err(AppError::BadRequest("反馈标题不能为空且不超过 160 字".to_owned()));
+    }
+    if message.is_empty() || message.len() > 4000 {
+        return Err(AppError::BadRequest("反馈正文不能为空且不超过 4000 字".to_owned()));
+    }
+    let category = match req.category.trim().to_ascii_lowercase().as_str() {
+        "bug" | "feature" | "performance" | "handheld" | "other" => {
+            req.category.trim().to_ascii_lowercase()
+        }
+        _ => "other".to_owned(),
+    };
+    let rating = req.rating.map(|r| r.clamp(1, 5));
+
+    let now = Utc::now();
+    let now_iso = now.to_rfc3339();
+    let today = now.format("%Y-%m-%d").to_string();
+    let safe_message = redact_sensitive_text(message);
+    let safe_diag = req
+        .diagnostics_summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| redact_sensitive_text(&s.chars().take(2000).collect::<String>()));
+
+    sqlx::query(
+        r#"
+        INSERT INTO user_feedback (
+            id, install_id, category, title, message, rating, status, admin_note,
+            app_version, channel, os, arch, device_form_factor, is_steam_deck,
+            locale, contact, diagnostics_summary, created_date, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "#,
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(req.install_id.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(&category)
+    .bind(title)
+    .bind(&safe_message)
+    .bind(rating)
+    .bind(&req.app_version)
+    .bind(&req.channel)
+    .bind(&req.os)
+    .bind(&req.arch)
+    .bind(&req.device_form_factor)
+    .bind(i64::from(req.is_steam_deck.unwrap_or(false)))
+    .bind(&req.locale)
+    .bind(req.contact.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(&safe_diag)
+    .bind(&today)
+    .bind(&now_iso)
+    .bind(&now_iso)
+    .execute(&state.pool)
+    .await?;
+
+    state.cache.invalidate_prefix("analytics:");
 
     Ok(Json(OkAck {
         ok: true,

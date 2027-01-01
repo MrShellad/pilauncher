@@ -9,9 +9,10 @@ use axum::{
 use http_body_util::BodyExt;
 use piportal_server::{
     build_router,
+    cache::TtlCache,
     config::AppConfig,
     db::init_pool_and_migrate,
-    domain::{ClientContext, PushTargetRules, bucket_ram_mb, normalize_gpu_vendor},
+    domain::{ClientContext, PushTargetRules, bucket_ram_mb, normalize_gpu_vendor, redact_sensitive_text},
     push::PushHub,
     state::AppState,
     storage::LocalDiskStorage,
@@ -29,9 +30,12 @@ async fn setup_test_app() -> (axum::Router, tempfile::TempDir) {
         database_url: format!("sqlite://{}?mode=rwc", db_path.display()),
         upload_dir: upload_dir.clone(),
         public_base_url: "http://127.0.0.1:4100".to_owned(),
+        web_public_url: "http://localhost:3000".to_owned(),
         cors_origin: "http://localhost:3000".to_owned(),
         default_admin_username: "admin".to_owned(),
         default_admin_password: "TestPassword!123".to_owned(),
+        admin_entry_code: "SecretDeployEntryCode2026".to_owned(),
+        admin_entry_generated: false,
         session_ttl_hours: 24,
         max_upload_bytes: 10 * 1024 * 1024,
         cookie_secure: false,
@@ -44,6 +48,7 @@ async fn setup_test_app() -> (axum::Router, tempfile::TempDir) {
         pool,
         storage,
         push_hub: PushHub::new(64),
+        cache: TtlCache::new(),
     };
     (build_router(state), dir)
 }
@@ -357,4 +362,189 @@ async fn full_portal_api_lifecycle() {
     assert_eq!(dash["telemetry"]["total_downloads"], 1);
     assert_eq!(dash["telemetry"]["steam_deck_count"], 1);
     assert_eq!(dash["total_hardware_submissions"], 1);
+
+    // 7. Verify random entry code check endpoint (constant-time)
+    let bad_entry = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/internal/verify-entry?code=wrong-code")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(json_body(bad_entry).await["valid"], false);
+
+    let ok_entry = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/internal/verify-entry?code=SecretDeployEntryCode2026")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(json_body(ok_entry).await["valid"], true);
+
+    // 8. Submit client feedback containing a JWT-like token and verify redaction + analytics
+    let fake_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc1234567890signature";
+    assert!(!redact_sensitive_text(fake_jwt).contains("abc1234567890signature"));
+
+    let fb_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/feedback")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "install_id": "install-deck-10001",
+                        "category": "handheld",
+                        "title": "Steam Deck 手柄滚动很顺滑",
+                        "message": format!("启动顺利，附带误贴日志 {fake_jwt}"),
+                        "rating": 5,
+                        "app_version": "0.2.0",
+                        "channel": "stable",
+                        "os": "linux",
+                        "arch": "x64",
+                        "device_form_factor": "steam_deck",
+                        "is_steam_deck": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fb_res.status(), StatusCode::OK);
+
+    let fb_list_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/feedback")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fb_list_res.status(), StatusCode::OK);
+    let fb_list = json_body(fb_list_res).await;
+    assert_eq!(fb_list["total"], 1);
+    let saved_msg = fb_list["items"][0]["message"].as_str().unwrap();
+    assert!(!saved_msg.contains("abc1234567890signature"));
+    assert!(saved_msg.contains("REDACTED_TOKEN"));
+
+    // 9. Comprehensive analytics summary (downloads + activations + feedback + hardware)
+    let ana_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/analytics/summary?days=14")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ana_res.status(), StatusCode::OK);
+    let ana = json_body(ana_res).await;
+    assert_eq!(ana["window_days"], 14);
+    assert_eq!(ana["total_downloads"], 1);
+    assert_eq!(ana["window_downloads"], 1);
+    assert_eq!(ana["total_activations"], 1);
+    assert_eq!(ana["total_feedbacks"], 1);
+    assert_eq!(ana["total_hardware_submissions"], 1);
+    assert_eq!(ana["timeline"].as_array().unwrap().len(), 14);
+
+    // 10. Scheduled release stays hidden from public API until publish-now or due time
+    let future_time = (chrono::Utc::now() + chrono::Duration::hours(3)).to_rfc3339();
+    let sched_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/releases")
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "version": "0.3.0-beta.1",
+                        "channel": "beta",
+                        "status": "scheduled",
+                        "title": "PiLauncher 0.3.0 Beta 定时发布",
+                        "changelog_md": "- 支持自动定时上线",
+                        "is_latest": true,
+                        "scheduled_publish_at": future_time
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sched_res.status(), StatusCode::OK);
+    let sched_rel = json_body(sched_res).await;
+    let sched_id = sched_rel["id"].as_str().unwrap().to_owned();
+    assert_eq!(sched_rel["status"], "scheduled");
+    assert!(sched_rel["scheduled_publish_at"].is_string());
+
+    let pub_before = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/public/releases")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pub_before_json = json_body(pub_before).await;
+    assert!(
+        !pub_before_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == sched_id)
+    );
+
+    let pub_now = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/admin/releases/{sched_id}/publish-now"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pub_now.status(), StatusCode::OK);
+    let pub_now_json = json_body(pub_now).await;
+    assert_eq!(pub_now_json["status"], "published");
+    assert!(pub_now_json["scheduled_publish_at"].is_null());
+
+    let pub_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/public/releases")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pub_after_json = json_body(pub_after).await;
+    assert!(
+        pub_after_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == sched_id)
+    );
 }

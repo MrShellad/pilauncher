@@ -18,7 +18,7 @@ const APP_ID: &str = "com.pilauncher.PiLauncher";
 const APP_TITLE: &str = "PiLauncher";
 
 #[cfg(target_os = "linux")]
-const APP_DATA_DIR_NAME: &str = "PiLauncher";
+const APP_DATA_DIR_NAME: &str = "com.pilauncher";
 
 #[cfg(target_os = "linux")]
 fn default_linux_data_dir() -> Option<PathBuf> {

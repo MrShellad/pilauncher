@@ -1,11 +1,11 @@
 /*
- * OreLauncher Android In-Game GLFW Control Bridge
+ * OreLauncher Android In-Game GLFW + SDL3 Control Bridge
  *
  * License: GNU GPL v3.0-only (Copyright (c) OreLauncher Contributors)
  */
 package org.orelauncher.android.controls
 
-import java.lang.reflect.Method
+import org.lwjgl.glfw.CallbackBridge
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -54,9 +54,19 @@ object GlfwCodes {
 interface ControlSink {
     fun isCursorGrabbed(): Boolean
     fun setCursorGrabbed(grabbed: Boolean)
+    fun isManualMouseMode(): Boolean = false
+    fun windowWidth(): Int = 1280
+    fun windowHeight(): Int = 720
+    fun cursorX(): Float = 640f
+    fun cursorY(): Float = 360f
     fun sendKey(glfwKey: Int, scancode: Int = 0, pressed: Boolean, mods: Int = 0)
     fun sendChar(codepoint: Char)
     fun sendMouseButton(button: Int, pressed: Boolean, mods: Int = 0)
+    fun sendMouseClickAt(button: Int, x: Float, y: Float) {
+        sendCursorPos(x, y)
+        sendMouseButton(button, true)
+        sendMouseButton(button, false)
+    }
     fun sendCursorPos(x: Float, y: Float)
     fun sendCursorDelta(dx: Float, dy: Float)
     fun sendScroll(xOffset: Double, yOffset: Double)
@@ -64,142 +74,128 @@ interface ControlSink {
 }
 
 /**
- * Dispatches in-game events to LWJGL3-Android's `CallbackBridge` via cached reflection when
- * running inside a live OpenJDK Minecraft session, while gracefully maintaining cursor state
- * and optional diagnostic hooks in skeleton mode.
+ * Dispatches in-game events directly to `org.lwjgl.glfw.CallbackBridge` (`libpojavexec.so` + SDL3)
+ * when the live Android runtime bridge is active, falling back gracefully when uninitialized.
  */
 class NativeLwjglControlBridge(
     private val onDiagnosticEvent: ((String) -> Unit)? = null,
 ) : ControlSink {
-    private val cursorGrabbed = AtomicBoolean(true)
+    private val cursorGrabbed = AtomicBoolean(false)
+    private val manualMouseOverride = AtomicBoolean(false)
 
     @Volatile
-    private var cursorX: Float = 0f
+    var nativeBridgeActive: Boolean = false
 
     @Volatile
-    private var cursorY: Float = 0f
+    private var lastCursorX: Float = 640f
 
     @Volatile
-    private var bridgeResolved = false
+    private var lastCursorY: Float = 360f
 
-    private var sendKeyMethod: Method? = null
-    private var sendCharMethod: Method? = null
-    private var sendMouseBtnMethod: Method? = null
-    private var sendCursorPosMethod: Method? = null
-    private var sendScrollMethod: Method? = null
-    private var isGrabbingMethod: Method? = null
-
-    private fun resolveBridgeOnce() {
-        if (bridgeResolved) return
-        bridgeResolved = true
-        runCatching {
-            val cls = Class.forName("org.lwjgl.glfw.CallbackBridge")
-            sendKeyMethod = cls.getDeclaredMethod(
-                "sendKeyPress",
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-            )
-            sendCharMethod = cls.getDeclaredMethod(
-                "sendChar",
-                Char::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-            )
-            sendMouseBtnMethod = cls.getDeclaredMethod(
-                "sendMouseButton",
-                Int::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-            )
-            sendCursorPosMethod = cls.getDeclaredMethod(
-                "sendCursorPos",
-                Float::class.javaPrimitiveType,
-                Float::class.javaPrimitiveType,
-            )
-            sendScrollMethod = cls.getDeclaredMethod(
-                "sendScroll",
-                Double::class.javaPrimitiveType,
-                Double::class.javaPrimitiveType,
-            )
-            isGrabbingMethod = cls.getDeclaredMethod("isGrabbing")
+    fun onNativeGrabChanged(grabbing: Boolean) {
+        cursorGrabbed.set(grabbing)
+        if (!grabbing) {
+            manualMouseOverride.set(false)
         }
     }
 
+    override fun isManualMouseMode(): Boolean = manualMouseOverride.get()
+
     override fun isCursorGrabbed(): Boolean {
-        resolveBridgeOnce()
-        val m = isGrabbingMethod
-        if (m != null) {
-            return runCatching { m.invoke(null) as? Boolean }.getOrNull() ?: cursorGrabbed.get()
+        if (manualMouseOverride.get()) return false
+        if (nativeBridgeActive) {
+            return runCatching { CallbackBridge.isGrabbing() }.getOrDefault(cursorGrabbed.get())
         }
         return cursorGrabbed.get()
     }
 
     override fun setCursorGrabbed(grabbed: Boolean) {
+        manualMouseOverride.set(!grabbed)
         cursorGrabbed.set(grabbed)
     }
 
+    override fun windowWidth(): Int =
+        if (nativeBridgeActive) CallbackBridge.windowWidth.coerceAtLeast(1) else 1280
+
+    override fun windowHeight(): Int =
+        if (nativeBridgeActive) CallbackBridge.windowHeight.coerceAtLeast(1) else 720
+
+    override fun cursorX(): Float = lastCursorX
+
+    override fun cursorY(): Float = lastCursorY
+
     override fun sendKey(glfwKey: Int, scancode: Int, pressed: Boolean, mods: Int) {
-        resolveBridgeOnce()
-        val m = sendKeyMethod
-        if (m != null) {
-            runCatching { m.invoke(null, glfwKey, scancode, mods, pressed) }
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendKeyPress(glfwKey, scancode, mods, pressed) }
         } else if (pressed) {
             onDiagnosticEvent?.invoke("GLFW key=$glfwKey")
         }
     }
 
     override fun sendChar(codepoint: Char) {
-        resolveBridgeOnce()
-        val m = sendCharMethod
-        if (m != null) {
-            runCatching { m.invoke(null, codepoint, 0) }
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendChar(codepoint, 0) }
         }
     }
 
     override fun sendMouseButton(button: Int, pressed: Boolean, mods: Int) {
-        resolveBridgeOnce()
-        val m = sendMouseBtnMethod
-        if (m != null) {
-            runCatching { m.invoke(null, button, pressed) }
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendMouseButton(button, pressed) }
         } else if (pressed) {
             onDiagnosticEvent?.invoke("GLFW mouse=$button")
         }
     }
 
+    override fun sendMouseClickAt(button: Int, x: Float, y: Float) {
+        val clampedX = x.coerceIn(0f, windowWidth().toFloat())
+        val clampedY = y.coerceIn(0f, windowHeight().toFloat())
+        lastCursorX = clampedX
+        lastCursorY = clampedY
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.putMouseClickWithCoords(button, clampedX, clampedY) }
+        } else {
+            onDiagnosticEvent?.invoke("GLFW click=$button@($clampedX,$clampedY)")
+        }
+    }
+
     override fun sendCursorPos(x: Float, y: Float) {
-        cursorX = x
-        cursorY = y
-        resolveBridgeOnce()
-        val m = sendCursorPosMethod
-        if (m != null) {
-            runCatching { m.invoke(null, x, y) }
+        val clampedX = x.coerceIn(0f, windowWidth().toFloat())
+        val clampedY = y.coerceIn(0f, windowHeight().toFloat())
+        lastCursorX = clampedX
+        lastCursorY = clampedY
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendCursorPos(clampedX, clampedY) }
         }
     }
 
     override fun sendCursorDelta(dx: Float, dy: Float) {
-        cursorX += dx
-        cursorY += dy
-        resolveBridgeOnce()
-        val m = sendCursorPosMethod
-        if (m != null) {
-            runCatching { m.invoke(null, cursorX, cursorY) }
+        lastCursorX += dx
+        lastCursorY += dy
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendCursorDelta(dx, dy) }
         }
     }
 
     override fun sendScroll(xOffset: Double, yOffset: Double) {
-        resolveBridgeOnce()
-        val m = sendScrollMethod
-        if (m != null) {
-            runCatching { m.invoke(null, xOffset, yOffset) }
+        if (nativeBridgeActive) {
+            runCatching { CallbackBridge.sendScroll(xOffset, yOffset) }
         }
     }
 
     override fun sendGamepadState(buttonsMask: Int, axes: FloatArray) {
-        // Reserved for native GLFW joystick JNI callback wiring (Controlify / MidnightControls).
-        val _unusedMask = buttonsMask
-        val _unusedAxes = axes.size
-        if (_unusedMask < 0 && _unusedAxes < 0) {
-            onDiagnosticEvent?.invoke("gamepad")
+        if (!nativeBridgeActive) return
+        runCatching {
+            val btnBuf = CallbackBridge.sGamepadButtonBuffer
+            val maxBtns = btnBuf.capacity().coerceAtMost(15)
+            for (i in 0 until maxBtns) {
+                val pressed = ((buttonsMask ushr i) and 1) != 0
+                btnBuf.put(i, if (pressed) 1.toByte() else 0.toByte())
+            }
+            val axisBuf = CallbackBridge.sGamepadAxisBuffer
+            val maxAxes = axisBuf.capacity().coerceAtMost(axes.size)
+            for (i in 0 until maxAxes) {
+                axisBuf.put(i, axes[i])
+            }
         }
     }
 }

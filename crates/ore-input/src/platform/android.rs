@@ -9,9 +9,7 @@ use std::time::{Duration, Instant};
 use ore_domain::{InputModality, InputRoutingMode};
 
 use crate::config::InputConfig;
-use crate::core::{
-    AndroidGamepadProcessor, detect_glyph_style, parse_android_gamepad_frame,
-};
+use crate::core::{AndroidGamepadProcessor, detect_glyph_style, parse_android_gamepad_frame};
 use crate::service::SharedInputState;
 
 const ENV_BRIDGE_SOCK: &str = "ORE_ANDROID_BRIDGE_SOCK";
@@ -130,7 +128,11 @@ fn connect_and_subscribe(
     }
     let ack: serde_json::Value = serde_json::from_str(&ack_line)
         .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e))?;
-    if !ack.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+    if !ack
+        .get("ok")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
         return Err(std::io::Error::new(
             ErrorKind::PermissionDenied,
             "bridge hello rejected",

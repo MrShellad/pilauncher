@@ -77,7 +77,7 @@ fn onboarding_full_wizard_enforces_legal_gate_and_creates_first_instance() -> Te
     app.press("text:隐私政策")?;
     app.settle();
     assert!(
-        wait_for_layout(&mut app, "text:OreLauncher 隐私政策", 30, 50)?,
+        wait_for_layout(&mut app, "text:PiLauncher 隐私政策", 30, 50)?,
         "Switching to Privacy Policy tab must render privacy policy heading"
     );
 
@@ -142,12 +142,12 @@ fn onboarding_full_wizard_enforces_legal_gate_and_creates_first_instance() -> Te
         "Step 6 First Instance quick-start should render"
     );
 
-    // 8. Complete onboarding -> creates default instance, persists onboarding_completed, returns to HomePage
+    // 8. Complete onboarding -> creates default instance (draft in ephemeral test mode), persists onboarding_completed, returns to HomePage
     app.press("text:完成并后台部署实例")?;
     app.settle();
     assert!(
-        wait_for_layout(&mut app, "text:启动游戏", 40, 50)?,
-        "Completing onboarding must land cleanly on HomePage"
+        wait_for_layout(&mut app, "text:部署游戏", 40, 50)?,
+        "Completing onboarding must land cleanly on HomePage with dynamic `部署游戏` CTA for newly created draft instance"
     );
 
     let final_settings = LauncherSettings::load()?;
@@ -178,7 +178,7 @@ fn onboarding_full_wizard_enforces_legal_gate_and_creates_first_instance() -> Te
     app.press("text:查看用户协议与隐私政策")?;
     app.settle();
     assert!(
-        wait_for_layout(&mut app, "text:OreLauncher 用户协议（使用条款）", 30, 50)?,
+        wait_for_layout(&mut app, "text:PiLauncher 用户协议（使用条款）", 30, 50)?,
         "Legal document viewer dialog must open from Diagnostics & About"
     );
 
@@ -335,8 +335,8 @@ fn onboarding_pure_gamepad_focus_trap_and_quick_next_completes_without_mouse() -
     inject_xbox(NavAction::Confirm);
     tick_ms(&mut app, 240)?;
     assert!(
-        wait_for_layout(&mut app, "text:启动游戏", 40, 50)?,
-        "Gamepad Confirm on Step 6 must complete onboarding and land on HomePage"
+        wait_for_layout(&mut app, "text:部署游戏", 40, 50)?,
+        "Gamepad Confirm on Step 6 must complete onboarding and land on HomePage with dynamic `部署游戏` CTA"
     );
     assert_eq!(LauncherInstances::list()?.len(), 1);
 

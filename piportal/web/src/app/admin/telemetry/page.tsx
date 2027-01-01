@@ -11,69 +11,36 @@ import {
   CircularProgress,
   Divider,
   Grid,
-  LinearProgress,
   Snackbar,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
 import RefreshOutlinedIcon from "@mui/icons-material/RefreshOutlined";
 import { AdminShell } from "@/components/admin/AdminShell";
+import {
+  DonutShareChart,
+  HorizontalBarRankChart,
+  MultiMetricAreaChart,
+  ReleaseDownloadsBarChart,
+} from "@/components/admin/AnalyticsCharts";
 import { clientApi } from "@/lib/api";
-import type { DistributionItem, TelemetryOverview } from "@/lib/types";
-
-function DistCard({
-  title,
-  items,
-  color = "primary",
-}: {
-  title: string;
-  items: DistributionItem[];
-  color?: "primary" | "info" | "secondary";
-}) {
-  return (
-    <Card sx={{ height: "100%" }}>
-      <CardHeader title={title} titleTypographyProps={{ variant: "subtitle1" }} />
-      <Divider />
-      <CardContent>
-        {items.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            暂无数据
-          </Typography>
-        ) : (
-          <Stack spacing={2}>
-            {items.map((item) => (
-              <Box key={item.label}>
-                <Stack direction="row" sx={{ justifyContent: "space-between", mb: 0.75 }}>
-                  <Typography variant="body2">{item.label}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
-                    {item.count} ({item.percent.toFixed(1)}%)
-                  </Typography>
-                </Stack>
-                <LinearProgress
-                  variant="determinate"
-                  color={color}
-                  value={item.percent}
-                  sx={{ height: 8, borderRadius: 1, bgcolor: "#262b36" }}
-                />
-              </Box>
-            ))}
-          </Stack>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
+import type { ComprehensiveAnalyticsDto } from "@/lib/types";
 
 export default function AdminTelemetryPage() {
-  const [data, setData] = useState<TelemetryOverview | null>(null);
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<ComprehensiveAnalyticsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [snack, setSnack] = useState({ open: false, msg: "" });
 
-  const load = async () => {
+  const load = async (windowDays = days) => {
     setLoading(true);
     try {
-      const res = await clientApi<TelemetryOverview>("/api/admin/telemetry");
+      const res = await clientApi<ComprehensiveAnalyticsDto>(
+        `/api/admin/analytics/summary?days=${windowDays}`
+      );
       setData(res);
     } finally {
       setLoading(false);
@@ -81,7 +48,7 @@ export default function AdminTelemetryPage() {
   };
 
   useEffect(() => {
-    load();
+    load(days);
   }, []);
 
   const simulateClientActivation = async () => {
@@ -109,15 +76,30 @@ export default function AdminTelemetryPage() {
       open: true,
       msg: `已模拟上报 1 台匿名客户端激活（${picked.os}/${picked.arch} · ${picked.form}）`,
     });
-    await load();
+    await load(days);
   };
 
   return (
     <AdminShell
-      title="启动器激活与活跃度统计"
-      subtitle="基于匿名随机 install_id 幂等去重统计累计激活量、DAU / WAU / MAU、版本升级率与 Steam Deck 占比"
+      title="各平台下载与激活量深度分析"
+      subtitle="可视化对比各平台下载量、启动器激活趋势、DAU/WAU/MAU 活跃留存与下载转化率"
       actions={
         <>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={days}
+            onChange={(_, v: number | null) => {
+              if (!v) return;
+              setDays(v);
+              load(v);
+            }}
+          >
+            <ToggleButton value={7}>7 天</ToggleButton>
+            <ToggleButton value={14}>14 天</ToggleButton>
+            <ToggleButton value={30}>30 天</ToggleButton>
+            <ToggleButton value={90}>90 天</ToggleButton>
+          </ToggleButtonGroup>
           <Button
             variant="contained"
             color="warning"
@@ -132,7 +114,7 @@ export default function AdminTelemetryPage() {
             color="inherit"
             size="small"
             startIcon={<RefreshOutlinedIcon />}
-            onClick={load}
+            onClick={() => load(days)}
             disabled={loading}
           >
             刷新
@@ -148,11 +130,11 @@ export default function AdminTelemetryPage() {
         <Stack spacing={3}>
           <Grid container spacing={2}>
             {[
-              { label: "累计激活总量", value: data.total_activations, color: "#6cc349" },
-              { label: "今日新增激活", value: data.today_activations, color: "#f3f4f6" },
-              { label: "日活 (DAU)", value: data.dau, color: "#60a5fa" },
-              { label: "月活 (MAU)", value: data.mau, color: "#fbbf24" },
-              { label: "Steam Deck 设备", value: data.steam_deck_count, color: "#a78bfa" },
+              { label: "累计包体下载", value: data.total_downloads.toLocaleString(), color: "#fbbf24" },
+              { label: "累计激活总量", value: data.total_activations.toLocaleString(), color: "#6cc349" },
+              { label: "下载→激活转化", value: `${data.activation_conversion_percent}%`, color: "#34d399" },
+              { label: "日活 / 月活", value: `${data.dau} / ${data.mau}`, color: "#60a5fa" },
+              { label: "Steam Deck 激活", value: data.steam_deck_count.toLocaleString(), color: "#a78bfa" },
             ].map((k) => (
               <Grid key={k.label} size={{ xs: 6, md: 4, lg: 2.4 }}>
                 <Card>
@@ -164,7 +146,7 @@ export default function AdminTelemetryPage() {
                       variant="h4"
                       sx={{ fontFamily: "monospace", color: k.color, fontWeight: 700, mt: 0.75 }}
                     >
-                      {k.value.toLocaleString()}
+                      {k.value}
                     </Typography>
                   </CardContent>
                 </Card>
@@ -172,15 +154,66 @@ export default function AdminTelemetryPage() {
             ))}
           </Grid>
 
+          <Card>
+            <CardHeader title={`近 ${data.window_days} 天下载 / 激活 / DAU / 硬件调查 / 反馈全指标趋势`} />
+            <Divider />
+            <CardContent>
+              <MultiMetricAreaChart
+                data={data.timeline}
+                height={320}
+                series={["downloads", "activations", "dau", "hardware_submissions", "feedbacks"]}
+              />
+            </CardContent>
+          </Card>
+
           <Grid container spacing={2.5}>
             <Grid size={{ xs: 12, md: 4 }}>
-              <DistCard title="操作系统分布" items={data.os_distribution} color="primary" />
+              <Card sx={{ height: "100%" }}>
+                <CardHeader title="各平台下载量占比 (OS)" titleTypographyProps={{ variant: "subtitle2" }} />
+                <Divider />
+                <CardContent>
+                  <DonutShareChart items={data.downloads_by_os} height={210} />
+                </CardContent>
+              </Card>
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-              <DistCard title="启动器版本占比" items={data.version_distribution} color="info" />
+              <Card sx={{ height: "100%" }}>
+                <CardHeader title="各架构下载量占比 (Arch)" titleTypographyProps={{ variant: "subtitle2" }} />
+                <Divider />
+                <CardContent>
+                  <DonutShareChart items={data.downloads_by_arch} height={210} />
+                </CardContent>
+              </Card>
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
-              <DistCard title="设备形态占比" items={data.form_factor_distribution} color="secondary" />
+              <Card sx={{ height: "100%" }}>
+                <CardHeader title="激活设备形态占比" titleTypographyProps={{ variant: "subtitle2" }} />
+                <Divider />
+                <CardContent>
+                  <DonutShareChart items={data.activations_by_form_factor} height={210} />
+                </CardContent>
+              </Card>
+            </Grid>
+          </Grid>
+
+          <Grid container spacing={2.5}>
+            <Grid size={{ xs: 12, lg: 6 }}>
+              <Card sx={{ height: "100%" }}>
+                <CardHeader title="各版本累计下载对比" titleTypographyProps={{ variant: "subtitle2" }} />
+                <Divider />
+                <CardContent>
+                  <ReleaseDownloadsBarChart items={data.downloads_by_release} height={250} />
+                </CardContent>
+              </Card>
+            </Grid>
+            <Grid size={{ xs: 12, lg: 6 }}>
+              <Card sx={{ height: "100%" }}>
+                <CardHeader title="启动器激活版本分布" titleTypographyProps={{ variant: "subtitle2" }} />
+                <Divider />
+                <CardContent>
+                  <HorizontalBarRankChart items={data.activations_by_version} color="#52a535" height={250} />
+                </CardContent>
+              </Card>
             </Grid>
           </Grid>
         </Stack>

@@ -36,7 +36,6 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyEdgeToEdgeLandscape()
 
         val runDir = File(filesDir, "run")
         val bridge = AndroidBridgeServer(
@@ -55,13 +54,14 @@ class LauncherActivity : Activity() {
             Log.e(TAG, "Failed to inject Android bridge environment variables: ${err.message}")
         }
 
-        val view = NshView(this).apply {
+        val view = NshView(android.content.MutableContextWrapper(this)).apply {
             setErrorListener { message ->
                 Log.e(TAG, "NshView fatal error: $message")
             }
         }
         nshView = view
         setContentView(view)
+        applyEdgeToEdgeLandscape()
 
         handleIncomingIntent(intent, firstDelivery = savedInstanceState == null)
         loadLauncherUiBundle(view)
@@ -239,7 +239,8 @@ class LauncherActivity : Activity() {
     private fun applyEdgeToEdgeLandscape() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { controller ->
+            // Ensure DecorView exists before accessing WindowInsetsController on Android 11+.
+            window.decorView.windowInsetsController?.let { controller ->
                 controller.hide(WindowInsets.Type.statusBars())
                 controller.systemBarsBehavior =
                     WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

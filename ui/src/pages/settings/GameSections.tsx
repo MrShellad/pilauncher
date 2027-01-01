@@ -55,6 +55,7 @@ const JAVA_VERSION_OPTIONS_ANDROID: readonly FocusableSelectOption[] = [
   { value: "Java 21 (LTS)" },
   { value: "Java 17 (LTS)" },
   { value: "Java 8 (LTS)" },
+  { value: "Java 25" },
 ];
 
 function javaProviderOptions(isAndroid: boolean): FocusableSelectOption[] {

@@ -38,7 +38,7 @@
 
   <launchable type="desktop-id">com.pilauncher.PiLauncher.desktop</launchable>
 
-  <url type="homepage">https://github.com/MrShellad/pilauncher</url>
+  <url type="homepage">http://pilauncher.com/</url>
   <url type="bugtracker">https://github.com/MrShellad/pilauncher/issues</url>
   <url type="vcs-browser">https://github.com/MrShellad/pilauncher</url>
 

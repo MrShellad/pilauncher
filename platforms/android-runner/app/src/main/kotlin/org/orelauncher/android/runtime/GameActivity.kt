@@ -2,26 +2,33 @@ package org.orelauncher.android.runtime
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.movtery.zalithlauncher.bridge.ZLNativeInvoker
+import com.movtery.zalithlauncher.game.sdl.SdlBridge
 import org.json.JSONObject
+import org.lwjgl.glfw.CallbackBridge
 import org.orelauncher.android.bridge.BridgeProtocol
 import org.orelauncher.android.bridge.GameProcessLink
 import org.orelauncher.android.controls.ControlLayoutCodec
@@ -36,14 +43,15 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Isolated `:game` process Activity hosting Minecraft Java Edition's `SurfaceView`,
- * OpenJDK JNI launcher (`JreLauncher`), OreUI virtual touch controls (`ControlOverlayView`),
- * Android 8+ PointerCapture KBM handler, dual-track physical gamepad handler, and optional
- * `TouchController` multi-touch proxy bridge.
+ * OpenJDK JNI launcher (`JreLauncher` / `libpojavexec.so`), OreUI virtual touch controls
+ * (`ControlOverlayView`), Android 8+ PointerCapture KBM handler, dual-track physical gamepad
+ * handler, and optional `TouchController` multi-touch proxy bridge.
  *
  * Security invariant: receives ONLY a single-use `session_id` + private UDS path via `Intent`,
  * claims the launch payload once over `GameProcessLink`, streams logs back to the main process,
@@ -54,6 +62,7 @@ class GameActivity : Activity() {
     private val jvmExecutor = Executors.newSingleThreadExecutor()
     private val exitReported = AtomicBoolean(false)
     private val jvmStarted = AtomicBoolean(false)
+    private val firstFrameShown = AtomicBoolean(false)
 
     @Volatile
     private var linkSocket: LocalSocket? = null
@@ -68,14 +77,32 @@ class GameActivity : Activity() {
     private var surfaceReady = false
 
     @Volatile
+    private var rawSurfaceWidth = 0
+
+    @Volatile
+    private var rawSurfaceHeight = 0
+
+    @Volatile
     private var surfaceWidth = 0
 
     @Volatile
     private var surfaceHeight = 0
 
+    private var lastFixedWidth = 0
+    private var lastFixedHeight = 0
+
+    @Volatile
+    private var activeSurfaceTexture: SurfaceTexture? = null
+
+    @Volatile
+    private var activeSurface: Surface? = null
+
+    private val recentHudLines = ArrayDeque<String>(8)
+
     private lateinit var rootLayout: FrameLayout
-    private lateinit var surfaceView: SurfaceView
+    private lateinit var textureView: TextureView
     private lateinit var statusLabel: TextView
+    private lateinit var logTailLabel: TextView
     private lateinit var fallbackHud: LinearLayout
 
     private lateinit var controlBridge: NativeLwjglControlBridge
@@ -84,9 +111,22 @@ class GameActivity : Activity() {
     private var gamepadHandler: GamepadInputHandler? = null
     private var touchControllerBridge: TouchControllerBridge? = null
 
+    override fun setRequestedOrientation(requestedOrientation: Int) {
+        // SDL3 requests dynamic orientations from window dimensions (e.g. resizable MC window),
+        // which can flip Android into portrait and squish the landscape framebuffer.
+        // Force sensorLandscape at all times (matching ZalithLauncher 2's VMActivity).
+        super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enterImmersiveMode()
+        super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
 
         val sessionId = intent?.getStringExtra(GameProcessLink.EXTRA_SESSION_ID)
         val linkSockPath = intent?.getStringExtra(GameProcessLink.EXTRA_LINK_SOCK)
@@ -100,41 +140,121 @@ class GameActivity : Activity() {
             sendGameLog("launcher", "Control event: $diag")
         }
 
+        // Bind native exit & GLFW CallbackBridge hooks early so libpojavexec.so routes straight here.
+        if (JreLauncher.ensurePojavBridgeLoaded()) {
+            runCatching {
+                ZLNativeInvoker.bindHost(applicationContext) { code, isSignal ->
+                    val effective = if (isSignal) 128 + code else code
+                    sendGameLog("launcher", "JVM exited via native exit hook (code=$code, signal=$isSignal)")
+                    reportExitAndFinish(exitCode = effective)
+                }
+                CallbackBridge.bindHost(
+                    applicationContext,
+                    { grabbing ->
+                        sendGameLog("launcher", "Cursor grab state -> $grabbing")
+                        controlBridge.onNativeGrabChanged(grabbing)
+                        overlayView?.onGrabStateChanged()
+                        if (grabbing && !controlBridge.isManualMouseMode()) {
+                            pointerCaptureHandler?.requestCaptureIfGrabbed()
+                        } else {
+                            pointerCaptureHandler?.releaseCapture()
+                        }
+                    },
+                    {
+                        if (firstFrameShown.compareAndSet(false, true)) {
+                            fallbackHud.visibility = View.GONE
+                        }
+                    },
+                )
+                controlBridge.nativeBridgeActive = true
+            }.onFailure { err ->
+                Log.e(TAG, "CallbackBridge/ZLNativeInvoker bindHost failed: ${err.message}", err)
+            }
+        }
+
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
         }
 
-        surfaceView = SurfaceView(this)
-        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                surfaceReady = true
-                val req = claimedRequest
-                val scalePct = req?.resolutionScalePct ?: 100
-                val rawW = surfaceView.width.coerceAtLeast(1)
-                val rawH = surfaceView.height.coerceAtLeast(1)
-                applyResolutionScale(holder, rawW, rawH, scalePct)
-                JreLauncher.updateSurface(holder.surface, surfaceWidth, surfaceHeight)
-                sendGameLog(
-                    "launcher",
-                    "Android :game SurfaceView created (pid=${Process.myPid()}, ${surfaceWidth}x${surfaceHeight})",
-                )
-                maybeStartJvm()
-            }
+        // Use TextureView (matching ZalithLauncher 2 & PojavLauncher) instead of SurfaceView:
+        // Android SurfaceView ANativeWindow buffers carry a 90-degree SurfaceFlinger pre-transform
+        // under MobileGlues/ANGLE on portrait-natural panels, rotating the MC frame sideways.
+        // TextureView's SurfaceTexture always allocates an upright landscape GPU buffer.
+        textureView = TextureView(this).apply {
+            isOpaque = true
+            alpha = 1.0f
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                    activeSurfaceTexture = st
+                    surfaceReady = true
+                    val req = claimedRequest
+                    val scalePct = req?.resolutionScalePct ?: 100
+                    val rawW = width.coerceAtLeast(1)
+                    val rawH = height.coerceAtLeast(1)
+                    rawSurfaceWidth = rawW
+                    rawSurfaceHeight = rawH
+                    applyResolutionScale(st, rawW, rawH, scalePct)
 
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                surfaceWidth = width
-                surfaceHeight = height
-                JreLauncher.updateSurface(holder.surface, width, height)
-            }
+                    activeSurface?.release()
+                    val nativeSurface = Surface(st)
+                    activeSurface = nativeSurface
 
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                surfaceReady = false
-                JreLauncher.updateSurface(null, 0, 0)
-                sendGameLog("launcher", "Android :game surface destroyed")
+                    runCatching {
+                        SdlBridge.prepareSurface(this@GameActivity, nativeSurface, rootLayout)
+                    }.onFailure { err ->
+                        Log.w(TAG, "SdlBridge.prepareSurface warning: ${err.message}")
+                    }
+                    JreLauncher.updateSurface(nativeSurface, rawW, rawH, surfaceWidth, surfaceHeight)
+                    sendGameLog(
+                        "launcher",
+                        "Android :game TextureView ready (pid=${Process.myPid()}, raw=${rawW}x${rawH}, scaled=${surfaceWidth}x${surfaceHeight})",
+                    )
+                    if (rawW >= rawH) {
+                        maybeStartJvm()
+                    }
+                }
+
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                    activeSurfaceTexture = st
+                    val rawW = width.coerceAtLeast(1)
+                    val rawH = height.coerceAtLeast(1)
+                    rawSurfaceWidth = rawW
+                    rawSurfaceHeight = rawH
+                    val scalePct = claimedRequest?.resolutionScalePct ?: 100
+                    applyResolutionScale(st, rawW, rawH, scalePct)
+                    val surf = activeSurface
+                    if (surf != null && surf.isValid) {
+                        JreLauncher.updateSurface(surf, rawW, rawH, surfaceWidth, surfaceHeight)
+                        runCatching { SdlBridge.onSurfaceChanged(surfaceWidth, surfaceHeight) }
+                    }
+                    if (rawW >= rawH) {
+                        maybeStartJvm()
+                    }
+                }
+
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                    surfaceReady = false
+                    lastFixedWidth = 0
+                    lastFixedHeight = 0
+                    val surf = activeSurface
+                    activeSurface = null
+                    activeSurfaceTexture = null
+                    runCatching { SdlBridge.unregisterSurface(surf) }
+                    JreLauncher.updateSurface(null, 0, 0, 0, 0)
+                    runCatching { surf?.release() }
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                    if (firstFrameShown.compareAndSet(false, true)) {
+                        fallbackHud.visibility = View.GONE
+                    }
+                }
             }
-        })
+        }
+
         rootLayout.addView(
-            surfaceView,
+            textureView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -142,41 +262,40 @@ class GameActivity : Activity() {
         )
 
         pointerCaptureHandler = PointerCaptureHandler(
-            targetView = surfaceView,
+            targetView = textureView,
             sink = controlBridge,
             onHardwarePointerActive = {
                 runOnUiThread { overlayView?.setAutoHiddenForGamepad(true) }
             },
         ).also { it.attach() }
 
-        // Fallback verification HUD shown only while handshaking or when OpenJDK/LWJGL native
-        // artifacts have not yet been staged on the device.
+        // Boot / diagnostic HUD shown while Minecraft initializes; hidden automatically on first GL frame.
         fallbackHud = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 32, 48, 32)
-            setBackgroundColor(Color.argb(190, 30, 30, 31))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(40, 28, 40, 28)
+            setBackgroundColor(Color.argb(205, 24, 24, 27))
         }
         statusLabel = TextView(this).apply {
-            text = "OreLauncher :game process handshaking..."
+            text = "PiLauncher :game initializing..."
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             gravity = Gravity.CENTER
         }
-        val logButton = Button(this).apply {
-            text = "Send Test Log to OreLauncher"
-            setOnClickListener {
-                sendGameLog("stdout", "[OreLauncher :game] Heartbeat test log from pid=${Process.myPid()}")
-            }
+        logTailLabel = TextView(this).apply {
+            text = ""
+            setTextColor(Color.rgb(200, 206, 214))
+            textSize = 11f
+            setPadding(0, 12, 0, 12)
         }
         val exitButton = Button(this).apply {
-            text = "Exit :game Process (Code 0)"
+            text = "Stop Game"
             setOnClickListener {
                 reportExitAndFinish(exitCode = 0)
             }
         }
         fallbackHud.addView(statusLabel)
-        fallbackHud.addView(logButton)
+        fallbackHud.addView(logTailLabel)
         fallbackHud.addView(exitButton)
 
         rootLayout.addView(
@@ -188,18 +307,33 @@ class GameActivity : Activity() {
             ),
         )
         setContentView(rootLayout)
+        enterImmersiveMode()
 
         connectAndClaimSession(linkSockPath, sessionId)
     }
 
-    private fun applyResolutionScale(holder: SurfaceHolder, rawW: Int, rawH: Int, scalePct: Int) {
+    private fun applyResolutionScale(st: SurfaceTexture, rawW: Int, rawH: Int, scalePct: Int) {
         val clamped = scalePct.coerceIn(50, 100)
         val scaledW = ((rawW * clamped) / 100).coerceAtLeast(320)
         val scaledH = ((rawH * clamped) / 100).coerceAtLeast(240)
         surfaceWidth = scaledW
         surfaceHeight = scaledH
-        if (clamped < 100) {
-            holder.setFixedSize(scaledW, scaledH)
+        if (lastFixedWidth != scaledW || lastFixedHeight != scaledH) {
+            lastFixedWidth = scaledW
+            lastFixedHeight = scaledH
+            st.setDefaultBufferSize(scaledW, scaledH)
+        }
+    }
+
+    private fun appendHudLog(line: String) {
+        if (firstFrameShown.get()) return
+        runOnUiThread {
+            if (firstFrameShown.get()) return@runOnUiThread
+            synchronized(recentHudLines) {
+                if (recentHudLines.size >= 8) recentHudLines.removeFirst()
+                recentHudLines.addLast(line.take(140))
+                logTailLabel.text = recentHudLines.joinToString("\n")
+            }
         }
     }
 
@@ -211,7 +345,8 @@ class GameActivity : Activity() {
             val overlay = ControlOverlayView(
                 context = this,
                 sink = controlBridge,
-                layout = layout,
+                initialLayout = layout,
+                layoutFile = layoutFile,
                 onRequestChatIme = { showSoftKeyboard() },
             )
             overlayView = overlay
@@ -222,6 +357,7 @@ class GameActivity : Activity() {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                 ),
             )
+            overlay.onGrabStateChanged()
         }
 
         if (req.controlMode == "auto" || req.controlMode == "touch_controller") {
@@ -264,7 +400,6 @@ class GameActivity : Activity() {
                 val request = BridgeProtocol.SpawnGameRequest.fromJson(
                     response.getJSONObject("payload"),
                 )
-                claimedRequest = request
 
                 // Report started PID immediately so Rust `spawn()` resolves.
                 writeLinkJson(
@@ -282,19 +417,31 @@ class GameActivity : Activity() {
                 )
 
                 runOnUiThread {
+                    claimedRequest = request
                     attachControlsForSession(request)
-                    if (surfaceReady && surfaceView.width > 0 && surfaceView.height > 0) {
+                    val st = activeSurfaceTexture
+                    val surf = activeSurface
+                    if (surfaceReady && st != null && surf != null && surf.isValid && textureView.width > 0 && textureView.height > 0) {
+                        rawSurfaceWidth = textureView.width
+                        rawSurfaceHeight = textureView.height
                         applyResolutionScale(
-                            surfaceView.holder,
-                            surfaceView.width,
-                            surfaceView.height,
+                            st,
+                            rawSurfaceWidth,
+                            rawSurfaceHeight,
                             request.resolutionScalePct,
                         )
+                        JreLauncher.updateSurface(
+                            surf,
+                            rawSurfaceWidth,
+                            rawSurfaceHeight,
+                            surfaceWidth,
+                            surfaceHeight,
+                        )
+                        runCatching { SdlBridge.onSurfaceChanged(surfaceWidth, surfaceHeight) }
                     }
                     statusLabel.text =
-                        "OreLauncher :game Ready\n" +
-                        "PID: ${Process.myPid()} · Renderer: ${request.rendererId} · Scale: ${request.resolutionScalePct}%\n" +
-                        "Instance: ${request.instanceId}"
+                        "Launching Minecraft (${request.spec.env["ORE_ANDROID_MC_VERSION"] ?: "Java"})\n" +
+                        "Renderer: ${request.rendererId} · Scale: ${request.resolutionScalePct}% · PID: ${Process.myPid()}"
                     maybeStartJvm()
                 }
             } catch (e: Exception) {
@@ -309,32 +456,73 @@ class GameActivity : Activity() {
     private fun maybeStartJvm() {
         val req = claimedRequest ?: return
         if (!surfaceReady) return
+        if (rawSurfaceWidth < rawSurfaceHeight) return
         if (!jvmStarted.compareAndSet(false, true)) return
 
         val renderer = RendererRegistry.resolveRenderer(applicationContext, req.rendererId)
-        val hasJre = JreLauncher.ensureNativeLoaded() &&
-            JreLauncher.resolveRuntimeLayout(req.runtimeDir) != null
-        if (!hasJre) {
-            sendGameLog(
-                "launcher",
-                "OpenJDK runtime or libore_jre_exec.so not staged yet; keeping interactive :game verification HUD open",
-            )
+        val check = JreLauncher.checkReadiness(applicationContext, req, renderer)
+
+        val summary = buildString {
+            append("Runtime Check -> ")
+            append("Bridge=${if (check.pojavBridgeReady) "OK" else "MISSING"} | ")
+            append("JRE=${if (check.jreReady) check.jrePathDetail else "MISSING(${check.jrePathDetail})"} | ")
+            append("GL=${if (check.rendererReady) check.rendererDetail else "MISSING(${check.rendererDetail})"} | ")
+            append("LWJGL=${if (check.lwjglReady) check.lwjglDetail else "MISSING(${check.lwjglDetail})"} | ")
+            append("SDL3=${if (check.sdl3Ready) "OK" else "MISSING"} | ")
+            append("Patcher=${if (check.patcherReady) "OK" else "MISSING"} | ")
+            append("OpenAL=${if (check.openAlReady) "OK" else "MISSING"}")
+        }
+        sendGameLog("launcher", summary)
+        appendHudLog(summary)
+        JreLauncher.optionalBridgeWarnings?.let { warn ->
+            sendGameLog("launcher", "Bridge optional warning: $warn")
+            appendHudLog("Warn: $warn")
+        }
+
+        if (!check.canLaunchGame) {
+            val errDetail = check.bridgeError
+            if (!errDetail.isNullOrBlank()) {
+                sendGameLog("launcher", "Bridge load error: $errDetail")
+                appendHudLog("Error: $errDetail")
+            }
+            runOnUiThread {
+                statusLabel.text = buildString {
+                    append("Android Runtime Incomplete\n")
+                    append("Bridge: ${if (check.pojavBridgeReady) "OK" else "MISSING"} · ")
+                    append("JRE: ${if (check.jreReady) "OK" else "MISSING"}\n")
+                    append("GL: ${check.rendererDetail} · LWJGL: ${check.lwjglDetail}")
+                    if (!errDetail.isNullOrBlank()) {
+                        append("\n$errDetail")
+                    }
+                }
+            }
             return
         }
 
-        runOnUiThread {
-            fallbackHud.visibility = View.GONE
-            pointerCaptureHandler?.requestCaptureIfGrabbed()
-        }
-
+        // Keep fallbackHud visible with live startup logs until CallbackBridge.onGraphicOutput() fires.
+        val launchW = surfaceWidth.coerceAtLeast(320)
+        val launchH = surfaceHeight.coerceAtLeast(240)
         jvmExecutor.execute {
-            val exitCode = JreLauncher.launchGameJvm(
-                context = applicationContext,
-                request = req,
-                renderer = renderer,
-                onLog = { stream, line -> sendGameLog(stream, line) },
-            )
-            reportExitAndFinish(exitCode = exitCode ?: 1)
+            val exitCode = try {
+                JreLauncher.launchGameJvm(
+                    context = applicationContext,
+                    request = req,
+                    renderer = renderer,
+                    surfaceWidth = launchW,
+                    surfaceHeight = launchH,
+                    onLog = { stream, line ->
+                        sendGameLog(stream, line)
+                        appendHudLog(line)
+                    },
+                ) ?: 1
+            } catch (t: Throwable) {
+                val msg = "Android :game JVM error (${t.javaClass.simpleName}): ${t.message}"
+                Log.e(TAG, msg, t)
+                sendGameLog("stderr", msg)
+                appendHudLog(msg)
+                1
+            }
+            reportExitAndFinish(exitCode = exitCode)
         }
     }
 
@@ -347,6 +535,14 @@ class GameActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                controlBridge.sendKey(org.orelauncher.android.controls.GlfwCodes.KEY_ESCAPE, pressed = true)
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                controlBridge.sendKey(org.orelauncher.android.controls.GlfwCodes.KEY_ESCAPE, pressed = false)
+            }
+            return true
+        }
         if (gamepadHandler?.handleKeyEvent(event) == true) return true
         if (pointerCaptureHandler?.handlePhysicalKey(event) == true) return true
         return super.dispatchKeyEvent(event)
@@ -398,6 +594,8 @@ class GameActivity : Activity() {
                 }
             }
             runCatching { linkSocket?.close() }
+            // Give GameProcessLink a brief window to drain queued log & exit frames before SIGKILL.
+            runCatching { Thread.sleep(150) }
             runOnUiThread {
                 finish()
                 // Terminate isolated :game process cleanly so OpenJDK/EGL state never leaks across sessions.
@@ -410,7 +608,11 @@ class GameActivity : Activity() {
         gamepadHandler?.stop()
         pointerCaptureHandler?.releaseCapture()
         touchControllerBridge?.close()
-        JreLauncher.updateSurface(null, 0, 0)
+        runCatching { SdlBridge.reset() }
+        JreLauncher.updateSurface(null, 0, 0, 0, 0)
+        runCatching { activeSurface?.release() }
+        activeSurface = null
+        activeSurfaceTexture = null
         if (exitReported.compareAndSet(false, true)) {
             val writer = linkWriter
             if (writer != null) {
@@ -441,7 +643,8 @@ class GameActivity : Activity() {
     private fun enterImmersiveMode() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { controller ->
+            // Ensure DecorView exists before accessing WindowInsetsController on Android 11+.
+            window.decorView.windowInsetsController?.let { controller ->
                 controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 controller.systemBarsBehavior =
                     WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

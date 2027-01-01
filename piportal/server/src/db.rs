@@ -36,6 +36,10 @@ pub async fn init_pool_and_migrate(config: &AppConfig) -> AppResult<SqlitePool> 
 
     sqlx::query("PRAGMA journal_mode = WAL;").execute(&pool).await?;
     sqlx::query("PRAGMA synchronous = NORMAL;").execute(&pool).await?;
+    sqlx::query("PRAGMA temp_store = MEMORY;").execute(&pool).await?;
+    sqlx::query("PRAGMA busy_timeout = 5000;").execute(&pool).await?;
+    sqlx::query("PRAGMA cache_size = -32000;").execute(&pool).await?;
+    let _ = sqlx::query("PRAGMA mmap_size = 134217728;").execute(&pool).await;
 
     run_schema(&pool).await?;
     seed_defaults(&pool, config).await?;
@@ -90,6 +94,7 @@ async fn run_schema(pool: &SqlitePool) -> AppResult<()> {
             changelog_md TEXT NOT NULL,
             min_supported_version TEXT,
             is_latest INTEGER NOT NULL DEFAULT 0,
+            scheduled_publish_at TEXT,
             published_at TEXT,
             created_at TEXT NOT NULL
         );
@@ -208,11 +213,70 @@ async fn run_schema(pool: &SqlitePool) -> AppResult<()> {
             PRIMARY KEY (message_id, install_id, event_type)
         );
         "#,
+        r#"
+        CREATE TABLE IF NOT EXISTS download_daily_stats (
+            day TEXT NOT NULL,
+            os TEXT NOT NULL,
+            arch TEXT NOT NULL,
+            release_id TEXT NOT NULL,
+            artifact_id TEXT NOT NULL,
+            downloads INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, artifact_id)
+        );
+        "#,
+        r#"
+        CREATE TABLE IF NOT EXISTS user_feedback (
+            id TEXT PRIMARY KEY,
+            install_id TEXT,
+            category TEXT NOT NULL,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            rating INTEGER,
+            status TEXT NOT NULL DEFAULT 'open',
+            admin_note TEXT,
+            app_version TEXT,
+            channel TEXT,
+            os TEXT,
+            arch TEXT,
+            device_form_factor TEXT,
+            is_steam_deck INTEGER NOT NULL DEFAULT 0,
+            locale TEXT,
+            contact TEXT,
+            diagnostics_summary TEXT,
+            created_date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        "#,
+        "CREATE INDEX IF NOT EXISTS idx_installs_date_os ON client_installations(first_seen_date, os);",
+        "CREATE INDEX IF NOT EXISTS idx_installs_version ON client_installations(app_version);",
+        "CREATE INDEX IF NOT EXISTS idx_dau_day_os ON daily_active_installs(day, os);",
+        "CREATE INDEX IF NOT EXISTS idx_hw_campaign_os ON hardware_submissions(campaign_id, os);",
+        "CREATE INDEX IF NOT EXISTS idx_hw_submitted_at ON hardware_submissions(submitted_at);",
+        "CREATE INDEX IF NOT EXISTS idx_dl_daily_day_os ON download_daily_stats(day, os);",
+        "CREATE INDEX IF NOT EXISTS idx_feedback_status_created ON user_feedback(status, created_at DESC);",
+        "CREATE INDEX IF NOT EXISTS idx_feedback_date_cat ON user_feedback(created_date, category);",
     ];
 
     for sql in statements {
         sqlx::query(sql).execute(pool).await?;
     }
+
+    // Ensure existing local SQLite databases gain `scheduled_publish_at` seamlessly
+    let cols: Vec<(i64, String, String, i64, Option<String>, i64)> =
+        sqlx::query_as("PRAGMA table_info(releases)")
+            .fetch_all(pool)
+            .await?;
+    if !cols.iter().any(|c| c.1 == "scheduled_publish_at") {
+        sqlx::query("ALTER TABLE releases ADD COLUMN scheduled_publish_at TEXT")
+            .execute(pool)
+            .await?;
+    }
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_releases_scheduled ON releases(status, scheduled_publish_at);",
+    )
+    .execute(pool)
+    .await?;
 
     Ok(())
 }
@@ -228,14 +292,14 @@ pub fn default_site_config() -> SiteConfig {
         announcement_url: "/download".to_owned(),
         seo_title: "PiLauncher — 开源跨平台 Minecraft 启动器 | Rust + Ore UI + Steam Deck 手柄原生支持".to_owned(),
         seo_description: "PiLauncher 是一款基于 Rust 与 Ore UI 设计语言的开源跨平台 Minecraft 启动器（GPL-3.0），支持 Windows、Linux、macOS、Steam Deck 与 Android，内置多加载器部署、Modrinth/CurseForge 市场与原生手柄导航。".to_owned(),
-        seo_keywords: "PiLauncher,OreLauncher,Minecraft启动器,开源Minecraft启动器,Rust启动器,Steam Deck Minecraft,Ore UI".to_owned(),
+        seo_keywords: "PiLauncher,Minecraft启动器,开源Minecraft启动器,Rust启动器,Steam Deck Minecraft,Ore UI".to_owned(),
         og_image_url: "/og-cover.png".to_owned(),
-        canonical_url: "https://pilauncher.example.org".to_owned(),
-        github_url: "https://github.com/MrShellad/OreLauncher-GPUI".to_owned(),
-        community_url: "https://github.com/MrShellad/OreLauncher-GPUI/discussions".to_owned(),
-        docs_url: "https://github.com/MrShellad/OreLauncher-GPUI#readme".to_owned(),
+        canonical_url: "http://pilauncher.com/".to_owned(),
+        github_url: "https://github.com/MrShellad/pilauncher".to_owned(),
+        community_url: "https://github.com/MrShellad/pilauncher/discussions".to_owned(),
+        docs_url: "https://github.com/MrShellad/pilauncher#readme".to_owned(),
         license_name: "GNU GPL v3.0-only".to_owned(),
-        show_public_stats: true,
+        show_public_stats: false,
         features: vec![
             SiteFeatureItem {
                 id: "feat-native".to_owned(),
@@ -299,15 +363,15 @@ pub fn default_site_config() -> SiteConfig {
         footer_links: vec![
             SiteLinkItem {
                 label: "GitHub 仓库".to_owned(),
-                url: "https://github.com/MrShellad/OreLauncher-GPUI".to_owned(),
+                url: "https://github.com/MrShellad/pilauncher".to_owned(),
             },
             SiteLinkItem {
                 label: "nsh-oreui 组件库".to_owned(),
                 url: "https://github.com/MrShellad/OreUI-NSH".to_owned(),
             },
             SiteLinkItem {
-                label: "硬件统计看板".to_owned(),
-                url: "/stats".to_owned(),
+                label: "更新日志".to_owned(),
+                url: "/changelog".to_owned(),
             },
             SiteLinkItem {
                 label: "Web OreUI 展厅".to_owned(),
@@ -378,7 +442,7 @@ async fn seed_defaults(pool: &SqlitePool, config: &AppConfig) -> AppResult<()> {
                 "x64",
                 "exe",
                 "PiLauncher-0.1.0-alpha.1-win64-setup.exe",
-                "https://github.com/MrShellad/OreLauncher-GPUI/releases",
+                "https://github.com/MrShellad/pilauncher/releases",
                 28_450_120_i64,
                 1_i64,
             ),
@@ -387,7 +451,7 @@ async fn seed_defaults(pool: &SqlitePool, config: &AppConfig) -> AppResult<()> {
                 "x64",
                 "flatpak",
                 "PiLauncher-0.1.0-alpha.1-linux-x64.flatpak",
-                "https://github.com/MrShellad/OreLauncher-GPUI/releases",
+                "https://github.com/MrShellad/pilauncher/releases",
                 31_120_400_i64,
                 1_i64,
             ),
@@ -396,7 +460,7 @@ async fn seed_defaults(pool: &SqlitePool, config: &AppConfig) -> AppResult<()> {
                 "arm64",
                 "dmg",
                 "PiLauncher-0.1.0-alpha.1-macos-arm64.dmg",
-                "https://github.com/MrShellad/OreLauncher-GPUI/releases",
+                "https://github.com/MrShellad/pilauncher/releases",
                 26_980_000_i64,
                 1_i64,
             ),
@@ -486,7 +550,7 @@ async fn seed_defaults(pool: &SqlitePool, config: &AppConfig) -> AppResult<()> {
         sqlx::query(
             r#"
             INSERT INTO push_messages (id, title, body, kind, priority, action_label, action_url, dismissible, status, target_rules_json, starts_at, expires_at, created_at)
-            VALUES (?, '欢迎体验 PiLauncher Alpha', '如遇 Bug 或掌机适配建议，欢迎前往 GitHub 提交反馈并附带一键导出的脱敏诊断包。', 'banner', 'normal', '查看文档', 'https://github.com/MrShellad/OreLauncher-GPUI', 1, 'active', ?, ?, NULL, ?)
+            VALUES (?, '欢迎体验 PiLauncher Alpha', '如遇 Bug 或掌机适配建议，欢迎前往 GitHub 提交反馈并附带一键导出的脱敏诊断包。', 'banner', 'normal', '查看文档', 'https://github.com/MrShellad/pilauncher', 1, 'active', ?, ?, NULL, ?)
             "#,
         )
         .bind(uuid::Uuid::new_v4().to_string())
@@ -518,11 +582,56 @@ pub async fn load_site_config(pool: &SqlitePool) -> AppResult<SiteConfig> {
     }
 }
 
+/// Promote any `scheduled` releases whose `scheduled_publish_at <= now` to `published`.
+/// Returns how many releases were promoted so callers can invalidate caches.
+pub async fn promote_due_scheduled_releases(pool: &SqlitePool) -> AppResult<usize> {
+    let now_iso = Utc::now().to_rfc3339();
+    let due: Vec<(String, String, String, i64)> = sqlx::query_as(
+        r#"
+        SELECT id, version, channel, is_latest
+        FROM releases
+        WHERE status = 'scheduled'
+          AND scheduled_publish_at IS NOT NULL
+          AND scheduled_publish_at <= ?
+        ORDER BY scheduled_publish_at ASC
+        "#,
+    )
+    .bind(&now_iso)
+    .fetch_all(pool)
+    .await?;
+
+    if due.is_empty() {
+        return Ok(0);
+    }
+
+    for (id, version, channel, is_latest) in &due {
+        if *is_latest != 0 {
+            sqlx::query("UPDATE releases SET is_latest = 0 WHERE channel = ? AND id != ?")
+                .bind(channel)
+                .bind(id)
+                .execute(pool)
+                .await?;
+        }
+        sqlx::query(
+            "UPDATE releases SET status = 'published', published_at = ?, scheduled_publish_at = NULL WHERE id = ?",
+        )
+        .bind(&now_iso)
+        .bind(id)
+        .execute(pool)
+        .await?;
+        tracing::info!(release_id = %id, version = %version, channel = %channel, "scheduled release automatically published");
+    }
+
+    Ok(due.len())
+}
+
 pub async fn load_releases(
     pool: &SqlitePool,
     public_base_url: &str,
     published_only: bool,
 ) -> AppResult<Vec<ReleaseDto>> {
+    let _ = promote_due_scheduled_releases(pool).await;
+
     type RelRow = (
         String,
         String,
@@ -533,13 +642,14 @@ pub async fn load_releases(
         Option<String>,
         i64,
         Option<String>,
+        Option<String>,
         String,
     );
 
     let sql = if published_only {
-        "SELECT id, version, channel, status, title, changelog_md, min_supported_version, is_latest, published_at, created_at FROM releases WHERE status = 'published' ORDER BY is_latest DESC, created_at DESC"
+        "SELECT id, version, channel, status, title, changelog_md, min_supported_version, is_latest, scheduled_publish_at, published_at, created_at FROM releases WHERE status = 'published' ORDER BY is_latest DESC, COALESCE(published_at, created_at) DESC"
     } else {
-        "SELECT id, version, channel, status, title, changelog_md, min_supported_version, is_latest, published_at, created_at FROM releases ORDER BY is_latest DESC, created_at DESC"
+        "SELECT id, version, channel, status, title, changelog_md, min_supported_version, is_latest, scheduled_publish_at, published_at, created_at FROM releases ORDER BY is_latest DESC, created_at DESC"
     };
 
     let rel_rows: Vec<RelRow> = sqlx::query_as(sql).fetch_all(pool).await?;
@@ -569,8 +679,19 @@ pub async fn load_releases(
     let base = public_base_url.trim_end_matches('/');
     let mut results = Vec::with_capacity(rel_rows.len());
 
-    for (id, version, channel, status, title, changelog_md, min_sup, is_latest, pub_at, created_at) in
-        rel_rows
+    for (
+        id,
+        version,
+        channel,
+        status,
+        title,
+        changelog_md,
+        min_sup,
+        is_latest,
+        sched_at,
+        pub_at,
+        created_at,
+    ) in rel_rows
     {
         let artifacts = art_rows
             .iter()
@@ -602,6 +723,7 @@ pub async fn load_releases(
             changelog_md,
             min_supported_version: min_sup,
             is_latest: is_latest != 0,
+            scheduled_publish_at: sched_at.as_deref().map(parse_dt),
             published_at: pub_at.as_deref().map(parse_dt),
             created_at: parse_dt(&created_at),
             artifacts,

@@ -97,7 +97,7 @@ export function setupDesktopMenuBar(): void {
 
   Menu.setApplicationMenu([
     {
-      label: "OreLauncher",
+      label: "PiLauncher",
       submenu: [
         { role: "about" },
         { type: "separator" },

@@ -11,7 +11,7 @@ export function formatBytes(bytes: number): string {
 export function formatPackFormatLabel(fmt: string): string {
   switch (fmt) {
     case "pipack":
-      return "OreLauncher (.pipack)";
+      return "PiLauncher (.pipack)";
     case "mrpack":
       return "Modrinth (.mrpack)";
     case "curseforge_zip":

@@ -48,7 +48,7 @@ impl AndroidBridgeConnector for UnixSocketBridgeConnector {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 OreError::Validation(
-                    "Android bridge authentication token (ORE_ANDROID_BRIDGE_TOKEN) is not configured"
+                    "Android bridge authentication token (ORE_ANDROID_BRIDGE_TOKEN) is not configured — install the dual-process APK built by platforms/android-runner/build-android.ps1 (LauncherActivity) instead of bare `nsh package`."
                         .to_owned(),
                 )
             })

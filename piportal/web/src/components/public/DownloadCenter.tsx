@@ -1,29 +1,24 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Check, Copy, Download, ExternalLink, HardDrive } from "lucide-react";
-import { MaskReveal, OreButton, OreCard, OreTabs, OreTag, StaggerItem } from "@ore-ui";
+import { OreButton, OreCard, OreTabs, OreTag } from "@ore-ui";
+import { PlatformIcon, getPlatformMeta, normalizePlatform } from "@/components/PlatformIcon";
 import type { ReleaseDto } from "@/lib/types";
 import { formatBytes } from "@/lib/api";
 
 const OS_TABS = [
-  { id: "all", label: "全部平台" },
-  { id: "windows", label: "Windows" },
-  { id: "linux", label: "Linux / SteamOS" },
-  { id: "macos", label: "macOS" },
-  { id: "android", label: "Android" },
+  { id: "all", label: "全部平台", icon: <PlatformIcon os="universal" size={16} colored={false} /> },
+  { id: "windows", label: "Windows", icon: <PlatformIcon os="windows" size={16} colored={false} /> },
+  { id: "linux", label: "Linux / SteamOS", icon: <PlatformIcon os="linux" size={16} colored={false} /> },
+  { id: "steam_deck", label: "Steam Deck", icon: <PlatformIcon os="steam_deck" size={16} colored={false} /> },
+  { id: "macos", label: "macOS", icon: <PlatformIcon os="macos" size={16} colored={false} /> },
+  { id: "android", label: "Android", icon: <PlatformIcon os="android" size={16} colored={false} /> },
 ];
 
 export function DownloadCenter({ releases }: { releases: ReleaseDto[] }) {
   const [osFilter, setOsFilter] = useState("all");
-  const [channelFilter, setChannelFilter] = useState("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  const filtered = useMemo(() => {
-    return releases.filter((r) =>
-      channelFilter === "all" ? true : r.channel === channelFilter
-    );
-  }, [releases, channelFilter]);
 
   const copySha = async (id: string, sha: string) => {
     try {
@@ -36,50 +31,36 @@ export function DownloadCenter({ releases }: { releases: ReleaseDto[] }) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <MaskReveal immediate>
-        <div className="space-y-3">
-          <OreTag tone="primary">DOWNLOADS</OreTag>
-          <h1 className="text-3xl sm:text-4xl font-bold text-white">下载中心与版本归档</h1>
-          <p className="text-sm text-[#d0d1d4] max-w-2xl">
-            支持官方直传托管包体与外部镜像链接双模式，所有下载均附带 SHA-256 校验值与平台架构标识。
-          </p>
-        </div>
-      </MaskReveal>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
+      <h1 className="text-2xl sm:text-4xl font-bold text-white">下载中心与版本归档</h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
-        <div className="lg:col-span-7">
-          <OreTabs items={OS_TABS} activeId={osFilter} onChange={setOsFilter} equalWidth />
-        </div>
-        <div className="lg:col-span-5">
-          <OreTabs
-            variant="segmented"
-            equalWidth
-            items={[
-              { id: "all", label: "全部渠道" },
-              { id: "stable", label: "Stable" },
-              { id: "beta", label: "Beta" },
-              { id: "alpha", label: "Alpha" },
-            ]}
-            activeId={channelFilter}
-            onChange={setChannelFilter}
-          />
-        </div>
-      </div>
+      {/* White/Light Bedrock Segmented Control: 2x3 on mobile, 3x2 on tablet, 6x1 on desktop */}
+      <OreTabs
+        variant="segmented"
+        items={OS_TABS}
+        activeId={osFilter}
+        onChange={setOsFilter}
+        gridClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+      />
 
-      {filtered.length === 0 ? (
+      {releases.length === 0 ? (
         <OreCard surface="raised" className="text-center py-12 text-[#b1b2b5]">
-          当前筛选条件下暂无已发布的版本。
+          暂无已发布的版本。
         </OreCard>
       ) : (
         <div className="space-y-6">
-          {filtered.map((rel, idx) => {
-            const artifacts = rel.artifacts.filter((a) =>
-              osFilter === "all" ? true : a.os.toLowerCase() === osFilter
-            );
+          {releases.map((rel) => {
+            const artifacts = rel.artifacts.filter((a) => {
+              if (osFilter === "all") return true;
+              const norm = normalizePlatform(a.os);
+              if (osFilter === "steam_deck") {
+                return norm === "steam_deck" || (norm === "linux" && a.package_format.toLowerCase().includes("flatpak"));
+              }
+              if (osFilter === "linux") return norm === "linux" || norm === "steam_deck";
+              return norm === osFilter;
+            });
             return (
-              <StaggerItem key={rel.id} index={idx}>
-                <OreCard surface="panel" className="space-y-5">
+              <OreCard key={rel.id} surface="panel" className="space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#1e1e1f] pb-4">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -109,14 +90,19 @@ export function DownloadCenter({ releases }: { releases: ReleaseDto[] }) {
                         <OreCard
                           key={art.id}
                           surface="raised"
-                          spotlight
                           className="flex flex-col justify-between gap-4"
                         >
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
+                                <span
+                                  className="inline-flex items-center justify-center w-7 h-7 bg-[#1e1e1f] border-2 border-[#313233] shrink-0"
+                                  title={getPlatformMeta(art.os).label}
+                                >
+                                  <PlatformIcon os={art.os} size={16} />
+                                </span>
                                 <OreTag tone="neutral">
-                                  {art.os} / {art.arch}
+                                  {getPlatformMeta(art.os).shortLabel} / {art.arch}
                                 </OreTag>
                                 <OreTag tone="info">{art.package_format}</OreTag>
                               </div>
@@ -175,7 +161,6 @@ export function DownloadCenter({ releases }: { releases: ReleaseDto[] }) {
                     </div>
                   )}
                 </OreCard>
-              </StaggerItem>
             );
           })}
         </div>

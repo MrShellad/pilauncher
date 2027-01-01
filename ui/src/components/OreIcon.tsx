@@ -270,6 +270,9 @@ const ICON_SPECS = {
     "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
   ]),
   check: lucideStroke(["M20 6 9 17l-5-5"]),
+  wrench: lucideStroke([
+    "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z",
+  ]),
 
   // --- Modrinth Open-Source Assets (`@modrinth/assets`, GPL-3.0, non-brand icons) ---
   "package-open": lucideStroke([
@@ -679,15 +682,17 @@ export interface OreIconProps {
  * loader/action SVG assets (GPL-3.0), rendered natively via NSH `Path2D`.
  */
 export function OreIcon(props: OreIconProps) {
-  const size = props.size ?? 16;
-  const color = props.color ?? "#FFFFFF";
-
   return (
     <Canvas
-      style={{ width: size, height: size, flexShrink: 0 }}
+      style={{
+        width: props.size ?? 16,
+        height: props.size ?? 16,
+        flexShrink: 0,
+      }}
       draw={(ctx, { width, height }) => {
         const spec: IconSpec = ICON_SPECS[props.name];
         const paths = getIconPaths(props.name);
+        const color = props.color ?? "#FFFFFF";
         const scale = Math.min(width, height) / spec.viewBox;
 
         ctx.save();

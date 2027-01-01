@@ -17,7 +17,6 @@ import {
   Divider,
   FormControlLabel,
   Grid,
-  LinearProgress,
   MenuItem,
   Paper,
   Snackbar,
@@ -32,48 +31,31 @@ import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { DonutShareChart, HorizontalBarRankChart } from "@/components/admin/AnalyticsCharts";
+import { PlatformIcon } from "@/components/PlatformIcon";
 import { clientApi } from "@/lib/api";
 import type { DistributionItem, HardwareReportDto, SurveyCampaignDto } from "@/lib/types";
 
 function HwCard({
   title,
   items,
-  color = "primary",
+  chart = "bar",
+  barColor = "#52a535",
 }: {
   title: string;
   items: DistributionItem[];
-  color?: "primary" | "info" | "secondary" | "warning";
+  chart?: "donut" | "bar";
+  barColor?: string;
 }) {
   return (
     <Card sx={{ height: "100%" }}>
       <CardHeader title={title} titleTypographyProps={{ variant: "subtitle2" }} />
       <Divider />
       <CardContent>
-        {items.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            暂无回收样本
-          </Typography>
+        {chart === "donut" ? (
+          <DonutShareChart items={items} height={210} emptyText="暂无回收样本" />
         ) : (
-          <Stack spacing={1.75}>
-            {items.map((item) => (
-              <Box key={item.label}>
-                <Stack direction="row" sx={{ justifyContent: "space-between", mb: 0.5 }}>
-                  <Typography variant="body2" noWrap sx={{ pr: 1 }}>
-                    {item.label}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
-                    {item.percent.toFixed(1)}% ({item.count})
-                  </Typography>
-                </Stack>
-                <LinearProgress
-                  variant="determinate"
-                  color={color}
-                  value={item.percent}
-                  sx={{ height: 7, borderRadius: 1, bgcolor: "#262b36" }}
-                />
-              </Box>
-            ))}
-          </Stack>
+          <HorizontalBarRankChart items={items} color={barColor} height={220} emptyText="暂无回收样本" />
         )}
       </CardContent>
     </Card>
@@ -341,11 +323,36 @@ export default function AdminHardwarePage() {
                 }}
                 fullWidth
               >
-                <MenuItem value="">全部 OS</MenuItem>
-                <MenuItem value="windows">Windows</MenuItem>
-                <MenuItem value="linux">Linux / SteamOS</MenuItem>
-                <MenuItem value="macos">macOS</MenuItem>
-                <MenuItem value="android">Android</MenuItem>
+                <MenuItem value="">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <PlatformIcon os="universal" size={16} />
+                    <span>全部 OS</span>
+                  </Stack>
+                </MenuItem>
+                <MenuItem value="windows">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <PlatformIcon os="windows" size={16} />
+                    <span>Windows</span>
+                  </Stack>
+                </MenuItem>
+                <MenuItem value="linux">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <PlatformIcon os="linux" size={16} />
+                    <span>Linux / SteamOS</span>
+                  </Stack>
+                </MenuItem>
+                <MenuItem value="macos">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <PlatformIcon os="macos" size={16} />
+                    <span>macOS</span>
+                  </Stack>
+                </MenuItem>
+                <MenuItem value="android">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    <PlatformIcon os="android" size={16} />
+                    <span>Android</span>
+                  </Stack>
+                </MenuItem>
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
@@ -374,35 +381,35 @@ export default function AdminHardwarePage() {
             </Box>
           ) : (
             <Grid container spacing={2.5}>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="操作系统 (OS)" items={report.os} color="primary" />
+              <Grid size={{ xs: 12, md: 6, lg: 4 }}>
+                <HwCard title="操作系统 (OS)" items={report.os} chart="donut" />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6, lg: 4 }}>
+                <HwCard title="设备形态 (PC / Steam Deck / 掌机)" items={report.form_factor} chart="donut" />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6, lg: 4 }}>
+                <HwCard title="显卡厂商 (GPU Vendor)" items={report.gpu_vendor} chart="donut" />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="设备形态 (PC / Steam Deck / 掌机)" items={report.form_factor} color="secondary" />
+                <HwCard title="热门显卡型号 (Top GPUs)" items={report.gpu_model} barColor="#52a535" />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="物理内存档位 (RAM)" items={report.ram_bucket} color="info" />
+                <HwCard title="物理内存档位 (RAM)" items={report.ram_bucket} barColor="#3b82f6" />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="显卡厂商 (GPU Vendor)" items={report.gpu_vendor} color="warning" />
+                <HwCard title="CPU 逻辑线程数" items={report.cpu_cores} barColor="#06b6d4" />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="热门显卡型号 (Top GPUs)" items={report.gpu_model} color="primary" />
+                <HwCard title="主屏分辨率分布" items={report.resolution} barColor="#a855f7" />
               </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="CPU 逻辑线程数" items={report.cpu_cores} color="info" />
+              <Grid size={{ xs: 12, md: 4 }}>
+                <HwCard title="游戏手柄类型" items={report.gamepad} chart="donut" />
               </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="主屏分辨率分布" items={report.resolution} color="secondary" />
+              <Grid size={{ xs: 12, md: 4 }}>
+                <HwCard title="Java 主版本" items={report.java_major} chart="donut" />
               </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="游戏手柄类型" items={report.gamepad} color="warning" />
-              </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="Java 主版本" items={report.java_major} color="primary" />
-              </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <HwCard title="常用 Mod 加载器" items={report.preferred_loader} color="info" />
+              <Grid size={{ xs: 12, md: 4 }}>
+                <HwCard title="常用 Mod 加载器" items={report.preferred_loader} chart="donut" />
               </Grid>
             </Grid>
           )}

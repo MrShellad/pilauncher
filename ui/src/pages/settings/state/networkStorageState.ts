@@ -252,7 +252,7 @@ export function createNetworkStorageSlice(ctx: SettingsSliceContext) {
 
   const activeDataRootPath = signal(
     initialStorageSummary?.activeRoot ??
-      (isAndroid ? "/Android/data/org.orelauncher.app/files" : "<AppData>/OreLauncher"),
+      (isAndroid ? "/Android/data/com.pilauncher/files" : "<AppData>/com.pilauncher"),
   );
   const defaultDataRootPath = signal(
     initialStorageSummary?.defaultRoot ?? activeDataRootPath(),

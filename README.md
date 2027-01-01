@@ -8,6 +8,10 @@
   基于 Rust、Native Shell (NSH 0.11)、TSX 与 SQLite 构建的跨平台 Minecraft 启动器
 </p>
 
+<p align="center">
+  <a href="http://pilauncher.com/">官方网站</a> · <a href="https://github.com/MrShellad/pilauncher">GitHub 仓库</a>
+</p>
+
 ---
 
 ## 项目简介

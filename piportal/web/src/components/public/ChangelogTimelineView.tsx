@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
-import { MaskReveal, OreButton, OreTabs, OreTag, OreTimeline } from "@ore-ui";
+import { OreButton, OreTabs, OreTimeline } from "@ore-ui";
 import type { ReleaseDto } from "@/lib/types";
 import { releaseToTimelineEntry } from "@/lib/timeline";
 
@@ -30,23 +30,15 @@ export function ChangelogTimelineView({ releases }: { releases: ReleaseDto[] }) 
   );
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <MaskReveal immediate>
-        <div className="space-y-3">
-          <OreTag tone="primary">CHANGELOG TIMELINE</OreTag>
-          <h1 className="text-3xl sm:text-4xl font-semibold text-white">
-            版本演进与更新日志时间轴
-          </h1>
-          <p className="text-sm text-[#d0d1d4] max-w-2xl">
-            与管理后台「包体上传与发布」实时联动，按时间顺序记录每一次正式版、测试版与 Alpha 里程碑迭代。
-          </p>
-        </div>
-      </MaskReveal>
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
+      <h1 className="text-2xl sm:text-4xl font-semibold text-white">
+        更新日志时间轴
+      </h1>
 
       <div className="max-w-xl">
         <OreTabs
           variant="segmented"
-          equalWidth
+          gridClassName="grid-cols-2 sm:grid-cols-4"
           activeId={channel}
           onChange={setChannel}
           items={[

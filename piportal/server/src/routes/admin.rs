@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
@@ -13,14 +15,18 @@ use crate::{
     auth::{
         AdminIdentity, SESSION_COOKIE_NAME, create_session, verify_password, write_audit_log,
     },
-    db::{load_push_messages, load_releases, load_site_config},
+    db::{load_push_messages, load_releases, load_site_config, parse_dt},
     domain::{
-        HardwareReportDto, PushMessageDto, PushTargetRules, ReleaseArtifactDto, ReleaseDto,
-        SiteConfig, SurveyCampaignDto, TelemetryOverview,
+        ComprehensiveAnalyticsDto, FeedbackItemDto, FeedbackListResponse, HardwareReportDto,
+        PushMessageDto, PushTargetRules, ReleaseArtifactDto, ReleaseDto, SiteConfig,
+        SurveyCampaignDto, TelemetryOverview,
     },
     error::{AppError, AppResult},
     push::PushBroadcastEvent,
-    routes::analytics::{build_hardware_report, build_telemetry_overview, list_survey_campaigns},
+    routes::analytics::{
+        build_comprehensive_analytics, build_hardware_report, build_telemetry_overview,
+        list_survey_campaigns,
+    },
     state::AppState,
 };
 
@@ -34,11 +40,22 @@ pub fn router(max_upload_bytes: usize) -> Router<AppState> {
         .route("/api/admin/auth/logout", post(logout))
         .route("/api/admin/auth/me", get(me))
         .route("/api/admin/dashboard", get(dashboard))
+        .route("/api/admin/analytics/summary", get(get_comprehensive_analytics))
+        .route("/api/admin/feedback", get(list_feedback_admin))
+        .route("/api/admin/feedback/export", get(export_feedback_csv))
+        .route(
+            "/api/admin/feedback/{id}",
+            put(update_feedback_admin).delete(delete_feedback_admin),
+        )
         .route("/api/admin/site", get(get_site_admin).put(update_site_admin))
         .route("/api/admin/releases", get(list_releases_admin).post(create_release))
         .route(
             "/api/admin/releases/{id}",
             put(update_release).delete(delete_release),
+        )
+        .route(
+            "/api/admin/releases/{id}/publish-now",
+            post(publish_release_now),
         )
         .route(
             "/api/admin/releases/{id}/artifacts/link",
@@ -222,6 +239,7 @@ async fn update_site_admin(
     )
     .await;
 
+    state.cache.invalidate_prefix("public:");
     Ok(Json(cfg))
 }
 
@@ -247,6 +265,7 @@ struct UpsertReleaseRequest {
     changelog_md: String,
     min_supported_version: Option<String>,
     is_latest: bool,
+    scheduled_publish_at: Option<DateTime<Utc>>,
 }
 
 async fn create_release(
@@ -257,16 +276,30 @@ async fn create_release(
     if req.version.trim().is_empty() || req.title.trim().is_empty() {
         return Err(AppError::BadRequest("版本号与标题不能为空".to_owned()));
     }
-    let id = uuid::Uuid::new_v4().to_string();
+    if !matches!(req.status.as_str(), "draft" | "scheduled" | "published" | "yanked") {
+        return Err(AppError::BadRequest("发布状态无效".to_owned()));
+    }
     let now = Utc::now();
     let now_iso = now.to_rfc3339();
-    let published_at = if req.status == "published" {
-        Some(now_iso.clone())
-    } else {
-        None
+
+    let (effective_status, scheduled_iso, published_at) = match req.status.as_str() {
+        "scheduled" => {
+            let sched = req.scheduled_publish_at.ok_or_else(|| {
+                AppError::BadRequest("定时发布必须指定 scheduled_publish_at 发布时间".to_owned())
+            })?;
+            if sched <= now {
+                ("published".to_owned(), None, Some(now_iso.clone()))
+            } else {
+                ("scheduled".to_owned(), Some(sched.to_rfc3339()), None)
+            }
+        }
+        "published" => ("published".to_owned(), None, Some(now_iso.clone())),
+        other => (other.to_owned(), None, None),
     };
 
-    if req.is_latest {
+    let id = uuid::Uuid::new_v4().to_string();
+
+    if req.is_latest && effective_status == "published" {
         sqlx::query("UPDATE releases SET is_latest = 0 WHERE channel = ?")
             .bind(&req.channel)
             .execute(&state.pool)
@@ -275,18 +308,19 @@ async fn create_release(
 
     sqlx::query(
         r#"
-        INSERT INTO releases (id, version, channel, status, title, changelog_md, min_supported_version, is_latest, published_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO releases (id, version, channel, status, title, changelog_md, min_supported_version, is_latest, scheduled_publish_at, published_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
     )
     .bind(&id)
     .bind(req.version.trim())
     .bind(&req.channel)
-    .bind(&req.status)
+    .bind(&effective_status)
     .bind(req.title.trim())
     .bind(&req.changelog_md)
     .bind(&req.min_supported_version)
     .bind(i64::from(req.is_latest))
+    .bind(&scheduled_iso)
     .bind(&published_at)
     .bind(&now_iso)
     .execute(&state.pool)
@@ -304,9 +338,14 @@ async fn create_release(
         "create_release",
         "release",
         &id,
-        &format!("创建发布版本 {} ({})", req.version, req.channel),
+        &format!(
+            "创建发布版本 {} ({}, status={})",
+            req.version, req.channel, effective_status
+        ),
     )
     .await;
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
 
     let all = load_releases(&state.pool, &state.config.public_base_url, false).await?;
     let created = all
@@ -322,7 +361,27 @@ async fn update_release(
     Path(id): Path<String>,
     Json(req): Json<UpsertReleaseRequest>,
 ) -> AppResult<Json<ReleaseDto>> {
-    if req.is_latest {
+    if !matches!(req.status.as_str(), "draft" | "scheduled" | "published" | "yanked") {
+        return Err(AppError::BadRequest("发布状态无效".to_owned()));
+    }
+    let now = Utc::now();
+    let now_iso = now.to_rfc3339();
+
+    let (effective_status, scheduled_iso) = match req.status.as_str() {
+        "scheduled" => {
+            let sched = req.scheduled_publish_at.ok_or_else(|| {
+                AppError::BadRequest("定时发布必须指定发布时间".to_owned())
+            })?;
+            if sched <= now {
+                ("published".to_owned(), None)
+            } else {
+                ("scheduled".to_owned(), Some(sched.to_rfc3339()))
+            }
+        }
+        other => (other.to_owned(), None),
+    };
+
+    if req.is_latest && effective_status == "published" {
         sqlx::query("UPDATE releases SET is_latest = 0 WHERE channel = ? AND id != ?")
             .bind(&req.channel)
             .bind(&id)
@@ -330,24 +389,24 @@ async fn update_release(
             .await?;
     }
 
-    let now_iso = Utc::now().to_rfc3339();
     let res = sqlx::query(
         r#"
         UPDATE releases
         SET version = ?, channel = ?, status = ?, title = ?, changelog_md = ?,
-            min_supported_version = ?, is_latest = ?,
+            min_supported_version = ?, is_latest = ?, scheduled_publish_at = ?,
             published_at = CASE WHEN ? = 'published' AND published_at IS NULL THEN ? ELSE published_at END
         WHERE id = ?
         "#,
     )
     .bind(req.version.trim())
     .bind(&req.channel)
-    .bind(&req.status)
+    .bind(&effective_status)
     .bind(req.title.trim())
     .bind(&req.changelog_md)
     .bind(&req.min_supported_version)
     .bind(i64::from(req.is_latest))
-    .bind(&req.status)
+    .bind(&scheduled_iso)
+    .bind(&effective_status)
     .bind(&now_iso)
     .bind(&id)
     .execute(&state.pool)
@@ -363,9 +422,11 @@ async fn update_release(
         "update_release",
         "release",
         &id,
-        &format!("更新版本 {} 状态为 {}", req.version, req.status),
+        &format!("更新版本 {} 状态为 {}", req.version, effective_status),
     )
     .await;
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
 
     let all = load_releases(&state.pool, &state.config.public_base_url, false).await?;
     let updated = all
@@ -373,6 +434,56 @@ async fn update_release(
         .find(|r| r.id == id)
         .ok_or_else(|| AppError::NotFound("版本不存在".to_owned()))?;
     Ok(Json(updated))
+}
+
+async fn publish_release_now(
+    State(state): State<AppState>,
+    admin: AdminIdentity,
+    Path(id): Path<String>,
+) -> AppResult<Json<ReleaseDto>> {
+    let row: Option<(String, String, i64)> =
+        sqlx::query_as("SELECT version, channel, is_latest FROM releases WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let (version, channel, is_latest) =
+        row.ok_or_else(|| AppError::NotFound("版本不存在".to_owned()))?;
+
+    if is_latest != 0 {
+        sqlx::query("UPDATE releases SET is_latest = 0 WHERE channel = ? AND id != ?")
+            .bind(&channel)
+            .bind(&id)
+            .execute(&state.pool)
+            .await?;
+    }
+
+    let now_iso = Utc::now().to_rfc3339();
+    sqlx::query(
+        "UPDATE releases SET status = 'published', scheduled_publish_at = NULL, published_at = COALESCE(published_at, ?) WHERE id = ?",
+    )
+    .bind(&now_iso)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+
+    write_audit_log(
+        &state.pool,
+        &admin.username,
+        "publish_release_now",
+        "release",
+        &id,
+        &format!("立即提前发布版本 {version} ({channel})"),
+    )
+    .await;
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
+
+    let all = load_releases(&state.pool, &state.config.public_base_url, false).await?;
+    let published = all
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| AppError::NotFound("版本不存在".to_owned()))?;
+    Ok(Json(published))
 }
 
 async fn delete_release(
@@ -398,6 +509,8 @@ async fn delete_release(
         .await?;
 
     write_audit_log(&state.pool, &admin.username, "delete_release", "release", &id, "删除版本").await;
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -461,6 +574,8 @@ async fn create_link_artifact(
     .await;
 
     let base = state.config.public_base_url.trim_end_matches('/');
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
     Ok(Json(ReleaseArtifactDto {
         id: art_id.clone(),
         release_id,
@@ -582,6 +697,8 @@ async fn upload_artifact(
     .await;
 
     let base = state.config.public_base_url.trim_end_matches('/');
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
     Ok(Json(ReleaseArtifactDto {
         id: art_id.clone(),
         release_id,
@@ -629,6 +746,8 @@ async fn delete_artifact(
         "删除下载包体",
     )
     .await;
+    state.cache.invalidate_prefix("public:");
+    state.cache.invalidate_prefix("analytics:");
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1108,4 +1227,275 @@ async fn list_audit_logs(
             )
             .collect(),
     ))
+}
+
+// ============================================================================
+// Comprehensive Analytics & User Feedback Management
+// ============================================================================
+
+#[derive(Deserialize)]
+struct AnalyticsSummaryQuery {
+    days: Option<i64>,
+}
+
+async fn get_comprehensive_analytics(
+    State(state): State<AppState>,
+    _admin: AdminIdentity,
+    Query(q): Query<AnalyticsSummaryQuery>,
+) -> AppResult<Json<ComprehensiveAnalyticsDto>> {
+    let days = q.days.unwrap_or(30).clamp(7, 90);
+    let cache_key = format!("analytics:summary:{days}");
+    if let Some(cached) = state.cache.get::<ComprehensiveAnalyticsDto>(&cache_key) {
+        return Ok(Json(cached));
+    }
+    let summary = build_comprehensive_analytics(&state.pool, days).await?;
+    state
+        .cache
+        .insert(cache_key, &summary, Duration::from_secs(15));
+    Ok(Json(summary))
+}
+
+#[derive(Deserialize)]
+struct FeedbackListQuery {
+    status: Option<String>,
+    category: Option<String>,
+    os: Option<String>,
+    q: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn list_feedback_admin(
+    State(state): State<AppState>,
+    _admin: AdminIdentity,
+    Query(query): Query<FeedbackListQuery>,
+) -> AppResult<Json<FeedbackListResponse>> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let mut sql = String::from(
+        r#"
+        SELECT id, install_id, category, title, message, rating, status, admin_note,
+               app_version, channel, os, arch, device_form_factor, is_steam_deck,
+               locale, contact, diagnostics_summary, created_at, updated_at
+        FROM user_feedback
+        WHERE 1=1
+        "#,
+    );
+
+    if query.status.as_deref().is_some_and(|s| !s.is_empty() && s != "all") {
+        sql.push_str(" AND status = ?");
+    }
+    if query.category.as_deref().is_some_and(|s| !s.is_empty() && s != "all") {
+        sql.push_str(" AND category = ?");
+    }
+    if query.os.as_deref().is_some_and(|s| !s.is_empty() && s != "all") {
+        sql.push_str(" AND LOWER(COALESCE(os, '')) = LOWER(?)");
+    }
+    if query.q.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+        sql.push_str(" AND (title LIKE ? OR message LIKE ?)");
+    }
+    sql.push_str(" ORDER BY created_at DESC LIMIT ?");
+
+    #[derive(sqlx::FromRow)]
+    struct FeedbackRow {
+        id: String,
+        install_id: Option<String>,
+        category: String,
+        title: String,
+        message: String,
+        rating: Option<i64>,
+        status: String,
+        admin_note: Option<String>,
+        app_version: Option<String>,
+        channel: Option<String>,
+        os: Option<String>,
+        arch: Option<String>,
+        device_form_factor: Option<String>,
+        is_steam_deck: i64,
+        locale: Option<String>,
+        contact: Option<String>,
+        diagnostics_summary: Option<String>,
+        created_at: String,
+        updated_at: String,
+    }
+
+    let mut q_builder = sqlx::query_as::<_, FeedbackRow>(&sql);
+    if let Some(st) = query.status.as_deref().filter(|s| !s.is_empty() && *s != "all") {
+        q_builder = q_builder.bind(st);
+    }
+    if let Some(cat) = query.category.as_deref().filter(|s| !s.is_empty() && *s != "all") {
+        q_builder = q_builder.bind(cat);
+    }
+    if let Some(os) = query.os.as_deref().filter(|s| !s.is_empty() && *s != "all") {
+        q_builder = q_builder.bind(os);
+    }
+    if let Some(keyword) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pattern = format!("%{keyword}%");
+        q_builder = q_builder.bind(pattern.clone()).bind(pattern);
+    }
+    q_builder = q_builder.bind(limit);
+
+    let rows = q_builder.fetch_all(&state.pool).await?;
+
+    let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM user_feedback")
+        .fetch_one(&state.pool)
+        .await?;
+    let (open_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM user_feedback WHERE status IN ('open', 'triaged')")
+            .fetch_one(&state.pool)
+            .await?;
+    let (avg_rating,): (Option<f64>,) =
+        sqlx::query_as("SELECT AVG(CAST(rating AS REAL)) FROM user_feedback WHERE rating IS NOT NULL")
+            .fetch_one(&state.pool)
+            .await?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| FeedbackItemDto {
+            id: r.id,
+            install_id: r.install_id,
+            category: r.category,
+            title: r.title,
+            message: r.message,
+            rating: r.rating,
+            status: r.status,
+            admin_note: r.admin_note,
+            app_version: r.app_version,
+            channel: r.channel,
+            os: r.os,
+            arch: r.arch,
+            device_form_factor: r.device_form_factor,
+            is_steam_deck: r.is_steam_deck != 0,
+            locale: r.locale,
+            contact: r.contact,
+            diagnostics_summary: r.diagnostics_summary,
+            created_at: parse_dt(&r.created_at),
+            updated_at: parse_dt(&r.updated_at),
+        })
+        .collect();
+
+    Ok(Json(FeedbackListResponse {
+        total,
+        open_count,
+        average_rating: avg_rating.map(|v| (v * 100.0).round() / 100.0),
+        items,
+    }))
+}
+
+#[derive(Deserialize)]
+struct UpdateFeedbackRequest {
+    status: String,
+    admin_note: Option<String>,
+}
+
+async fn update_feedback_admin(
+    State(state): State<AppState>,
+    admin: AdminIdentity,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateFeedbackRequest>,
+) -> AppResult<StatusCode> {
+    if !matches!(
+        req.status.as_str(),
+        "open" | "triaged" | "resolved" | "closed"
+    ) {
+        return Err(AppError::BadRequest(
+            "status 必须为 open / triaged / resolved / closed".to_owned(),
+        ));
+    }
+    let now = Utc::now().to_rfc3339();
+    let res = sqlx::query(
+        "UPDATE user_feedback SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(&req.status)
+    .bind(&req.admin_note)
+    .bind(&now)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("反馈记录不存在".to_owned()));
+    }
+
+    write_audit_log(
+        &state.pool,
+        &admin.username,
+        "update_feedback",
+        "user_feedback",
+        &id,
+        &format!("更新用户反馈状态为 {}", req.status),
+    )
+    .await;
+    state.cache.invalidate_prefix("analytics:");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_feedback_admin(
+    State(state): State<AppState>,
+    admin: AdminIdentity,
+    Path(id): Path<String>,
+) -> AppResult<StatusCode> {
+    sqlx::query("DELETE FROM user_feedback WHERE id = ?")
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
+    write_audit_log(
+        &state.pool,
+        &admin.username,
+        "delete_feedback",
+        "user_feedback",
+        &id,
+        "删除用户反馈记录",
+    )
+    .await;
+    state.cache.invalidate_prefix("analytics:");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn export_feedback_csv(
+    State(state): State<AppState>,
+    _admin: AdminIdentity,
+) -> AppResult<Response> {
+    type Row = (
+        String,
+        String,
+        String,
+        String,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT created_at, status, category, title, rating, os, arch, app_version, message FROM user_feedback ORDER BY created_at DESC LIMIT 2000",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut csv = String::from("created_at,status,category,title,rating,os,arch,app_version,message\n");
+    for r in rows {
+        let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\"").replace('\n', " "));
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{}\n",
+            esc(&r.0),
+            esc(&r.1),
+            esc(&r.2),
+            esc(&r.3),
+            r.4.map(|v| v.to_string()).unwrap_or_default(),
+            esc(r.5.as_deref().unwrap_or("")),
+            esc(r.6.as_deref().unwrap_or("")),
+            esc(r.7.as_deref().unwrap_or("")),
+            esc(&r.8),
+        ));
+    }
+
+    let mut resp = csv.into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"piportal-user-feedback.csv\""),
+    );
+    Ok(resp)
 }

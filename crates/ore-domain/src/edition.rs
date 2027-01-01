@@ -408,7 +408,10 @@ mod tests {
             AndroidTouchControlMode::VirtualOverlay,
             AndroidTouchControlMode::TouchController,
         ] {
-            assert_eq!(AndroidTouchControlMode::parse_str(mode.as_str()), Some(mode));
+            assert_eq!(
+                AndroidTouchControlMode::parse_str(mode.as_str()),
+                Some(mode)
+            );
         }
 
         for mode in [

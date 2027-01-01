@@ -28,7 +28,6 @@ export interface InstancesStore {
   openInstanceDetailSection: (instanceId: string, section: InstanceDetailSection) => void;
   handleDeployInstance: (id: string, openDrawer?: boolean) => void;
   handleCancelDeployInstance: (id: string) => void;
-  handleCreateQuickInstance: (name: string, gameVersion: string) => void;
   handleCreateCustomInstance: (
     draft: CreateInstanceDraft,
     autoDeploy?: boolean,
@@ -148,19 +147,6 @@ export function createInstancesStore(deps: InstancesStoreDeps): InstancesStore {
     refreshInstances();
   };
 
-  const handleCreateQuickInstance = (name: string, gameVersion: string) => {
-    const created = instancesBridge.createJava({
-      name,
-      gameVersion,
-      loaderKind: "vanilla",
-    });
-    commitInstances(instancesBridge.list());
-    selectedInstanceId.set(created.id);
-    if (!deps.isEphemeralSession) {
-      handleDeployInstance(created.id, true);
-    }
-  };
-
   const handleCreateCustomInstance = (
     draft: CreateInstanceDraft,
     autoDeploy = true,
@@ -208,7 +194,6 @@ export function createInstancesStore(deps: InstancesStoreDeps): InstancesStore {
     openInstanceDetailSection,
     handleDeployInstance,
     handleCancelDeployInstance,
-    handleCreateQuickInstance,
     handleCreateCustomInstance,
     handleUpdateInstance,
     handleDeleteInstance,

@@ -1,4 +1,5 @@
-import { Text, View, signal, untracked } from "nsh";
+import { Text, View, cleanup, effect, signal, untracked } from "nsh";
+import { isAvailable as isDesktopAvailable } from "nsh/desktop";
 import {
   Button,
   Drawer,
@@ -14,10 +15,11 @@ import {
   type TaskStepDto,
 } from "../bridge";
 import { SideMenuIconBox } from "./BedrockTwoColumnLayout";
-import { useFocusScope, useFocusable } from "../focus";
+import { OreIcon } from "./OreIcon";
+import { effectiveInputMode, useFocusScope, useFocusable } from "../focus";
 import { t } from "../i18n";
 import { TYPO } from "../layout/typography";
-import { safeViewportSize } from "../layout/windowChrome";
+import { resolveChromeInsets, safeViewportSize } from "../layout/windowChrome";
 import {
   formatSpeed,
   formatTaskMetrics,
@@ -41,6 +43,8 @@ export interface TaskDrawerProps {
   showGamepadHints: () => boolean;
   onOpenNetworkSettings: () => void;
 }
+
+const TASK_SCOPE_ID = "drawer.tasks";
 
 function stepBreadcrumbText(step: TaskStepDto): string {
   const label = taskStepLabel(step);
@@ -66,82 +70,108 @@ function stepDetailText(step: TaskStepDto): string {
   return `${stepBreadcrumbText(step)}${unitSuffix}`;
 }
 
+function resolveActiveStepIndex(steps: readonly TaskStepDto[]): number {
+  if (steps.length === 0) return 0;
+  const activeIdx = steps.findIndex(
+    (s) => s.state === "running" || s.state === "failed",
+  );
+  if (activeIdx >= 0) return activeIdx;
+  const lastCompleted = [...steps]
+    .reverse()
+    .findIndex((s) => s.state === "completed");
+  if (lastCompleted >= 0) return steps.length - 1 - lastCompleted;
+  return 0;
+}
+
 /**
- * Bedrock 1.27 borderless text-hierarchy step indicator (zero boxed badge clutter).
- * Keeps step labels clean without repeating the numeric file counts already displayed
- * in the inline telemetry column on the right.
+ * Unified single-line Bedrock pixel step-dot strip (`8×5px` semantic blocks +
+ * `步骤 X/Y · 当前阶段`) shared across desktop and mobile so multi-step tasks
+ * never wrap an orphan `›` onto a second line; full step breakdown lives in the
+ * expandable `详情` panel.
  */
-function TaskStepBreadcrumb(props: { steps: () => TaskStepDto[] }) {
+function CompactTaskStepStrip(props: {
+  steps: () => TaskStepDto[];
+  isFailed: () => boolean;
+}) {
+  const activeIndex = () => resolveActiveStepIndex(props.steps());
+  const currentLabel = () => {
+    const list = props.steps();
+    if (list.length === 0) return "";
+    const step = list[activeIndex()] ?? list[list.length - 1];
+    return step ? taskStepLabel(step) : "";
+  };
+
   return (
     <If when={props.steps().length > 0}>
       <View
         style={{
           flexDirection: "row",
-          flexWrap: "wrap",
           alignItems: "center",
           gap: 8,
-          flex: 1,
           minWidth: 0,
+          flexShrink: 1,
         }}
       >
-        <Each of={props.steps()} key={(s) => s.id}>
-          {(step, idx) => {
-            const textColor = () => {
-              const st = step().state;
-              return st === "running"
-                ? "#FFFFFF"
-                : st === "completed"
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+          }}
+        >
+          <Each of={props.steps()} key={(s) => s.id}>
+            {(step) => {
+              const dotColor = () => {
+                const st = step().state;
+                return st === "completed"
                   ? "#7EE05A"
-                  : st === "failed"
-                    ? "#FF9C9C"
-                    : "#8C8E92";
-            };
-            const underlineColor = () => {
-              const st = step().state;
-              return st === "running"
-                ? "#3C8527"
-                : st === "failed"
-                  ? "#C94A4A"
-                  : "transparent";
-            };
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  flexShrink: 0,
-                }}
-              >
-                <If when={idx() > 0}>
-                  <Text style={{ fontSize: 13, fontWeight: "400", color: "#6C6D70" }}>›</Text>
-                </If>
+                  : st === "running"
+                    ? "#FFFFFF"
+                    : st === "failed"
+                      ? "#FF9C9C"
+                      : "#58585A";
+              };
+              return (
                 <View
                   style={{
-                    paddingBottom: 2,
-                    borderBottomWidth: 2,
-                    borderColor: underlineColor(),
+                    width: 8,
+                    height: 5,
+                    backgroundColor: dotColor(),
+                    flexShrink: 0,
                   }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: "400", color: textColor() }}>
-                    {stepBreadcrumbText(step())}
-                  </Text>
-                </View>
-              </View>
-            );
+                />
+              );
+            }}
+          </Each>
+        </View>
+
+        <Text
+          class="truncate"
+          style={{
+            fontSize: 12,
+            lineHeight: 16,
+            fontWeight: "400",
+            color: props.isFailed() ? "#FF9C9C" : "#E6E8EB",
           }}
-        </Each>
+        >
+          {t("tasks.drawer.step_compact", {
+            current: activeIndex() + 1,
+            total: props.steps().length,
+            label: currentLabel(),
+          })}
+        </Text>
       </View>
     </If>
   );
 }
 
 /**
- * Plan A — Compact Bedrock 1.27 structured task card (~112pt height, zero wasted void):
- * - Row 1: Icon + clean Title & deduplicated Subtitle | fixed-width Percentage + stably mounted Actions.
- * - Row 2: Sleek 12pt Bedrock semantic ProgressBar (`primary` green / `danger` red on `#1E1E1F` trough).
- * - Row 3: Borderless Step Breadcrumb (left) + fixed-width single-line Telemetry (right, zero `0 B/s`).
- * - Expandable Level 2 (`#242526`) full-bleed recessed Error / Detail strip on demand.
+ * Unified Scheme A Bedrock 1.27 structured task card aligned across desktop & mobile:
+ * - Row 1: Icon + truncate-protected Title & Subtitle | Percentage + focusable Actions.
+ * - Row 2: Sleek Bedrock semantic ProgressBar (`primary` green / `danger` red).
+ * - Row 3: Strictly single-line pixel Step-Dot indicator (left) + single-line Telemetry (right).
+ * - Expandable Level 2 (`#242526`) full-bleed Error / Detail strip on demand.
  */
 function TaskCardRow(props: {
   task: () => TaskDto;
@@ -150,9 +180,10 @@ function TaskCardRow(props: {
   onCancel: () => void;
   onRetry: () => void;
 }) {
+  const isCompact = !isDesktopAvailable;
   const meta = () => {
-    const t = props.task();
-    return taskKindMeta(t.taskKind, t.resourceKind);
+    const item = props.task();
+    return taskKindMeta(item.taskKind, item.resourceKind);
   };
   const pct = () => taskPercent(props.task());
   const metrics = () => formatTaskMetrics(props.task());
@@ -160,9 +191,22 @@ function TaskCardRow(props: {
   const isFailed = () => props.task().state === "failed";
   const canRetry = () => isFailed() && props.task().failedItems > 0;
 
-  // Icon identity is read untracked once so TaskCardRow NEVER subscribes its own body
+  // Read stable identity once untracked so TaskCardRow NEVER subscribes its own body
   // to 300ms task progress ticks (preserving exact Button NodeIds across updates).
   const initialMeta = untracked(() => meta());
+  const stableTaskId = untracked(() => props.task().taskId);
+
+  const detailFocus = useFocusable(TASK_SCOPE_ID, `tasks.row.${stableTaskId}.detail`, {
+    onActivate: props.onToggleExpand,
+  });
+  const cancelFocus = useFocusable(TASK_SCOPE_ID, `tasks.row.${stableTaskId}.cancel`, {
+    isDisabled: () => !props.task().cancellable,
+    onActivate: props.onCancel,
+  });
+  const retryFocus = useFocusable(TASK_SCOPE_ID, `tasks.row.${stableTaskId}.retry`, {
+    isDisabled: () => !canRetry(),
+    onActivate: props.onRetry,
+  });
 
   return (
     <View
@@ -183,33 +227,37 @@ function TaskCardRow(props: {
         }}
       />
 
-      {/* Compact Main Body: Header+Actions -> Semantic ProgressBar -> Breadcrumb+Telemetry */}
+      {/* Compact Main Body: Header+Actions -> Semantic ProgressBar -> StepDots+Telemetry */}
       <View
         style={{
           width: "100%",
-          paddingHorizontal: 16,
-          paddingVertical: 11,
+          paddingHorizontal: isCompact ? 12 : 14,
+          paddingVertical: isCompact ? 8 : 10,
           flexDirection: "column",
-          gap: 9,
+          gap: isCompact ? 7 : 8,
         }}
       >
-        {/* Row 1: Identity on left, prominent headline + stably mounted actions on right */}
-        <View class="flex-row items-center justify-between gap-4 w-full">
-          <View class="flex-row items-center gap-3 flex-1 min-w-0">
+        {/* Row 1: Identity (truncate-safe) on left, percentage + focusable actions on right */}
+        <View class="flex-row items-center justify-between gap-3 w-full">
+          <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
             <SideMenuIconBox
               icon={initialMeta.icon}
               accentBg={initialMeta.accentBg}
               accentBorder={initialMeta.accentBorder}
               iconColor={initialMeta.iconColor}
             />
-            <View class="flex-col flex-1 min-w-0 gap-1">
-              <Text style={TYPO.body}>{taskTitle(props.task())}</Text>
-              <Text style={TYPO.meta}>{subtitle()}</Text>
+            <View class="flex-col flex-1 min-w-0 gap-0.5">
+              <Text class="truncate" style={TYPO.body}>
+                {taskTitle(props.task())}
+              </Text>
+              <Text class="truncate" style={TYPO.meta}>
+                {subtitle()}
+              </Text>
             </View>
           </View>
 
           <View class="flex-row items-center gap-2 shrink-0">
-            <View style={{ minWidth: 52, alignItems: "flex-end", paddingRight: 6 }}>
+            <View style={{ minWidth: 48, alignItems: "flex-end", paddingRight: 4 }}>
               <Text
                 style={{
                   ...TYPO.body,
@@ -220,9 +268,10 @@ function TaskCardRow(props: {
               </Text>
             </View>
             <Button
+              {...detailFocus}
               variant="neutral"
               size="sm"
-              minWidth={84}
+              minWidth={isCompact ? 68 : 76}
               onPress={props.onToggleExpand}
             >
               {props.expanded()
@@ -231,9 +280,10 @@ function TaskCardRow(props: {
             </Button>
             <If when={props.task().cancellable}>
               <Button
+                {...cancelFocus}
                 variant="danger"
                 size="sm"
-                minWidth={84}
+                minWidth={isCompact ? 64 : 72}
                 onPress={props.onCancel}
               >
                 {t("common.cancel")}
@@ -241,9 +291,10 @@ function TaskCardRow(props: {
             </If>
             <If when={canRetry()}>
               <Button
+                {...retryFocus}
                 variant="primary"
                 size="sm"
-                minWidth={108}
+                minWidth={isCompact ? 84 : 100}
                 onPress={props.onRetry}
               >
                 {t("tasks.drawer.retry_failed")}
@@ -264,11 +315,27 @@ function TaskCardRow(props: {
           })}
         />
 
-        {/* Row 3: Borderless Step Breadcrumb (left) + Fixed-Width Phase-Aware Telemetry (right) */}
-        <View class="flex-row items-center justify-between gap-4 w-full">
-          <TaskStepBreadcrumb steps={() => props.task().steps} />
-          <View style={{ minWidth: 180, alignItems: "flex-end", flexShrink: 0 }}>
-            <Text style={TYPO.caption}>{metrics().footerSummary}</Text>
+        {/* Row 3: Strictly single-line pixel Step-Dot indicator (left) + Telemetry (right) */}
+        <View
+          style={{
+            width: "100%",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <CompactTaskStepStrip steps={() => props.task().steps} isFailed={isFailed} />
+          <View
+            style={{
+              flexShrink: 1,
+              minWidth: 0,
+              alignItems: "flex-end",
+            }}
+          >
+            <Text class="truncate" style={TYPO.caption}>
+              {metrics().footerSummary}
+            </Text>
           </View>
         </View>
       </View>
@@ -281,8 +348,8 @@ function TaskCardRow(props: {
             backgroundColor: "#242526",
             borderTopWidth: 2,
             borderColor: "#8E2B2B",
-            paddingHorizontal: 16,
-            paddingVertical: 8,
+            paddingHorizontal: isCompact ? 12 : 14,
+            paddingVertical: 7,
           }}
         >
           <Text style={{ ...TYPO.caption, color: "#FF9C9C" }}>
@@ -299,8 +366,8 @@ function TaskCardRow(props: {
             backgroundColor: "#242526",
             borderTopWidth: 2,
             borderColor: "#1E1E1F",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
+            paddingHorizontal: isCompact ? 12 : 14,
+            paddingVertical: 9,
             flexDirection: "column",
             gap: 4,
           }}
@@ -316,7 +383,7 @@ function TaskCardRow(props: {
             })}
           </Text>
           <If when={Boolean(props.task().activeFile)}>
-            <Text style={TYPO.caption}>
+            <Text class="truncate" style={TYPO.caption}>
               {t("tasks.drawer.detail_active_file", {
                 file: props.task().activeFile ?? "",
               })}
@@ -345,40 +412,93 @@ function TaskCardRow(props: {
 /**
  * Global bottom-anchored Bedrock 1.27 OreUI Task Manager Drawer (`side="bottom"`).
  *
- * - Compact Plan A card layout with semantic Bedrock green/danger progress tracks,
- *   deduplicated subtitles (raw SHA-1 hashes tucked into Details), and calm neutral footer actions.
- * - Uses keyed `<Each>` and `<If>` control flow so live 300ms progress updates NEVER
- *   unmount or swallow pointer clicks on `详情` / `取消` / `清理已完成` buttons.
+ * Unified Scheme A across Desktop & Mobile:
+ * - Clean header (`任务管理 | 运行状态或实时网速`) with inline `清理已完成` & `下载与网络设置`
+ *   actions beside native `✕` (no redundant bottom `关闭` button and no header count clutter);
+ * - Seamless `#242425` recessed scrollable task stream absorbing safe-area insets internally;
+ * - Auto-dismissing floating action feedback (0pt permanent height);
+ * - Ultra-slim bottom status strip showing active mirror & concurrency settings;
+ * - Full keyboard/gamepad focus loop including every task row's `详情` / `取消` / `重试` buttons,
+ *   while keyed `<Each>` preserves exact button `NodeId`s across 300ms progress ticks.
  */
 export function TaskDrawer(props: TaskDrawerProps) {
   const expandedTaskId = signal<string | null>(null);
   const actionMessage = signal<string | null>(null);
+  const actionTone = signal<"info" | "danger">("info");
+  let noticeSeq = 0;
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearActionMessage = () => {
+    noticeSeq += 1;
+    if (noticeTimer !== null) {
+      clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    actionMessage.set(null);
+  };
+
+  const showActionMessage = (msg: string, tone: "info" | "danger" = "info") => {
+    const seq = ++noticeSeq;
+    if (noticeTimer !== null) {
+      clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    actionTone.set(tone);
+    actionMessage.set(msg);
+    noticeTimer = setTimeout(() => {
+      if (noticeSeq === seq) {
+        actionMessage.set(null);
+        noticeTimer = null;
+      }
+    }, 2600);
+  };
+
+  effect(() => {
+    if (!props.open() && untracked(actionMessage) !== null) {
+      queueMicrotask(clearActionMessage);
+    }
+  });
+  cleanup(() => clearActionMessage());
 
   const summary = () => summarizeTasks(props.tasks());
+  const chrome = () => resolveChromeInsets(true);
 
   const listMaxHeight = () => {
     const safeH = safeViewportSize(true).height;
-    return Math.round(Math.min(432, Math.max(120, safeH * 0.48)));
+    if (!isDesktopAvailable) {
+      return Math.round(Math.max(180, safeH - 116));
+    }
+    return Math.round(Math.min(480, Math.max(200, safeH * 0.56)));
+  };
+
+  const listHorizontalPadding = () => {
+    if (isDesktopAvailable) return { left: 16, right: 16 };
+    const insets = chrome();
+    return {
+      left: Math.max(16, insets.left + 12),
+      right: Math.max(16, insets.right + 12),
+    };
   };
 
   const handleCancel = (taskId: string) => {
     try {
       tasksBridge.cancel(taskId);
-      actionMessage.set(t("tasks.drawer.cancel_requested"));
+      showActionMessage(t("tasks.drawer.cancel_requested"));
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(t("tasks.drawer.cancel_failed", { error: String(err) }));
+      showActionMessage(t("tasks.drawer.cancel_failed", { error: String(err) }), "danger");
     }
   };
 
   const handleRetry = (taskId: string) => {
     try {
       tasksBridge.retry(taskId);
-      actionMessage.set(t("tasks.drawer.retry_requested"));
+      showActionMessage(t("tasks.drawer.retry_requested"));
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(
+      showActionMessage(
         t("tasks.drawer.retry_failed_err", { error: String(err) }),
+        "danger",
       );
     }
   };
@@ -386,20 +506,23 @@ export function TaskDrawer(props: TaskDrawerProps) {
   const handleClearFinished = () => {
     try {
       const removed = tasksBridge.clearFinished();
-      actionMessage.set(
+      showActionMessage(
         removed > 0
           ? t("tasks.drawer.cleared_count", { count: removed })
           : t("tasks.drawer.cleared_none"),
       );
       props.onRefreshTasks();
     } catch (err) {
-      actionMessage.set(t("tasks.drawer.clear_failed", { error: String(err) }));
+      showActionMessage(t("tasks.drawer.clear_failed", { error: String(err) }), "danger");
     }
   };
 
   const hasFinished = () =>
     props.tasks().some(
-      (t) => t.state === "completed" || t.state === "cancelled" || t.state === "failed",
+      (item) =>
+        item.state === "completed" ||
+        item.state === "cancelled" ||
+        item.state === "failed",
     );
 
   const headerStatusText = () => {
@@ -429,12 +552,15 @@ export function TaskDrawer(props: TaskDrawerProps) {
     return "#B1B2B5";
   };
 
-  const TASK_SCOPE_ID = "drawer.tasks";
   useFocusScope(
     {
       id: TASK_SCOPE_ID,
       trap: true,
-      defaultFocusId: "tasks.close",
+      get defaultFocusId() {
+        const first = props.tasks()[0];
+        if (first) return `tasks.row.${first.taskId}.detail`;
+        return "tasks.network_settings";
+      },
       onBack: props.onClose,
       legend: () => [
         { action: "confirm", label: t("legend.confirm") },
@@ -454,10 +580,13 @@ export function TaskDrawer(props: TaskDrawerProps) {
       props.onOpenNetworkSettings();
     },
   });
-  const closeTaskDrawerFocus = useFocusable(TASK_SCOPE_ID, "tasks.close", {
-    autoFocus: true,
-    onActivate: props.onClose,
-  });
+
+  const showControllerHints = () => {
+    if (!props.showGamepadHints()) return false;
+    if (isDesktopAvailable) return true;
+    const mode = effectiveInputMode();
+    return mode === "gamepad" || mode === "keyboard";
+  };
 
   return (
     <Drawer
@@ -477,36 +606,44 @@ export function TaskDrawer(props: TaskDrawerProps) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 16,
+            gap: 12,
           }}
         >
           <View class="flex-row items-center gap-3 flex-1 min-w-0">
-            <View style={{ width: 2, height: 14, backgroundColor: "#58585A" }} />
-            <Text style={{ fontSize: 14, fontWeight: "400", color: headerStatusColor() }}>
+            <View style={{ width: 2, height: 14, backgroundColor: "#58585A", flexShrink: 0 }} />
+            <Text
+              class="truncate"
+              style={{ fontSize: 14, fontWeight: "400", color: headerStatusColor() }}
+            >
               {headerStatusText()}
-            </Text>
-            <Text style={TYPO.caption}>
-              {t("tasks.drawer.header_counts", {
-                total: summary().totalCount,
-                completed: summary().completedCount,
-                failed: summary().failedCount,
-              })}
             </Text>
           </View>
 
-          <If when={hasFinished()}>
-            <View style={{ flexShrink: 0 }}>
+          <View class="flex-row items-center gap-2 shrink-0">
+            <If when={hasFinished()}>
               <Button
                 {...clearFinishedFocus}
                 variant="neutral"
                 size="sm"
-                minWidth={96}
+                minWidth={90}
                 onPress={handleClearFinished}
               >
                 {t("tasks.drawer.clear_finished")}
               </Button>
-            </View>
-          </If>
+            </If>
+            <Button
+              {...networkSettingsFocus}
+              variant="neutral"
+              size="sm"
+              prefix={<OreIcon name="settings" size={14} color="#D0D1D4" />}
+              onPress={() => {
+                props.onClose();
+                props.onOpenNetworkSettings();
+              }}
+            >
+              {t("tasks.drawer.network_settings")}
+            </Button>
+          </View>
         </View>
       }
       footer={
@@ -516,77 +653,50 @@ export function TaskDrawer(props: TaskDrawerProps) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 16,
+            gap: 12,
           }}
         >
-          <View class="flex-row items-center gap-4 flex-1 min-w-0">
-            <Text style={TYPO.caption}>
+          <View class="flex-row items-center flex-1 min-w-0">
+            <Text class="truncate" style={TYPO.caption}>
               {t("tasks.drawer.footer_concurrency", {
                 mirror: mirrorLabel(props.settings().mirrorMode),
                 concurrency: props.settings().maxConcurrency,
                 writes: props.settings().maxConcurrentWrites,
               })}
             </Text>
-            <If when={props.showGamepadHints()}>
-              <View class="flex-row items-center gap-3 shrink-0">
-                <View style={{ width: 2, height: 14, backgroundColor: "#58585A" }} />
-                <View class="flex-row items-center gap-1">
-                  <Keycap label="B" />
-                  <Text style={TYPO.caption}>{t("common.close")}</Text>
-                </View>
-                <View class="flex-row items-center gap-1">
-                  <Keycap label="A" />
-                  <Text style={TYPO.caption}>{t("tasks.drawer.hint_action")}</Text>
-                </View>
-              </View>
-            </If>
           </View>
 
-          <View class="flex-row items-center gap-2 shrink-0">
-            <Button
-              {...networkSettingsFocus}
-              variant="neutral"
-              size="sm"
-              minWidth={128}
-              onPress={() => {
-                props.onClose();
-                props.onOpenNetworkSettings();
-              }}
-            >
-              {t("tasks.drawer.network_settings")}
-            </Button>
-            <Button
-              {...closeTaskDrawerFocus}
-              variant="neutral"
-              size="sm"
-              minWidth={84}
-              accessibilityLabel={t("tasks.drawer.close_a11y")}
-              onPress={props.onClose}
-            >
-              {t("common.close")}
-            </Button>
-          </View>
+          <If when={showControllerHints()}>
+            <View class="flex-row items-center gap-3 shrink-0">
+              <View class="flex-row items-center gap-1">
+                <Keycap label="B" />
+                <Text style={TYPO.caption}>{t("common.close")}</Text>
+              </View>
+              <View class="flex-row items-center gap-1">
+                <Keycap label="A" />
+                <Text style={TYPO.caption}>{t("tasks.drawer.hint_action")}</Text>
+              </View>
+            </View>
+          </If>
         </View>
       }
     >
-      <View style={{ flexDirection: "column", width: "100%" }}>
-        <If when={Boolean(actionMessage())}>
-          <View
-            style={{
-              width: "100%",
-              backgroundColor: "#313233",
-              borderBottomWidth: 2,
-              borderColor: "#1E1E1F",
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-            }}
-          >
-            <Text style={TYPO.caption}>{actionMessage() ?? ""}</Text>
-          </View>
-        </If>
-
+      <View
+        style={{
+          position: "relative",
+          flexDirection: "column",
+          width: "100%",
+          backgroundColor: "#242425",
+        }}
+      >
         {/* Flush Edge-to-Edge Bounded Scrollable Keyed Task Stream */}
-        <View style={{ width: "100%", maxHeight: listMaxHeight(), flexDirection: "column" }}>
+        <View
+          style={{
+            width: "100%",
+            maxHeight: listMaxHeight(),
+            flexDirection: "column",
+          }}
+        >
           <ScrollArea accessibilityLabel={t("tasks.drawer.list_a11y")}>
             <If
               when={props.tasks().length === 0}
@@ -594,13 +704,14 @@ export function TaskDrawer(props: TaskDrawerProps) {
                 <View
                   style={{
                     flexDirection: "column",
-                    gap: 10,
+                    gap: isDesktopAvailable ? 10 : 8,
                     width: "100%",
-                    paddingHorizontal: 16,
-                    paddingVertical: 14,
+                    paddingLeft: listHorizontalPadding().left,
+                    paddingRight: listHorizontalPadding().right,
+                    paddingVertical: isDesktopAvailable ? 12 : 10,
                   }}
                 >
-                  <Each of={props.tasks()} key={(t) => t.taskId}>
+                  <Each of={props.tasks()} key={(item) => item.taskId}>
                     {(task) => (
                       <TaskCardRow
                         task={task}
@@ -617,7 +728,14 @@ export function TaskDrawer(props: TaskDrawerProps) {
                 </View>
               }
             >
-              <View style={{ paddingHorizontal: 16, paddingVertical: 20, width: "100%" }}>
+              <View
+                style={{
+                  paddingLeft: listHorizontalPadding().left,
+                  paddingRight: listHorizontalPadding().right,
+                  paddingVertical: isDesktopAvailable ? 18 : 12,
+                  width: "100%",
+                }}
+              >
                 <EmptyState
                   title={t("tasks.drawer.empty_title")}
                   description={t("tasks.drawer.empty_desc")}
@@ -626,6 +744,41 @@ export function TaskDrawer(props: TaskDrawerProps) {
             </If>
           </ScrollArea>
         </View>
+
+        {/* Floating auto-dismiss action feedback (0pt layout height, never pushes task list down) */}
+        <If when={Boolean(actionMessage())}>
+          <View
+            style={{
+              position: "absolute",
+              top: 8,
+              left: listHorizontalPadding().left,
+              right: listHorizontalPadding().right,
+              alignItems: "center",
+              pointerEvents: "none",
+              zIndex: 20,
+            }}
+          >
+            <View
+              accessibilityLabel="任务操作反馈提示"
+              style={{
+                backgroundColor: actionTone() === "danger" ? "#4A1E1E" : "#1E4623",
+                borderWidth: 2,
+                borderColor: actionTone() === "danger" ? "#C94A4A" : "#3C8527",
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+              }}
+            >
+              <Text
+                style={{
+                  ...TYPO.caption,
+                  color: actionTone() === "danger" ? "#FFD2D2" : "#E6F9DD",
+                }}
+              >
+                {actionMessage() ?? ""}
+              </Text>
+            </View>
+          </View>
+        </If>
       </View>
     </Drawer>
   );

@@ -78,10 +78,10 @@
   --ore-gray-100: #1e1e1f;
   --ore-black: #000000;
 
-  /* Typography */
-  --ore-font-body: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --ore-font-pixel: "Fusion Pixel", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --ore-font-mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  /* Typography — Sarasa Gothic (更纱黑体) primary UI & mono stack */
+  --ore-font-body: "Sarasa UI SC", "Sarasa Gothic SC", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ore-font-pixel: "Fusion Pixel", "Sarasa Mono SC", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ore-font-mono: "Sarasa Mono SC", "Sarasa UI SC", ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 
   /* Semantic Surfaces (Bedrock Dark) */
   --ore-bg-canvas: #1a1b1d;
@@ -475,9 +475,11 @@
   margin-left: 0;
 }
 
-.ore-bedrock-tab:hover:not([data-active="true"]) {
-  background-color: var(--ore-gray-60);
-  color: var(--ore-white);
+@media (hover: hover) {
+  .ore-bedrock-tab:hover:not([data-active="true"]) {
+    background-color: var(--ore-gray-60);
+    color: var(--ore-white);
+  }
 }
 
 .ore-bedrock-tab[data-active="true"] {
@@ -553,8 +555,40 @@
   margin-left: 0;
 }
 
-.ore-segmented-item:hover:not([data-active="true"]) {
-  background-color: var(--ore-gray-10);
+@media (hover: hover) {
+  .ore-segmented-item:hover:not([data-active="true"]) {
+    background-color: var(--ore-gray-10);
+  }
+}
+
+/* Responsive multi-row seamless 2px border grid for OreTabs when `gridClassName` is supplied */
+.ore-tabs--responsive-grid {
+  display: grid;
+  width: 100%;
+  align-items: stretch;
+  padding-left: var(--u);
+  padding-top: var(--u);
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab,
+.ore-tabs--responsive-grid > .ore-segmented-item {
+  margin-left: calc(var(--u) * -1);
+  margin-top: calc(var(--u) * -1);
+  height: 46px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab:first-child,
+.ore-tabs--responsive-grid > .ore-segmented-item:first-child {
+  margin-left: calc(var(--u) * -1);
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab[data-active="true"],
+.ore-tabs--responsive-grid > .ore-segmented-item[data-active="true"] {
+  height: 46px;
+  padding-top: 4px;
+  padding-bottom: 0;
 }
 
 .ore-segmented-item[data-active="true"] {
@@ -777,84 +811,94 @@
  *   so Chromium 121+ never overrides custom WebKit scrollbar rendering.
  * ============================================================================ */
 
-html {
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
-}
+/* Apply fixed desktop scrollbar gutter and 16px Bedrock scrollbar only on fine-pointer
+   (desktop mouse/trackpad) devices so mobile touch viewports keep full 100% width and native overlay scrolling. */
+@media (pointer: fine) {
+  html {
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+  }
 
-@supports not selector(::-webkit-scrollbar) {
-  html,
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: #d0d1d4 #1e1e1f;
+  @supports not selector(::-webkit-scrollbar) {
+    html,
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #d0d1d4 #1e1e1f;
+    }
+  }
+
+  *::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background:
+      linear-gradient(
+        to right,
+        transparent 0px,
+        transparent 6px,
+        var(--ore-gray-60) 6px,
+        var(--ore-gray-60) 10px,
+        transparent 10px,
+        transparent 16px
+      ),
+      var(--ore-gray-100);
+    border-left: var(--u) solid var(--ore-black);
+  }
+
+  *::-webkit-scrollbar-track:horizontal {
+    background:
+      linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 6px,
+        var(--ore-gray-60) 6px,
+        var(--ore-gray-60) 10px,
+        transparent 10px,
+        transparent 16px
+      ),
+      var(--ore-gray-100);
+    border-left: none;
+    border-top: var(--u) solid var(--ore-black);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--ore-gray-20);
+    border: var(--u) solid var(--ore-black);
+    border-radius: 0;
+    min-height: 44px;
+    box-shadow:
+      inset 0 -4px 0 0 var(--ore-gray-60),
+      inset 0 2px 0 0 var(--ore-white),
+      inset 2px 0 0 0 var(--ore-white),
+      inset -2px 0 0 0 rgba(255, 255, 255, 0.78);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ore-gray-10);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--ore-gray-30);
+    box-shadow:
+      inset 0 2px 0 0 rgba(255, 255, 255, 0.72),
+      inset 0 -2px 0 0 var(--ore-gray-60);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background-color: var(--ore-gray-100);
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
   }
 }
 
-*::-webkit-scrollbar {
-  width: 16px;
-  height: 16px;
-}
-
-*::-webkit-scrollbar-track {
-  background:
-    linear-gradient(
-      to right,
-      transparent 0px,
-      transparent 6px,
-      var(--ore-gray-60) 6px,
-      var(--ore-gray-60) 10px,
-      transparent 10px,
-      transparent 16px
-    ),
-    var(--ore-gray-100);
-  border-left: var(--u) solid var(--ore-black);
-}
-
-*::-webkit-scrollbar-track:horizontal {
-  background:
-    linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent 6px,
-      var(--ore-gray-60) 6px,
-      var(--ore-gray-60) 10px,
-      transparent 10px,
-      transparent 16px
-    ),
-    var(--ore-gray-100);
-  border-left: none;
-  border-top: var(--u) solid var(--ore-black);
-}
-
-*::-webkit-scrollbar-thumb {
-  background-color: var(--ore-gray-20);
-  border: var(--u) solid var(--ore-black);
-  border-radius: 0;
-  min-height: 44px;
-  box-shadow:
-    inset 0 -4px 0 0 var(--ore-gray-60),
-    inset 0 2px 0 0 var(--ore-white),
-    inset 2px 0 0 0 var(--ore-white),
-    inset -2px 0 0 0 rgba(255, 255, 255, 0.78);
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: var(--ore-gray-10);
-}
-
-*::-webkit-scrollbar-thumb:active {
-  background-color: var(--ore-gray-30);
-  box-shadow:
-    inset 0 2px 0 0 rgba(255, 255, 255, 0.72),
-    inset 0 -2px 0 0 var(--ore-gray-60);
-}
-
-*::-webkit-scrollbar-corner {
-  background-color: var(--ore-gray-100);
-}
-
-*::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
+/* Prevent scroll-lock overlays (MUI ModalManager / Select / Popover) from adding compensatory
+   right padding when `html` already reserves a permanent scrollbar gutter. */
+body {
+  padding-right: 0 !important;
 }

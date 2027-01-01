@@ -71,7 +71,7 @@ $assetsOut = Join-Path $runnerRoot "app\src\main\assets\ore-ui"
 if (-not $SkipUiBundle) {
     New-Item -ItemType Directory -Force $assetsOut | Out-Null
     $bundleOut = Join-Path $assetsOut "bundle.js"
-    $cargoArgs = @("run", "--manifest-path", (Join-Path $repoRoot "platforms\linux-runner\Cargo.toml"), "--bin", "bundle-ui")
+    $cargoArgs = @("run", "--manifest-path", (Join-Path $repoRoot "platforms\linux-runner\Cargo.toml"), "--features", "bundle-gen", "--bin", "bundle-ui")
     if ($Offline) { $cargoArgs += "--offline" }
     $cargoArgs += @("--", $bundleOut)
     Write-Host "[android-runner] Bundling UI -> $bundleOut" -ForegroundColor Cyan
@@ -79,7 +79,8 @@ if (-not $SkipUiBundle) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $uiAssetsSrc = Join-Path $repoRoot "ui\assets"
-    $uiAssetsDst = Join-Path $assetsOut "assets"
+    # NSH resolves `asset:/assets/...` relative to `<bundleDir>/assets/`, requiring `<bundleDir>/assets/assets/...`.
+    $uiAssetsDst = Join-Path $assetsOut "assets\assets"
     foreach ($sub in @("herologo", "wallpaper\winter-parallax")) {
         $srcSub = Join-Path $uiAssetsSrc $sub
         $dstSub = Join-Path $uiAssetsDst $sub
@@ -92,7 +93,46 @@ if (-not $SkipUiBundle) {
 }
 
 # 2. Cross-compile rust-host -> jniLibs/arm64-v8a/libnsh.so
+function Import-AllowedDotEnvKeys([string]$DotEnvPath) {
+    if (-not (Test-Path $DotEnvPath)) { return }
+    $allowed = @(
+        "ORE_MSA_CLIENT_ID",
+        "MICROSOFT_CLIENT_ID",
+        "ORE_CURSEFORGE_API_KEY",
+        "VITE_CURSEFORGE_API_KEY",
+        "CURSEFORGE_API_KEY"
+    )
+    foreach ($rawLine in (Get-Content -Path $DotEnvPath -Encoding UTF8)) {
+        $line = $rawLine.Trim()
+        if (-not $line -or $line.StartsWith("#")) { continue }
+        if ($line.StartsWith("export ")) { $line = $line.Substring(7).Trim() }
+        $eq = $line.IndexOf("=")
+        if ($eq -le 0) { continue }
+        $key = $line.Substring(0, $eq).Trim()
+        if ($allowed -notcontains $key) { continue }
+        if (-not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) { continue }
+        $val = $line.Substring($eq + 1).Trim()
+        if ($val.Length -ge 2 -and $val.StartsWith("'") -and $val.EndsWith("'")) {
+            $val = $val.Substring(1, $val.Length - 2).Trim()
+        } elseif ($val.Length -ge 2 -and $val.StartsWith('"') -and $val.EndsWith('"')) {
+            $val = $val.Substring(1, $val.Length - 2).Trim().Replace('\$', '$')
+        } else {
+            $hashIdx = $val.IndexOf(" #")
+            if ($hashIdx -ge 0) { $val = $val.Substring(0, $hashIdx) }
+            $val = $val.Trim().Replace('\$', '$')
+        }
+        if (-not [string]::IsNullOrWhiteSpace($val)) {
+            [Environment]::SetEnvironmentVariable($key, $val, "Process")
+        }
+    }
+}
+
 if (-not $SkipRustBuild) {
+    Import-AllowedDotEnvKeys (Join-Path $repoRoot ".env")
+    $hasMsa = (-not [string]::IsNullOrWhiteSpace($env:ORE_MSA_CLIENT_ID)) -or (-not [string]::IsNullOrWhiteSpace($env:MICROSOFT_CLIENT_ID))
+    $hasCf = (-not [string]::IsNullOrWhiteSpace($env:ORE_CURSEFORGE_API_KEY)) -or (-not [string]::IsNullOrWhiteSpace($env:VITE_CURSEFORGE_API_KEY)) -or (-not [string]::IsNullOrWhiteSpace($env:CURSEFORGE_API_KEY))
+    Write-Host "[android-runner] Compile-time secrets: MSA=$hasMsa, CurseForge=$hasCf" -ForegroundColor Cyan
+
     $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $clang
     $env:CC_aarch64_linux_android = $clang
     $env:CXX_aarch64_linux_android = $clangxx
@@ -145,6 +185,20 @@ if ($nshCheckout) {
     Write-Warning "Could not locate cached nsh-platform-android/java checkout; ensure Cargo dependencies were fetched."
 }
 
+# 3.5 Ensure GPL-3.0 Android Minecraft runtime libraries (libpojavexec, SDL3, MobileGlues, GL4ES, OpenAL, MioLibPatcher, LWJGL 3.3.3/3.4.1) are staged
+$pojavLibPath = Join-Path $runnerRoot "app\src\main\jniLibs\arm64-v8a\libpojavexec.so"
+$sdl3LibPath = Join-Path $runnerRoot "app\src\main\jniLibs\arm64-v8a\libSDL3.so"
+$patcherJarPath = Join-Path $runnerRoot "app\src\main\assets\app_runtime\patcher\MioLibPatcher.jar"
+$lwjgl341Jar = Join-Path $runnerRoot "app\src\main\assets\app_runtime\lwjgl\3.4.1\lwjgl.jar"
+if (-not (Test-Path $pojavLibPath) -or -not (Test-Path $sdl3LibPath) -or -not (Test-Path $patcherJarPath) -or -not (Test-Path $lwjgl341Jar)) {
+    $syncScript = Join-Path $runnerRoot "sync-android-runtime.ps1"
+    if (Test-Path $syncScript) {
+        Write-Host "[android-runner] Staging Android Minecraft runtime binaries (libpojavexec + SDL3 + MobileGlues + GL4ES + OpenAL + MioLibPatcher + LWJGL 3.3.3/3.4.1)..." -ForegroundColor Cyan
+        & powershell -ExecutionPolicy Bypass -File $syncScript
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+}
+
 # 4. Build Debug/Release APK via Gradle
 if (-not $SkipGradle) {
     $env:ANDROID_HOME = $sdkRoot
@@ -179,6 +233,23 @@ if (-not $SkipGradle) {
             if ($code -ne 0) { exit $code }
         } else {
             Write-Warning "Neither gradlew.bat nor global/cached gradle 8.x was found. Open platforms/android-runner in Android Studio or install Gradle to run $gradleTask."
+        }
+    }
+    $apkVariant = if ($Release) { "release" } else { "debug" }
+    $apkDir = Join-Path $runnerRoot "app\build\outputs\apk\$apkVariant"
+    $builtApk = Get-ChildItem $apkDir -Filter "*.apk" -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+    if ($builtApk) {
+        $distAndroidDir = Join-Path $repoRoot "dist\android"
+        New-Item -ItemType Directory -Force $distAndroidDir | Out-Null
+        $distApk = Join-Path $distAndroidDir "PiLauncher.apk"
+        Copy-Item -Force $builtApk.FullName $distApk
+        Write-Host "[android-runner] APK staged -> $distApk" -ForegroundColor Green
+        if ($Release) {
+            $testApk = Join-Path $distAndroidDir "PiLauncher-0.1.0-alpha.1-android-arm64-test.apk"
+            Copy-Item -Force $builtApk.FullName $testApk
+            Write-Host "[android-runner] Release test APK exported -> $testApk" -ForegroundColor Green
         }
     }
 }

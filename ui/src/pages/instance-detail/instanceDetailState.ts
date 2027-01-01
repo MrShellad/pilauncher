@@ -576,7 +576,16 @@ export function createInstanceDetailStore(props: InstanceDetailPageProps) {
       );
       return;
     }
-    if (inst.status === "draft" || inst.status === "broken") {
+    if (inst.status === "broken") {
+      props.onDeploy(inst.id);
+      showLaunchToast(
+        "info",
+        t("instanceDetail.state.repair_title", { name: inst.name }),
+        t("instanceDetail.state.repair_desc", { version: inst.gameVersion }),
+      );
+      return;
+    }
+    if (inst.status === "draft") {
       props.onDeploy(inst.id);
       showLaunchToast(
         "info",

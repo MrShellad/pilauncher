@@ -46,7 +46,7 @@ pub struct DiagnosticContext {
 /// Produces a sanitized plain-text diagnostic report suitable for issue reports.
 pub fn build_diagnostic_report(ctx: &DiagnosticContext) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "=== OreLauncher Diagnostic Report ===");
+    let _ = writeln!(out, "=== PiLauncher Diagnostic Report ===");
     let _ = writeln!(out, "Generated (UTC): {}", Utc::now().to_rfc3339());
     let _ = writeln!(out, "Version: {}", ctx.launcher_version);
     let _ = writeln!(
@@ -120,7 +120,7 @@ mod tests {
         });
         assert!(!report.contains("super_secret_refresh"));
         assert!(report.contains("***REDACTED***"));
-        assert!(report.contains("OreLauncher Diagnostic Report"));
+        assert!(report.contains("PiLauncher Diagnostic Report"));
         assert!(report.contains("Diagnostics: log_level=info retention_days=7"));
     }
 }

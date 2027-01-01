@@ -47,7 +47,11 @@ fn bounds_overlap(
 #[test]
 fn opening_detail_focuses_launch_button_and_completes_cover_transition() -> TestResult {
     let _session = acquire_session()?;
-    let _seeded = seed_vanilla_instance("Minecraft 1.21.4", "1.21.4")?;
+    let seeded = seed_vanilla_instance("Minecraft 1.21.4", "1.21.4")?;
+    ore_nsh_bridge::set_instance_status_for_test(
+        uuid::Uuid::parse_str(&seeded.id)?,
+        ore_domain::InstanceStatus::Ready,
+    )?;
 
     let mut app = start_desktop_app()?;
     app.press("text:实例")?;
@@ -177,7 +181,7 @@ fn detail_seven_tabs_and_atomic_environment_persistence() -> TestResult {
     assert_overview_tab(&mut app)?;
     assert_instance_info_tab(&mut app)?;
     assert_environment_follow_global_and_roundtrip(&mut app)?;
-    assert_logs_and_content_tabs(&mut app)?;
+    assert_logs_and_content_tabs(&mut app, instance_uuid)?;
 
     app.press("text:返回实例列表")?;
     app.settle();
@@ -322,13 +326,95 @@ fn assert_detail_header_and_sidebar(app: &Headless) -> TestResult {
         );
     }
 
-    let launch_bounds = press_bounds(app, "text:启动游戏")?;
+    let launch_bounds = press_bounds(app, "text:部署游戏")?;
     assert!(
         launch_bounds.origin.x.0 < 100.0
             && launch_bounds.size.width.0 >= 280.0
             && launch_bounds.size.height.0 >= 48.0
             && launch_bounds.size.height.0 <= 52.0,
-        "Purple `启动游戏` button must span full width at standard `md` height inside left SideMenu, got {launch_bounds:?}"
+        "Draft instance primary CTA `部署游戏` must span full width at standard `md` height inside left SideMenu, got {launch_bounds:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn dynamic_launch_cta_reflects_instance_status_on_home_and_detail() -> TestResult {
+    let _session = acquire_session()?;
+    let seeded = seed_vanilla_instance("动态按钮测试", "1.21.4")?;
+    let instance_uuid = uuid::Uuid::parse_str(&seeded.id)?;
+
+    let cases = [
+        (
+            ore_domain::InstanceStatus::Draft,
+            "部署游戏",
+            Some("部署游戏"),
+        ),
+        (
+            ore_domain::InstanceStatus::Broken,
+            "修复游戏",
+            Some("修复游戏"),
+        ),
+        (
+            ore_domain::InstanceStatus::Ready,
+            "启动游戏",
+            Some("启动游戏"),
+        ),
+        (
+            ore_domain::InstanceStatus::Running,
+            "运行中 · 停止游戏",
+            Some("停止游戏"),
+        ),
+        (
+            ore_domain::InstanceStatus::Installing,
+            "正在下载 · 查看进度",
+            None, // Installing instance opens TaskDrawer rather than Instance Detail from Home/Instances.
+        ),
+    ];
+
+    for (status, home_label, detail_label) in cases {
+        ore_nsh_bridge::set_instance_status_for_test(instance_uuid, status)?;
+        let mut app = start_desktop_app()?;
+        assert!(
+            app.screen()
+                .layout(&format!("text:{home_label}"))?
+                .is_some(),
+            "HomePage Hero button for status {status:?} must render `{home_label}`; texts={:?}",
+            app.screen().texts()
+        );
+
+        if let Some(expected_detail) = detail_label {
+            app.press("text:实例详情")?;
+            app.settle();
+            assert!(
+                app.screen()
+                    .layout(&format!("text:{expected_detail}"))?
+                    .is_some(),
+                "InstanceDetailPage launch button for status {status:?} must render `{expected_detail}`; texts={:?}",
+                app.screen().texts()
+            );
+        }
+    }
+
+    // Verify InstanceDetailPage itself also reflects `Installing` dynamically when already inside Detail.
+    ore_nsh_bridge::set_instance_status_for_test(instance_uuid, ore_domain::InstanceStatus::Ready)?;
+    let mut app = start_desktop_app()?;
+    app.press("text:实例详情")?;
+    app.settle();
+    assert!(
+        app.screen().layout("text:启动游戏")?.is_some(),
+        "Ready instance in Detail must initially display `启动游戏`"
+    );
+    ore_nsh_bridge::set_instance_status_for_test(
+        instance_uuid,
+        ore_domain::InstanceStatus::Installing,
+    )?;
+    // Trigger global refresh (`f5`) so the open Instance Detail view updates live in-place.
+    app.press_keys(&["f5"])?;
+    app.settle();
+    assert!(
+        wait_for_layout(&mut app, "text:正在部署 · 查看进度", 20, 20)?,
+        "Detail primary CTA must switch dynamically to `正在部署 · 查看进度` when status becomes Installing; texts={:?}",
+        app.screen().texts()
     );
     Ok(())
 }
@@ -545,7 +631,7 @@ fn assert_environment_follow_global_controls(app: &Headless) -> TestResult {
     Ok(())
 }
 
-fn assert_logs_and_content_tabs(app: &mut Headless) -> TestResult {
+fn assert_logs_and_content_tabs(app: &mut Headless, instance_uuid: uuid::Uuid) -> TestResult {
     app.press("label:运行日志")?;
     app.settle();
     assert!(
@@ -564,7 +650,6 @@ fn assert_logs_and_content_tabs(app: &mut Headless) -> TestResult {
     let content_tabs = [
         ("资源包", "暂无已安装的资源包"),
         ("截图管理", "还没有游戏截图"),
-        ("导出整合包", ".pipack 专属主题与首页布局"),
     ];
     for (tab, empty_copy) in content_tabs {
         app.press(&format!("label:{tab}"))?;
@@ -574,17 +659,165 @@ fn assert_logs_and_content_tabs(app: &mut Headless) -> TestResult {
             "{tab} tab must render `{empty_copy}`"
         );
     }
-    // Verify Checkbox children & DescriptionList StatItem labels render visibly in ExportSection.
-    let export_texts = app.screen().texts();
+
+    // Seed representative files right before entering `导出整合包` so Step 2 renders
+    // 3 cards (`config/`, `mods/`, `resourcepacks/`) and verifies strict 2-column alignment.
+    let inst_mods_dir = ore_nsh_bridge::ensure_mods_dir_for_test(instance_uuid)?;
+    let inst_root = inst_mods_dir
+        .parent()
+        .ok_or("mods dir should have parent instance dir")?;
+    std::fs::write(inst_mods_dir.join("sodium.jar"), b"fake-mod-jar-bytes")?;
+    std::fs::create_dir_all(inst_root.join("config"))?;
+    std::fs::write(inst_root.join("config").join("sodium.json"), b"{}")?;
+    std::fs::create_dir_all(inst_root.join("resourcepacks"))?;
+    std::fs::write(inst_root.join("resourcepacks").join("pack.zip"), b"zip")?;
+
+    app.press("label:导出整合包")?;
+    app.settle();
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("格式与信息")),
+        "导出整合包 tab must render `格式与信息`"
+    );
+    // Step 1: non-button step indicator, concise format buttons, and NO Export submit button yet
+    let step1_texts = app.screen().texts();
     for expected in [
-        "已索引模组",
+        "格式与信息",
+        "打包文件",
+        ".pipack 专属主题",
+        "PiLauncher (.pipack)",
         "反查 Modrinth / CurseForge 远程链接",
-        "在 Logo 下方显示 Minecraft 版本与引导器徽标",
-        "在该整合包首页隐藏右下角 3D 皮肤展示",
+        "下一步",
     ] {
         assert!(
-            export_texts.iter().any(|t| t.contains(expected)),
-            "ExportSection must visibly render `{expected}`; got {export_texts:?}"
+            step1_texts.iter().any(|t| t.contains(expected)),
+            "Export Step 1 must visibly render `{expected}`; got {step1_texts:?}"
+        );
+    }
+    assert!(
+        !step1_texts.iter().any(|t| t.contains("选择目录并导出")),
+        "Export submit CTA must NOT appear on Step 1; got {step1_texts:?}"
+    );
+
+    // Step 2: advance via 下一步 -> 2-column file bundle, extra folder CTA & quick presets
+    app.press("text:下一步")?;
+    app.settle();
+    tick_ms(app, 60)?;
+    let step2_texts = app.screen().texts();
+    for expected in [
+        "选择打包文件",
+        "精简分享（默认）",
+        "全选含存档",
+        "添加额外目录",
+        "推荐打包内容",
+        "config/",
+        "mods/",
+        "resourcepacks/",
+        "模组核心参数、配方与玩法平衡性配置",
+        "上一步",
+        "下一步",
+    ] {
+        assert!(
+            step2_texts.iter().any(|t| t.contains(expected)),
+            "Export Step 2 must visibly render `{expected}`; got {step2_texts:?}"
+        );
+    }
+
+    // Verify strict geometric alignment:
+    // 1. Group header `推荐打包内容` must NOT be overlapped by the first row of cards.
+    // 2. Row 1 left card (`config/`) and Row 2 left card (`resourcepacks/`) must share
+    //    exact left X and card width (no flex-basis drift between rows).
+    // 3. Description text must sit cleanly aligned under the checkbox label.
+    let grp_b = app
+        .screen()
+        .layout("text:推荐打包内容")?
+        .ok_or("Missing `推荐打包内容` layout")?
+        .bounds;
+    let cfg_b = app
+        .screen()
+        .layout("text:config/")?
+        .ok_or("Missing `config/` layout")?
+        .bounds;
+    let mods_b = app
+        .screen()
+        .layout("text:mods/")?
+        .ok_or("Missing `mods/` layout")?
+        .bounds;
+    let rp_b = app
+        .screen()
+        .layout("text:resourcepacks/")?
+        .ok_or("Missing `resourcepacks/` layout")?
+        .bounds;
+    let cfg_desc_b = app
+        .screen()
+        .layout("text:模组核心参数、配方与玩法平衡性配置")?
+        .ok_or("Missing config desc layout")?
+        .bounds;
+    let cfg_meta_b = app
+        .screen()
+        .layout("text:1 个文件 · 2 B")?
+        .ok_or("Missing config meta layout")?
+        .bounds;
+    let rp_meta_b = app
+        .screen()
+        .layout("text:1 个文件 · 3 B")?
+        .ok_or("Missing resourcepacks meta layout")?
+        .bounds;
+
+    let toolbar_btn_b = app
+        .screen()
+        .layout("text:精简分享（默认）")?
+        .ok_or("Missing toolbar button layout")?
+        .bounds;
+
+    assert!(
+        toolbar_btn_b.origin.y.0 + toolbar_btn_b.size.height.0 <= grp_b.origin.y.0,
+        "Toolbar buttons must sit clearly above `推荐打包内容` without overlap: btn={toolbar_btn_b:?}, grp={grp_b:?}"
+    );
+    assert!(
+        grp_b.origin.y.0 + grp_b.size.height.0 <= cfg_b.origin.y.0 - 8.0,
+        "Group header `推荐打包内容` must sit clearly above row 1 cards without overlap: grp={grp_b:?}, cfg={cfg_b:?}"
+    );
+    assert!(
+        (cfg_b.origin.x.0 - rp_b.origin.x.0).abs() <= 1.0,
+        "Left column labels `config/` and `resourcepacks/` must share exact X: cfg={cfg_b:?}, rp={rp_b:?}"
+    );
+    assert!(
+        (cfg_b.origin.y.0 - mods_b.origin.y.0).abs() <= 1.0,
+        "Row 1 cards `config/` and `mods/` must be on the same horizontal row: cfg={cfg_b:?}, mods={mods_b:?}"
+    );
+    // Right-edge alignment of column 1 across Row 1 (`config/`) and Row 2 (`resourcepacks/`):
+    let cfg_meta_right = cfg_meta_b.origin.x.0 + cfg_meta_b.size.width.0;
+    let rp_meta_right = rp_meta_b.origin.x.0 + rp_meta_b.size.width.0;
+    assert!(
+        (cfg_meta_right - rp_meta_right).abs() <= 1.5,
+        "Column 1 right edge must align strictly across Row 1 and Row 2: cfg_right={cfg_meta_right:.1}, rp_right={rp_meta_right:.1}, cfg_meta={cfg_meta_b:?}, rp_meta={rp_meta_b:?}, mods={mods_b:?}"
+    );
+    assert!(
+        (cfg_desc_b.origin.x.0 - cfg_b.origin.x.0).abs() <= 1.5,
+        "Description text must align cleanly with checkbox label X: desc={cfg_desc_b:?}, label={cfg_b:?}"
+    );
+    assert!(
+        !step2_texts.iter().any(|t| t.contains("选择目录并导出")),
+        "Export submit CTA must NOT appear on Step 2 for .pipack; got {step2_texts:?}"
+    );
+
+    // Step 3 (final step for .pipack): live 16:9 preview + layout cards + final Export submit button
+    app.press("text:下一步")?;
+    app.settle();
+    let step3_texts = app.screen().texts();
+    for expected in [
+        "首页大致预览 (16:9)",
+        "在 Logo 下方显示 Minecraft 版本与引导器徽标",
+        "在该整合包首页隐藏右下角 3D 皮肤展示",
+        "左翼海报式",
+        "选择目录并导出 .pipack",
+    ] {
+        assert!(
+            step3_texts.iter().any(|t| t.contains(expected)),
+            "Export Step 3 must visibly render `{expected}`; got {step3_texts:?}"
         );
     }
     Ok(())

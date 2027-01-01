@@ -32,9 +32,9 @@ use crate::{
 pub const CURSEFORGE_API_V1_BASE: &str = "https://api.curseforge.com/v1";
 
 const USER_AGENT: &str = concat!(
-    "OreLauncher/",
+    "PiLauncher/",
     env!("CARGO_PKG_VERSION"),
-    " (GPL-3.0-only; +https://github.com/OreLauncher)"
+    " (GPL-3.0-only; +https://github.com/MrShellad/pilauncher)"
 );
 
 /// CurseForge Core API v1 implementation of [`MarketplaceProvider`].

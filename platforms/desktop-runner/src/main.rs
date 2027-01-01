@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[cfg(windows)]
-const APP_DATA_DIR_NAME: &str = "OreLauncher";
+const APP_DATA_DIR_NAME: &str = "com.pilauncher";
 
 #[cfg(windows)]
 fn default_windows_data_dir() -> Option<PathBuf> {
@@ -149,7 +149,7 @@ fn launch_native_window() -> ExitCode {
     let js_source = match standalone_assets::load_embedded_bundle_source() {
         Ok(src) => src,
         Err(err) => {
-            fatal_error(&format!("OreLauncher 启动失败（内置前端包损坏）：\n{err}"));
+            fatal_error(&format!("PiLauncher 启动失败（内置前端包损坏）：\n{err}"));
             return ExitCode::FAILURE;
         }
     };
@@ -158,7 +158,7 @@ fn launch_native_window() -> ExitCode {
     let materialized = match standalone_assets::ensure_runtime_asset_base(data_dir.as_deref()) {
         Ok(assets) => assets,
         Err(err) => {
-            fatal_error(&format!("OreLauncher 启动失败（内置资源初始化失败）：\n{err}"));
+            fatal_error(&format!("PiLauncher 启动失败（内置资源初始化失败）：\n{err}"));
             return ExitCode::FAILURE;
         }
     };
@@ -174,14 +174,14 @@ fn launch_native_window() -> ExitCode {
 
     let options = AppOptions {
         asset_base: Some(AssetBase::Directory(materialized.asset_base)),
-        app_id: "org.orelauncher.app".into(),
-        title: "OreLauncher".into(),
+        app_id: "com.pilauncher".into(),
+        title: "PiLauncher".into(),
         icon: Some(materialized.icon_path),
         size: (1280, 800),
         appearance: Appearance::Dark,
         limits: Limits::standalone(),
         data_dir,
-        schemes: vec!["orelauncher".into()],
+        schemes: vec!["pilauncher".into(), "orelauncher".into()],
         ..AppOptions::default()
     };
 
@@ -278,14 +278,14 @@ fn launch_native_window() -> ExitCode {
 
     let options = AppOptions {
         asset_base: Some(AssetBase::Directory(asset_root)),
-        app_id: "org.orelauncher.app".into(),
-        title: "OreLauncher".into(),
+        app_id: "com.pilauncher".into(),
+        title: "PiLauncher".into(),
         icon: resolve_dev_icon_path(),
         size: (1280, 800),
         appearance: Appearance::Dark,
         limits: Limits::standalone(),
         data_dir: default_windows_data_dir(),
-        schemes: vec!["orelauncher".into()],
+        schemes: vec!["pilauncher".into(), "orelauncher".into()],
         ..AppOptions::default()
     };
 

@@ -22,6 +22,7 @@ import { TYPO } from "../layout/typography";
 import { pxBorder, rem, scaled } from "../layout/uiScale";
 import { safeViewportSize } from "../layout/windowChrome";
 import { triggerHapticImpact, triggerHapticNotification } from "../utils/haptics";
+import { resolveInstanceLaunchCta } from "../utils/instanceVisuals";
 
 interface HomePageProps {
   instances: () => InstanceDto[];
@@ -33,8 +34,6 @@ interface HomePageProps {
   metrics: () => LayoutMetrics;
   isSteamDeck: boolean;
   onSelectInstance: (id: string) => void;
-  onCreateInstance: (name: string, version: string) => void;
-  onDeleteInstance: (id: string) => void;
   onDeployInstance: (id: string) => void;
   onLaunchInstance: (id: string) => Promise<LaunchResultDto>;
   onStopInstance: (id: string) => boolean;
@@ -170,7 +169,16 @@ export function HomePage(props: HomePageProps) {
       );
       return;
     }
-    if (target.status === "draft" || target.status === "broken") {
+    if (target.status === "broken") {
+      props.onDeployInstance(target.id);
+      showToast(
+        "info",
+        t("instanceDetail.state.repair_title", { name: target.name }),
+        t("instanceDetail.state.repair_desc", { version: target.gameVersion }),
+      );
+      return;
+    }
+    if (target.status === "draft") {
       props.onDeployInstance(target.id);
       showToast(
         "info",
@@ -225,6 +233,14 @@ export function HomePage(props: HomePageProps) {
   const HOME_SCOPE_ID = "home";
   const NOTES_SCOPE_ID = "dialog.pipack_notes";
 
+  const launchCta = () =>
+    resolveInstanceLaunchCta({
+      surface: "home",
+      instance: selectedInstance(),
+      launching: launching(),
+      onboardingCompleted: props.settings().onboardingCompleted,
+    });
+
   useFocusScope({
     id: HOME_SCOPE_ID,
     defaultFocusId: "home.launch",
@@ -232,7 +248,7 @@ export function HomePage(props: HomePageProps) {
     onContextAction: props.onOpenAccounts,
     legend: () => [
       { action: "confirm", label: t("legend.confirm") },
-      { action: "primary_action", label: t("home.legend_quick_launch") },
+      { action: "primary_action", label: launchCta().legendLabel },
       { action: "context_action", label: t("home.legend_accounts") },
       { action: "tab_next", label: t("legend.switch_page") },
     ],
@@ -287,17 +303,6 @@ export function HomePage(props: HomePageProps) {
     if (!inst) return null;
     return `MC ${inst.gameVersion} · ${formatLoaderLabel(inst.loaderKind, inst.loaderVersion)}`;
   };
-
-  const launchCtaText = () =>
-    selectedInstance()?.status === "installing"
-      ? t("home.cta_installing")
-      : selectedInstance()?.status === "running"
-        ? t("home.cta_running")
-        : launching()
-          ? t("home.cta_launching")
-          : selectedInstance() === null && props.settings().onboardingCompleted
-            ? t("home.cta_create_first")
-            : t("home.cta_launch");
 
   const renderStatsBlock = (compactOnly = false) => {
     if (statsVisibility() === "hidden") return null;
@@ -442,13 +447,20 @@ export function HomePage(props: HomePageProps) {
     >
       <Button
         {...launchFocus}
-        variant={selectedInstance()?.status === "running" ? "danger" : "hero"}
+        variant={launchCta().variant}
         size={props.metrics().compactHeight ? "md" : "lg"}
         fullWidth={true}
-        isLoading={launching()}
+        isLoading={launchCta().isLoading}
+        prefix={
+          <OreIcon
+            name={launchCta().icon}
+            size={props.metrics().compactHeight ? 16 : scaled(18)}
+            color={launchCta().iconColor}
+          />
+        }
         onPress={handleLaunchPress}
       >
-        {launchCtaText()}
+        {launchCta().label}
       </Button>
 
       <Button
@@ -622,13 +634,20 @@ export function HomePage(props: HomePageProps) {
               <View style={{ width: scaled(210) }}>
                 <Button
                   {...launchFocus}
-                  variant={selectedInstance()?.status === "running" ? "danger" : "hero"}
+                  variant={launchCta().variant}
                   size="md"
                   fullWidth={true}
-                  isLoading={launching()}
+                  isLoading={launchCta().isLoading}
+                  prefix={
+                    <OreIcon
+                      name={launchCta().icon}
+                      size={scaled(16)}
+                      color={launchCta().iconColor}
+                    />
+                  }
                   onPress={handleLaunchPress}
                 >
-                  {launchCtaText()}
+                  {launchCta().label}
                 </Button>
               </View>
               <Button
@@ -736,8 +755,7 @@ export function HomePage(props: HomePageProps) {
         instances={props.instances}
         selectedId={() => selectedInstance()?.id ?? null}
         onSelect={props.onSelectInstance}
-        onCreate={props.onCreateInstance}
-        onDelete={props.onDeleteInstance}
+        onOpenCreateInstance={() => props.onOpenCreateInstance?.()}
       />
 
       <Dialog

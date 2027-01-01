@@ -473,6 +473,30 @@ pub struct PipackThemeAuthoringDto {
     pub notes_markdown: Option<String>,
 }
 
+/// Preview metadata for a user-added extra export directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct ExportExtraDirPreviewDto {
+    /// Absolute local folder path on disk.
+    pub source_dir: String,
+    /// Relative destination folder name inside `overrides/`.
+    pub target_relative_dir: String,
+    /// Display folder name.
+    pub label: String,
+    /// Contained safe file count.
+    pub file_count: u32,
+    /// Total uncompressed bytes.
+    pub size_bytes: u64,
+}
+
+/// Extra user-chosen directory input submitted during instance export.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct ExportExtraDirInputDto {
+    /// Absolute local folder path on disk.
+    pub source_dir: String,
+    /// Relative destination folder name inside `overrides/`.
+    pub target_relative_dir: String,
+}
+
 /// Input payload for exporting an instance into `.pipack` or a cross-launcher archive.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ExportInstanceInputDto {
@@ -492,6 +516,8 @@ pub struct ExportInstanceInputDto {
     pub author: Option<String>,
     /// Selected top-level relative paths to include.
     pub selected_paths: Vec<String>,
+    /// Optional extra user-chosen directories bundled into `overrides/<target_relative_dir>/`.
+    pub extra_dirs: Option<Vec<ExportExtraDirInputDto>>,
     /// Whether to resolve installed mods against Modrinth/CurseForge APIs.
     pub resolve_remote_links: Option<bool>,
     /// Optional `.pipack` visual theme builder payload.

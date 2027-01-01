@@ -17,6 +17,130 @@ export interface InstanceStatusVisual {
   icon: OreIconName;
 }
 
+export type InstanceLaunchButtonVariant =
+  | "hero"
+  | "realms"
+  | "danger"
+  | "dungeons"
+  | "legends";
+
+export interface InstanceLaunchCtaSpec {
+  variant: InstanceLaunchButtonVariant;
+  icon: OreIconName;
+  iconColor: string;
+  label: string;
+  legendLabel: string;
+  isLoading: boolean;
+}
+
+/**
+ * Single Source of Truth resolving the primary action button presentation
+ * (`variant`, `OreIcon`, foreground color, localized label & legend label)
+ * for both `HomePage` Hero CTA and `InstanceDetailPage` Sidebar CTA based on
+ * the instance's real lifecycle state (`ready` / `running` / `broken` / `draft` / `installing`).
+ */
+export function resolveInstanceLaunchCta(params: {
+  surface: "home" | "detail";
+  instance: InstanceDto | null;
+  launching: boolean;
+  onboardingCompleted?: boolean;
+}): InstanceLaunchCtaSpec {
+  const { surface, instance, launching, onboardingCompleted = false } = params;
+  const isHome = surface === "home";
+  const status = instance?.status;
+
+  if (status === "running") {
+    return {
+      variant: "danger",
+      icon: "square",
+      iconColor: "#FFFFFF",
+      label: isHome ? t("home.cta_running") : t("instanceDetail.cta_stop_game"),
+      legendLabel: isHome
+        ? t("home.legend_quick_stop")
+        : t("instanceDetail.legend_quick_stop"),
+      isLoading: false,
+    };
+  }
+
+  if (status === "installing") {
+    return {
+      variant: "legends",
+      icon: "download",
+      iconColor: "#1E1E1F",
+      label: isHome
+        ? t("home.cta_installing")
+        : t("instanceDetail.cta_installing_game"),
+      legendLabel: isHome
+        ? t("home.legend_view_progress")
+        : t("instanceDetail.legend_view_progress"),
+      isLoading: false,
+    };
+  }
+
+  if (status === "broken") {
+    return {
+      variant: "dungeons",
+      icon: "wrench",
+      iconColor: "#1E1E1F",
+      label: isHome ? t("home.cta_repair") : t("instanceDetail.cta_repair_game"),
+      legendLabel: isHome
+        ? t("home.legend_quick_repair")
+        : t("instanceDetail.legend_quick_repair"),
+      isLoading: false,
+    };
+  }
+
+  if (status === "draft") {
+    return {
+      variant: "legends",
+      icon: "download",
+      iconColor: "#1E1E1F",
+      label: isHome ? t("home.cta_deploy") : t("instanceDetail.cta_deploy_game"),
+      legendLabel: isHome
+        ? t("home.legend_quick_deploy")
+        : t("instanceDetail.legend_quick_deploy"),
+      isLoading: false,
+    };
+  }
+
+  if (launching) {
+    return {
+      variant: isHome ? "hero" : "realms",
+      icon: "play",
+      iconColor: "#FFFFFF",
+      label: isHome
+        ? t("home.cta_launching")
+        : t("instanceDetail.cta_launching_game"),
+      legendLabel: isHome
+        ? t("home.legend_quick_launch")
+        : t("instanceDetail.legend_quick_launch"),
+      isLoading: true,
+    };
+  }
+
+  if (isHome && instance === null && onboardingCompleted) {
+    return {
+      variant: "hero",
+      icon: "plus",
+      iconColor: "#FFFFFF",
+      label: t("home.cta_create_first"),
+      legendLabel: t("home.legend_quick_launch"),
+      isLoading: false,
+    };
+  }
+
+  return {
+    variant: isHome ? "hero" : "realms",
+    icon: "play",
+    iconColor: "#FFFFFF",
+    label: isHome ? t("home.cta_launch") : t("instanceDetail.cta_launch_game"),
+    legendLabel: isHome
+      ? t("home.legend_quick_launch")
+      : t("instanceDetail.legend_quick_launch"),
+    isLoading: false,
+  };
+}
+
 export function editionShortLabel(edition: string): string {
   return edition === "bedrock" ? "BE" : "JE";
 }

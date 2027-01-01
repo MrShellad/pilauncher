@@ -25,9 +25,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.orelauncher.app"
+        applicationId = "com.pilauncher"
         minSdk = 26
-        targetSdk = 35
+        // Keep targetSdk=34 alongside android:pageSizeCompat="enabled" so Android 15/16+
+        // 16 KB page-size devices run 4 KB-aligned OpenJDK/LWJGL/MobileGlues/Pojav .so libs cleanly.
+        targetSdk = 34
         versionCode = 1
         versionName = "0.1.0-alpha.1"
 
@@ -59,12 +61,26 @@ android {
         }
     }
 
+    signingConfigs {
+        val customStorePath = System.getenv("ORE_ANDROID_KEYSTORE")
+        if (!customStorePath.isNullOrBlank() && file(customStorePath).isFile) {
+            create("releaseCustom") {
+                storeFile = file(customStorePath)
+                storePassword = System.getenv("ORE_ANDROID_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("ORE_ANDROID_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("ORE_ANDROID_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("releaseCustom")
+                ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

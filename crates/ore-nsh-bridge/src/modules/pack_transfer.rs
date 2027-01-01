@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use nsh_core::prelude::*;
 use ore_app_core::{
-    ExportInstanceRequest, ExternalInstanceImportRequest, LocalPackImportRequest,
-    PipackAuthoringAssetInput,
+    ExportExtraDirInput, ExportInstanceRequest, ExternalInstanceImportRequest,
+    LocalPackImportRequest, PipackAuthoringAssetInput,
 };
 use ore_domain::{
     ExportPackFormat, ExternalCopyOptions, ExternalLauncherKind, PipackBackdropConfig,
@@ -18,10 +18,10 @@ use uuid::Uuid;
 
 use super::host_data_root;
 use crate::dto::{
-    DetectedLauncherInstallDto, ExportInstanceInputDto, ExportPackResultDto, ExportPreviewDto,
-    ExternalInstanceSummaryDto, ImportExternalInstanceInputDto, ImportInstanceResultDto,
-    ImportLocalPackInputDto, LocalPackPreviewDto, PipackThemeAuthoringDto,
-    ResolvedInstanceThemeDto,
+    DetectedLauncherInstallDto, ExportExtraDirPreviewDto, ExportInstanceInputDto,
+    ExportPackResultDto, ExportPreviewDto, ExternalInstanceSummaryDto,
+    ImportExternalInstanceInputDto, ImportInstanceResultDto, ImportLocalPackInputDto,
+    LocalPackPreviewDto, PipackThemeAuthoringDto, ResolvedInstanceThemeDto,
 };
 use crate::runtime::{get_or_init_context, spawn_on_core};
 
@@ -268,6 +268,44 @@ impl LauncherPackTransfer {
         Ok(picked.map(|p| p.display().to_string()))
     }
 
+    /// Opens the OS folder chooser to pick an extra directory to bundle into `overrides/<folder>/`.
+    pub async fn pick_extra_export_dir() -> Result<Option<ExportExtraDirPreviewDto>, String> {
+        let picked = nsh_core::prelude::file_dialog()
+            .title(nsh_core::i18n::translate(
+                "dialogs.pick_extra_export_dir_title",
+                None,
+                &[],
+            ))
+            .button_label(nsh_core::i18n::translate(
+                "dialogs.pick_folder_btn",
+                None,
+                &[],
+            ))
+            .open_folder()
+            .await?;
+        let Some(dir) = picked else {
+            return Ok(None);
+        };
+        let root = host_data_root();
+        let dir_str = dir.display().to_string();
+        spawn_on_core(async move {
+            let ctx = get_or_init_context(root).await?;
+            let node = ctx
+                .pack_transfer
+                .inspect_extra_export_dir(&dir)
+                .await
+                .map_err(|err| err.to_string())?;
+            Ok(Some(ExportExtraDirPreviewDto {
+                source_dir: dir_str,
+                target_relative_dir: node.relative_path,
+                label: node.label,
+                file_count: node.file_count,
+                size_bytes: node.size_bytes,
+            }))
+        })
+        .await
+    }
+
     /// Exports an existing instance into `.pipack`, `.mrpack`, CurseForge `.zip`, MultiMC `.zip`, or MCBBS `.zip`.
     pub async fn export_instance(
         input: ExportInstanceInputDto,
@@ -284,6 +322,17 @@ impl LauncherPackTransfer {
         let (pipack_theme, pipack_assets, include_existing_pipack_dir) =
             build_pipack_authoring_payload(format, input.pipack_theme.as_ref());
 
+        let extra_dirs = input
+            .extra_dirs
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| !e.source_dir.trim().is_empty() && !e.target_relative_dir.trim().is_empty())
+            .map(|e| ExportExtraDirInput {
+                source_dir: PathBuf::from(e.source_dir.trim()),
+                target_relative_dir: e.target_relative_dir.trim().to_owned(),
+            })
+            .collect();
+
         let req = ExportInstanceRequest {
             instance_id,
             format,
@@ -293,6 +342,7 @@ impl LauncherPackTransfer {
             summary: input.summary,
             author: input.author,
             selected_paths: input.selected_paths,
+            extra_dirs,
             resolve_remote_links: input.resolve_remote_links.unwrap_or(true),
             pipack_theme,
             pipack_assets,

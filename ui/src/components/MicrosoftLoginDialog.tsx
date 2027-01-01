@@ -1,8 +1,14 @@
-import { View, windowSize } from "nsh";
+import { windowSize } from "nsh";
 import { isAvailable as isDesktopAvailable } from "nsh/desktop";
-import { Button, Dialog } from "nsh-oreui";
+import { Dialog } from "nsh-oreui";
 import { useFocusScope, useFocusable } from "../focus";
 import { t } from "../i18n";
+import {
+  AdaptiveDialogActions,
+  type AdaptiveDialogAction,
+  adaptiveDialogFooterLayout,
+  adaptiveDialogMaxWidth,
+} from "./AdaptiveDialogFooter";
 import {
   MicrosoftLoginStatusView,
   createMicrosoftLoginController,
@@ -74,144 +80,65 @@ export function MicrosoftLoginDialog(props: MicrosoftLoginDialogProps) {
     onActivate: handleCancelAndClose,
   });
 
-  const isMobileInlineFooter = () =>
-    !isDesktopAvailable && windowSize().height < 560;
+  const dialogActions = (): AdaptiveDialogAction[] => {
+    const list: AdaptiveDialogAction[] = [];
+    if (ctrl.showAuthCard()) {
+      list.push(
+        {
+          focusProps: openBrowserFocus,
+          variant: "primary",
+          label: t("accounts.msa.open_browser"),
+          isDisabled: !ctrl.isWaiting(),
+          mobileFlex: 1.35,
+          mobileMinWidth: 140,
+          onPress: ctrl.handleOpenBrowser,
+        },
+        {
+          focusProps: copyCodeFocus,
+          variant: "secondary",
+          label: ctrl.manualCopyFeedback()
+            ? t("accounts.msa.code_recopied")
+            : t("accounts.msa.copy_code"),
+          isDisabled: !ctrl.isWaiting(),
+          mobileFlex: 1.05,
+          mobileMinWidth: 112,
+          onPress: ctrl.handleCopyCode,
+        },
+      );
+    } else if (ctrl.hasFailure() && props.msaClientConfigured) {
+      list.push({
+        focusProps: retryFocus,
+        variant: "primary",
+        label: t("accounts.msa.retry_code"),
+        isLoading: ctrl.starting(),
+        mobileFlex: 1.4,
+        mobileMinWidth: 140,
+        onPress: ctrl.beginLogin,
+      });
+    }
+    list.push({
+      focusProps: cancelFocus,
+      variant: "neutral",
+      label: ctrl.showAuthCard()
+        ? t("accounts.msa.cancel_login")
+        : t("common.close"),
+      mobileFlex: ctrl.showAuthCard() ? 0.9 : 1,
+      mobileMinWidth: 96,
+      onPress: handleCancelAndClose,
+    });
+    return list;
+  };
 
   return (
     <Dialog
       open={props.open()}
       title={t("accounts.msa.dialog_title")}
-      footerLayout={isMobileInlineFooter() ? "inline" : "stacked"}
-      maxWidth={isMobileInlineFooter() ? 680 : 580}
+      footerLayout={adaptiveDialogFooterLayout()}
+      maxWidth={adaptiveDialogMaxWidth(580, 680)}
       onOpenChange={({ open }) => {
         if (!open) handleCancelAndClose();
       }}
-      footer={
-        isMobileInlineFooter() ? (
-          <View
-            style={{
-              width: "100%",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <View
-              style={{
-                flex: ctrl.showAuthCard() ? 0.9 : 1,
-                minWidth: 96,
-              }}
-            >
-              <Button
-                {...cancelFocus}
-                variant="neutral"
-                size="sm"
-                fullWidth={true}
-                onPress={handleCancelAndClose}
-              >
-                {ctrl.showAuthCard()
-                  ? t("accounts.msa.cancel_login")
-                  : t("common.close")}
-              </Button>
-            </View>
-
-            {ctrl.showAuthCard() ? (
-              <View style={{ flex: 1.05, minWidth: 112 }}>
-                <Button
-                  {...copyCodeFocus}
-                  variant="secondary"
-                  size="sm"
-                  fullWidth={true}
-                  isDisabled={!ctrl.isWaiting()}
-                  onPress={ctrl.handleCopyCode}
-                >
-                  {ctrl.manualCopyFeedback()
-                    ? t("accounts.msa.code_recopied")
-                    : t("accounts.msa.copy_code")}
-                </Button>
-              </View>
-            ) : null}
-
-            {ctrl.showAuthCard() ? (
-              <View style={{ flex: 1.35, minWidth: 140 }}>
-                <Button
-                  {...openBrowserFocus}
-                  variant="primary"
-                  size="sm"
-                  fullWidth={true}
-                  isDisabled={!ctrl.isWaiting()}
-                  onPress={ctrl.handleOpenBrowser}
-                >
-                  {t("accounts.msa.open_browser")}
-                </Button>
-              </View>
-            ) : ctrl.hasFailure() && props.msaClientConfigured ? (
-              <View style={{ flex: 1.4, minWidth: 140 }}>
-                <Button
-                  {...retryFocus}
-                  variant="primary"
-                  size="sm"
-                  fullWidth={true}
-                  isLoading={ctrl.starting()}
-                  onPress={ctrl.beginLogin}
-                >
-                  {t("accounts.msa.retry_code")}
-                </Button>
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <View class="flex-col gap-2 w-full">
-            {ctrl.showAuthCard() ? (
-              <View class="flex-col gap-2 w-full">
-                <Button
-                  {...openBrowserFocus}
-                  variant="primary"
-                  size="md"
-                  fullWidth={true}
-                  isDisabled={!ctrl.isWaiting()}
-                  onPress={ctrl.handleOpenBrowser}
-                >
-                  {t("accounts.msa.open_browser")}
-                </Button>
-                <Button
-                  {...copyCodeFocus}
-                  variant="secondary"
-                  size="md"
-                  fullWidth={true}
-                  isDisabled={!ctrl.isWaiting()}
-                  onPress={ctrl.handleCopyCode}
-                >
-                  {ctrl.manualCopyFeedback()
-                    ? t("accounts.msa.code_recopied")
-                    : t("accounts.msa.copy_code")}
-                </Button>
-              </View>
-            ) : ctrl.hasFailure() && props.msaClientConfigured ? (
-              <Button
-                {...retryFocus}
-                variant="primary"
-                size="md"
-                fullWidth={true}
-                isLoading={ctrl.starting()}
-                onPress={ctrl.beginLogin}
-              >
-                {t("accounts.msa.retry_code")}
-              </Button>
-            ) : null}
-
-            <Button
-              {...cancelFocus}
-              variant="neutral"
-              size="md"
-              fullWidth={true}
-              onPress={handleCancelAndClose}
-            >
-              {ctrl.showAuthCard() ? t("accounts.msa.cancel_login") : t("common.close")}
-            </Button>
-          </View>
-        )
-      }
+      footer={<AdaptiveDialogActions actions={dialogActions} />}
     >
       <MicrosoftLoginStatusView
         controller={ctrl}

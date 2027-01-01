@@ -43,6 +43,13 @@ export function OreParallaxBackdrop({
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // On pure touch / coarse-pointer mobile devices, skip pointer rAF loop to save battery & stay 60fps.
+    if (
+      window.matchMedia("(hover: none)").matches ||
+      window.matchMedia("(pointer: coarse)").matches
+    ) {
+      return;
+    }
 
     let targetX = 0;
     let targetY = 0;
@@ -72,13 +79,15 @@ export function OreParallaxBackdrop({
       currentX += (targetX - currentX) * 0.08;
       currentY += (targetY - currentY) * 0.08;
 
-      const clampedScroll = Math.min(scrollY, 900);
+      const clampedScroll = scrollFactor !== 0 ? Math.min(scrollY, 900) : 0;
       for (let i = 0; i < layers.length; i++) {
         const el = planeRefs.current[i];
         if (!el) continue;
         const depth = layers[i].depth;
         const dx = currentX * maxShiftX * depth;
-        const dy = currentY * maxShiftY * depth + clampedScroll * scrollFactor * (1 - depth * 0.55);
+        const dy =
+          currentY * maxShiftY * depth +
+          (scrollFactor !== 0 ? clampedScroll * scrollFactor * (1 - depth * 0.55) : 0);
         el.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
       }
 
@@ -87,14 +96,18 @@ export function OreParallaxBackdrop({
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("mouseleave", onPointerLeave);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    if (scrollFactor !== 0) {
+      window.addEventListener("scroll", onScroll, { passive: true });
+    }
     rafId = requestAnimationFrame(tick);
 
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("mouseleave", onPointerLeave);
-      window.removeEventListener("scroll", onScroll);
+      if (scrollFactor !== 0) {
+        window.removeEventListener("scroll", onScroll);
+      }
     };
   }, [layers, maxShiftX, maxShiftY, scrollFactor]);
 

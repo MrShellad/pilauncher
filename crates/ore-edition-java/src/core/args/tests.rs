@@ -1,4 +1,4 @@
-﻿use chrono::Utc;
+use chrono::Utc;
 use ore_domain::{GcPreset, Redacted, offline_player_uuid};
 use uuid::Uuid;
 
@@ -23,8 +23,7 @@ fn sample_metadata() -> JavaLaunchMetadata {
         natives_dir: PathBuf::from(r"H:\Ore\instances\vanilla\natives"),
         libraries_dir: PathBuf::from(r"H:\Ore\libraries"),
         log4j_argument: Some(
-            r"-Dlog4j.configurationFile=\\?\H:\Ore\assets\log_configs\client-1.12.xml"
-                .to_owned(),
+            r"-Dlog4j.configurationFile=\\?\H:\Ore\assets\log_configs\client-1.12.xml".to_owned(),
         ),
         jvm_arg_templates: vec![
             "-Djava.library.path=${natives_directory}".to_owned(),
@@ -194,9 +193,15 @@ fn builds_android_vanilla_121_mobileglues_and_filters_desktop_natives()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut meta = sample_metadata();
     meta.classpath_entries = vec![
-        PathBuf::from("/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar"),
-        PathBuf::from("/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar"),
-        PathBuf::from("/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar"),
+        PathBuf::from(
+            "/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+        ),
+        PathBuf::from(
+            "/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+        ),
+        PathBuf::from(
+            "/data/user/0/org.orelauncher.app/files/libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+        ),
         PathBuf::from("/data/user/0/org.orelauncher.app/files/versions/1.21.4/1.21.4.jar"),
     ];
     meta.jvm_arg_templates = vec![
@@ -264,10 +269,9 @@ fn builds_android_vanilla_121_mobileglues_and_filters_desktop_natives()
         spec.args
             .contains(&"-Dorg.lwjgl.openal.libname=libopenal.so".to_owned())
     );
-    assert!(
-        spec.args
-            .contains(&format!("-Djava.library.path={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"))
-    );
+    assert!(spec.args.contains(&format!(
+        "-Djava.library.path={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"
+    )));
 
     let cp_idx = spec
         .args
@@ -290,7 +294,9 @@ fn builds_android_vanilla_121_mobileglues_and_filters_desktop_natives()
         Some("libmobileglues.so")
     );
     assert_eq!(
-        spec.env.get("ORE_ANDROID_RESOLUTION_SCALE_PCT").map(String::as_str),
+        spec.env
+            .get("ORE_ANDROID_RESOLUTION_SCALE_PCT")
+            .map(String::as_str),
         Some("100")
     );
     assert!(
@@ -389,10 +395,7 @@ fn builds_android_legacy_1165_and_189_with_gl4es_and_plugin_renderer_overrides()
         "-Dorg.lwjgl.opengl.libname={ANDROID_PLUGIN_RENDERER_LIB_PLACEHOLDER}"
     )));
     assert_eq!(
-        spec_189
-            .env
-            .get("ORE_ANDROID_RENDERER")
-            .map(String::as_str),
+        spec_189.env.get("ORE_ANDROID_RENDERER").map(String::as_str),
         Some("plugin:org.example.zink")
     );
     assert_eq!(
@@ -498,6 +501,84 @@ fn builds_android_fabric_and_neoforge_preserving_loader_module_flags()
             .get("ORE_ANDROID_LOADER_KIND")
             .map(String::as_str),
         Some("neoforge")
+    );
+    Ok(())
+}
+
+#[test]
+fn builds_android_2641_java25_with_lwjgl341_and_mobileglues()
+-> Result<(), Box<dyn std::error::Error>> {
+    let now = Utc::now();
+    let account = AccountSummary {
+        id: Uuid::new_v4(),
+        provider: AuthProviderKind::Offline,
+        mc_uuid: offline_player_uuid("NextGen"),
+        username: "NextGen".to_owned(),
+        avatar_url: None,
+        is_active: true,
+        token_expires_at: now,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let mut meta = sample_metadata();
+    meta.profile_id = "26.4.1".to_owned();
+    meta.version_id = "26.4.1".to_owned();
+    meta.required_java_major = 25;
+    meta.classpath_entries = vec![
+        PathBuf::from("/data/libraries/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1.jar"),
+        PathBuf::from("/data/libraries/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1.jar"),
+        PathBuf::from("/data/versions/26.4.1/26.4.1.jar"),
+    ];
+    meta.jvm_arg_templates = vec![
+        "-Djava.library.path=/some/desktop/natives".to_owned(),
+        "-Dorg.lwjgl.system.SharedLibraryExtractPath=/tmp/lwjgl".to_owned(),
+        "-cp".to_owned(),
+        "${classpath}".to_owned(),
+    ];
+
+    let spec = build_launch_command(&JavaLaunchBuildInput {
+        java_binary: Path::new("/data/runtime/java/25/aarch64/android_openjdk/bin/java"),
+        instance_dir: Path::new("/data/instances/mc-2641"),
+        metadata: &meta,
+        instance_cfg: &JavaInstanceConfig::default(),
+        global_java: &JavaSettings::default(),
+        account: &account,
+        tokens: &AccountTokens::offline_placeholder(),
+        target_os: LaunchTargetOs::Android,
+        launcher_version: "0.1.0-alpha.1",
+    })?;
+
+    assert_eq!(
+        spec.env
+            .get("ORE_ANDROID_LWJGL_VERSION")
+            .map(String::as_str),
+        Some("3.4.1")
+    );
+    assert_eq!(
+        spec.env.get("POJAV_RENDERER").map(String::as_str),
+        Some("opengles3_mobileglues")
+    );
+    assert_eq!(
+        spec.env.get("LIBGL_EGL").map(String::as_str),
+        Some("libmobileglues.so")
+    );
+    assert_eq!(spec.env.get("LIBGL_ES").map(String::as_str), Some("3"));
+    assert_eq!(
+        spec.env.get("ALSOFT_DRIVERS").map(String::as_str),
+        Some("opensl")
+    );
+    assert!(spec.args.contains(&format!(
+        "-Djava.library.path={ANDROID_NATIVE_LIB_DIR_PLACEHOLDER}"
+    )));
+    assert!(spec.args.contains(&format!(
+        "-Dorg.lwjgl.librarypath={ANDROID_LWJGL_NATIVES_DIR_PLACEHOLDER}"
+    )));
+    assert!(
+        !spec
+            .args
+            .iter()
+            .any(|a| a.starts_with("-Dorg.lwjgl.system.SharedLibraryExtractPath"))
     );
     Ok(())
 }

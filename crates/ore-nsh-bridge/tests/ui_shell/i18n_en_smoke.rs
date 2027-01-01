@@ -205,7 +205,7 @@ fn english_full_app_walkthrough_has_zero_missing_keys_cjk_or_nav_overflow() -> T
             && app.screen().layout("text:Queue idle")?.is_some(),
         "TaskDrawer must render English title and idle status"
     );
-    app.press("label:Close task manager")?;
+    app.press("text:✕")?;
     tick_ms(&mut app, 260)?;
 
     // 4. Instances List

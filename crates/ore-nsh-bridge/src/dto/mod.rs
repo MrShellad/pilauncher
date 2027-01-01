@@ -42,13 +42,14 @@ pub use mods_packs::{
     InstanceModDependencyGraphDto, ModDependencyDto, ModUpdateApplyDto, ModUpdateCheckDto,
 };
 pub use pack_transfer::{
-    DetectedLauncherInstallDto, ExportFileNodeDto, ExportInstanceInputDto, ExportPackResultDto,
-    ExportPreviewDto, ExternalContentItemDto, ExternalInstanceSummaryDto,
-    ImportExternalInstanceInputDto, ImportInstanceResultDto, ImportLocalPackInputDto,
-    ImportWarningDto, LocalPackPreviewDto, PipackParallaxLayerInputDto, PipackThemeAuthoringDto,
-    PipackThemePreviewDto, ResolvedInstanceBackdropDto, ResolvedInstanceHeroDto,
-    ResolvedInstanceHomeLayoutDto, ResolvedInstanceThemeDto, ResolvedParallaxLayerDto,
-    ResolvedThemeLinkDto, RestrictedModDownloadDto,
+    DetectedLauncherInstallDto, ExportExtraDirInputDto, ExportExtraDirPreviewDto,
+    ExportFileNodeDto, ExportInstanceInputDto, ExportPackResultDto, ExportPreviewDto,
+    ExternalContentItemDto, ExternalInstanceSummaryDto, ImportExternalInstanceInputDto,
+    ImportInstanceResultDto, ImportLocalPackInputDto, ImportWarningDto, LocalPackPreviewDto,
+    PipackParallaxLayerInputDto, PipackThemeAuthoringDto, PipackThemePreviewDto,
+    ResolvedInstanceBackdropDto, ResolvedInstanceHeroDto, ResolvedInstanceHomeLayoutDto,
+    ResolvedInstanceThemeDto, ResolvedParallaxLayerDto, ResolvedThemeLinkDto,
+    RestrictedModDownloadDto,
 };
 pub use settings::{
     AndroidRendererDto, DiagnosticReportExportDto, LauncherLogEntryDto, SettingsDto,

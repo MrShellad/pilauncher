@@ -143,7 +143,7 @@ export default function AdminSitePage() {
               scrollButtons="auto"
             >
               <Tab value="brand" label="品牌与首屏" />
-              <Tab value="seo" label="SEO 与公开开关" />
+              <Tab value="seo" label="SEO 配置" />
               <Tab value="features" label={`核心特性 (${cfg.features.length})`} />
               <Tab value="screenshots" label={`实机截图 (${cfg.screenshots.length})`} />
               <Tab value="faq" label={`常见问答 (${cfg.faqs.length})`} />
@@ -316,23 +316,12 @@ export default function AdminSitePage() {
               </Card>
 
               <Card>
-                <CardHeader title="公开统计页面开关" />
+                <CardHeader title="硬件统计展示策略" />
                 <Divider />
                 <CardContent>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={cfg.show_public_stats}
-                        onChange={(e) =>
-                          setCfg({ ...cfg, show_public_stats: e.target.checked })
-                        }
-                      />
-                    }
-                    label="对外公开「社区硬件与环境统计」页面 (/stats)"
-                  />
-                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
-                    开启后官网导航栏将展示「硬件统计」入口，展示脱敏聚合后的社区 GPU / 内存 / OS / Steam Deck 占比。
-                  </Typography>
+                  <Alert severity="info">
+                    硬件调查数据仅限在隐藏管理后台「硬件调查统计」与「综合统计仪表盘」中查看，公开官网前端不展示任何硬件统计信息或入口。
+                  </Alert>
                 </CardContent>
               </Card>
             </Stack>

@@ -245,11 +245,11 @@ export function InstanceActionControls(props: {
       return (
         <Button
           {...primaryActionFocus}
-          variant="secondary"
+          variant="dungeons"
           size="md"
           fullWidth={true}
           isDisabled={props.isInstalling}
-          prefix={<OreIcon name="download" size={14} color="#1E1E1F" />}
+          prefix={<OreIcon name="wrench" size={14} color="#1E1E1F" />}
           onPress={() => props.onPrimaryAction(inst)}
         >
           {t("instances.actions.repair_deploy")}
@@ -260,7 +260,7 @@ export function InstanceActionControls(props: {
       return (
         <Button
           {...primaryActionFocus}
-          variant="secondary"
+          variant="legends"
           size="md"
           fullWidth={true}
           isDisabled={props.isInstalling}

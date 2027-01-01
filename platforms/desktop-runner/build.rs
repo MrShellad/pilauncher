@@ -144,12 +144,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "OreLauncher"
-            VALUE "FileDescription", "OreLauncher"
+            VALUE "CompanyName", "PiLauncher"
+            VALUE "FileDescription", "PiLauncher"
             VALUE "FileVersion", "{pkg_version}"
-            VALUE "InternalName", "OreLauncher"
-            VALUE "OriginalFilename", "OreLauncher.exe"
-            VALUE "ProductName", "OreLauncher"
+            VALUE "InternalName", "PiLauncher"
+            VALUE "OriginalFilename", "PiLauncher.exe"
+            VALUE "ProductName", "PiLauncher"
             VALUE "ProductVersion", "{pkg_version}"
         END
     END

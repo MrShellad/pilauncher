@@ -55,7 +55,7 @@ impl MicrosoftAuthProvider {
     /// Creates a new [`MicrosoftAuthProvider`] resolving its Client ID from runtime env / root `.env`.
     pub fn new() -> OreResult<Self> {
         let client = reqwest::Client::builder()
-            .user_agent(format!("OreLauncher/{}", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("PiLauncher/{}", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|err| {

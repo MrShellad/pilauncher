@@ -42,8 +42,8 @@ pub use pack_service::{
     ContentPackService, toggled_pack_entry_name, validate_pack_entry_name, validate_pack_zip_name,
 };
 pub use pack_transfer_service::{
-    ExportInstanceRequest, ExternalInstanceImportRequest, LocalPackImportRequest,
-    PackTransferService, PipackAuthoringAssetInput,
+    ExportExtraDirInput, ExportInstanceRequest, ExternalInstanceImportRequest,
+    LocalPackImportRequest, PackTransferService, PipackAuthoringAssetInput,
 };
 pub use screenshot_service::{
     ScreenshotService, is_supported_screenshot_ext, local_path_to_file_uri, parse_image_dimensions,

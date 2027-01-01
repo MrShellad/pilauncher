@@ -589,7 +589,7 @@ fn assert_storage_accounts_and_diagnostics_tabs(app: &mut Headless) -> TestResul
         app.screen()
             .texts()
             .iter()
-            .any(|t| t.contains("OreLauncher Diagnostic Report"))
+            .any(|t| t.contains("PiLauncher Diagnostic Report"))
             && app
                 .screen()
                 .texts()
@@ -1590,7 +1590,10 @@ fn mobile_only_haptics_and_gyro_parallax_settings_gate_and_persist() -> TestResu
         desktop.press("label:默认游戏配置")?;
         desktop.settle();
         assert!(
-            desktop.screen().layout("text:图形渲染与触控（Android）")?.is_none()
+            desktop
+                .screen()
+                .layout("text:图形渲染与触控（Android）")?
+                .is_none()
                 && desktop.screen().layout("text:图形渲染器")?.is_none(),
             "Desktop Game Defaults must hide Android-only renderer & touch controls"
         );
@@ -1680,7 +1683,10 @@ fn mobile_only_haptics_and_gyro_parallax_settings_gate_and_persist() -> TestResu
     mobile.press("label:默认游戏配置")?;
     mobile.settle();
     assert!(
-        mobile.screen().layout("text:图形渲染与触控（Android）")?.is_some()
+        mobile
+            .screen()
+            .layout("text:图形渲染与触控（Android）")?
+            .is_some()
             && mobile.screen().layout("text:图形渲染器")?.is_some()
             && mobile.screen().layout("text:渲染分辨率缩放")?.is_some()
             && mobile.screen().layout("text:触控操控模式")?.is_some()
@@ -1701,8 +1707,14 @@ fn mobile_only_haptics_and_gyro_parallax_settings_gate_and_persist() -> TestResu
     mobile.settle();
     let after_android_edits = LauncherSettings::load()?;
     assert_eq!(after_android_edits.android_renderer_id, "gl4es");
-    assert_eq!(after_android_edits.android_touch_control_mode, "touch_controller");
-    assert_eq!(after_android_edits.android_gamepad_in_game_mode, "native_gamepad");
+    assert_eq!(
+        after_android_edits.android_touch_control_mode,
+        "touch_controller"
+    );
+    assert_eq!(
+        after_android_edits.android_gamepad_in_game_mode,
+        "native_gamepad"
+    );
 
     // Returning to HomePage with gyro disabled keeps hardware sensor queue off.
     mobile.press("text:首页")?;
@@ -1714,5 +1726,113 @@ fn mobile_only_haptics_and_gyro_parallax_settings_gate_and_persist() -> TestResu
     );
 
     ore_nsh_bridge::inject_gyro_parallax_for_test(None);
+    Ok(())
+}
+
+#[test]
+fn android_landscape_crash_diagnostics_dialog_fits_summary_and_inline_footer() -> TestResult {
+    let _session = acquire_session()?;
+
+    let created =
+        ore_nsh_bridge::LauncherInstances::create_java(ore_nsh_bridge::CreateInstanceInputDto {
+            name: "Android 崩溃诊断测试".to_owned(),
+            folder_name: None,
+            game_version: "1.21.4".to_owned(),
+            loader_kind: Some("vanilla".to_owned()),
+            loader_version: None,
+        })?;
+    let uuid = uuid::Uuid::parse_str(&created.id)?;
+    ore_nsh_bridge::set_instance_status_for_test(uuid, ore_domain::InstanceStatus::Running)?;
+
+    let bundle = compiled_bundle()?;
+    let mut config = nsh_engine::EngineConfig {
+        viewport: nsh_core::Size::new(nsh_core::prelude::px(844.0), nsh_core::prelude::px(390.0)),
+        clock: nsh_engine::Clock::manual(std::time::SystemTime::now()),
+        ui_sets: vec![
+            nsh_base::registry(),
+            nsh_oreui::registry(),
+            ore_nsh_bridge::registry(),
+        ],
+        ..nsh_engine::EngineConfig::new(bundle)
+    };
+    config.environment.os = nsh_core::platform::Os::Android;
+    config.environment.safe_area = nsh_core::EdgeInsets {
+        top: nsh_core::prelude::px(0.0),
+        right: nsh_core::prelude::px(24.0),
+        bottom: nsh_core::prelude::px(24.0),
+        left: nsh_core::prelude::px(44.0),
+    };
+    let mut app = nsh_testing::Headless::start(config)?;
+    app.first_render()?;
+
+    ore_nsh_bridge::seed_instance_logs_for_test(
+        uuid,
+        vec![
+            (
+                ore_app_core::GameLogStream::Stdout,
+                "[DEBUG] Found JLI lib".to_owned(),
+            ),
+            (
+                ore_app_core::GameLogStream::Stderr,
+                "Permission denied: runtime/java/25/aarch64/bin/java".to_owned(),
+            ),
+        ],
+    )?;
+    ore_nsh_bridge::record_instance_exit_for_test(
+        uuid,
+        Some(134),
+        Some("退出码 134：图形驱动 / OpenGL 上下文初始化失败 (GLFW Error)".to_owned()),
+    )?;
+    ore_nsh_bridge::set_instance_status_for_test(uuid, ore_domain::InstanceStatus::Ready)?;
+
+    crate::harness::advance_idle_poll(&mut app)?;
+
+    let crash_texts = app.screen().texts();
+    assert!(
+        crash_texts
+            .iter()
+            .any(|t| t.contains("游戏异常退出 · 崩溃诊断")),
+        "Android abnormal exit must open CrashDiagnosticsDialog; texts={crash_texts:?}"
+    );
+
+    // 1. All 3 footer actions sit horizontally on one row above Android gesture bar.
+    let close_btn = press_bounds(&app, "text:关闭")?;
+    let export_btn = press_bounds(&app, "text:导出脱敏诊断日志包")?;
+    let logs_btn = press_bounds(&app, "text:打开运行日志控制台")?;
+    assert!(
+        close_btn.origin.y.0 >= 0.0
+            && close_btn.origin.y.0 + close_btn.size.height.0 <= 390.0 - 20.0,
+        "CrashDiagnosticsDialog inline footer must stay above gesture bar, got {close_btn:?}"
+    );
+    assert!(
+        (close_btn.origin.y.0 - export_btn.origin.y.0).abs() <= 2.0
+            && (export_btn.origin.y.0 - logs_btn.origin.y.0).abs() <= 2.0
+            && close_btn.origin.x.0 + close_btn.size.width.0 <= export_btn.origin.x.0 + 1.0
+            && export_btn.origin.x.0 + export_btn.size.width.0 <= logs_btn.origin.x.0 + 1.0,
+        "Android CrashDiagnosticsDialog must render all 3 footer buttons on one horizontal row: close={close_btn:?}, export={export_btn:?}, logs={logs_btn:?}"
+    );
+
+    // 2. Both the instance title header and the red crash summary remain completely visible
+    //    above the inline footer with zero clipping/occlusion.
+    let inst_title = app
+        .screen()
+        .layout("text:Android 崩溃诊断测试")?
+        .ok_or("missing instance name inside CrashDiagnosticsDialog")?
+        .bounds;
+    let summary_title = app
+        .screen()
+        .layout("text:崩溃摘要")?
+        .ok_or("missing `崩溃摘要` heading inside CrashDiagnosticsDialog")?
+        .bounds;
+    assert!(
+        inst_title.origin.y.0 >= 44.0
+            && summary_title.origin.y.0 > inst_title.origin.y.0
+            && summary_title.origin.y.0 + summary_title.size.height.0 <= close_btn.origin.y.0 - 4.0,
+        "Instance heading and crash summary must stay completely visible above inline footer: inst={inst_title:?}, summary={summary_title:?}, footer_top={:.1}",
+        close_btn.origin.y.0
+    );
+
+    app.press("text:关闭")?;
+    tick_ms(&mut app, 260)?;
     Ok(())
 }

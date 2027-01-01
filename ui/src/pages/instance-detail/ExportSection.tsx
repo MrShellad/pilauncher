@@ -1,72 +1,127 @@
 import { Text, View, signal } from "nsh";
-import {
-  Button,
-  CalloutBanner,
-  Checkbox,
-  DescriptionList,
-  StatItem,
-  TextField,
-} from "nsh-oreui";
+import { Button, CalloutBanner, ScrollArea } from "nsh-oreui";
 import {
   packTransferBridge,
+  type ExportExtraDirPreviewDto,
   type ExportPackResultDto,
   type ExportPreviewDto,
   type PipackParallaxLayerInputDto,
 } from "../../bridge";
 import { OreIcon } from "../../components/OreIcon";
 import { formatLoaderLabel } from "../../data/gameVersions";
-import { FocusableSelect, useFocusable } from "../../focus";
+import { useFocusable } from "../../focus";
 import { t } from "../../i18n";
 import { TYPO } from "../../layout/typography";
 import { pxBorder, rem, scaled } from "../../layout/uiScale";
+import { ExportBasicStep } from "./export/ExportBasicStep";
+import { ExportFilesStep } from "./export/ExportFilesStep";
+import { ExportPipackThemeStep } from "./export/ExportPipackThemeStep";
+import {
+  EXPORT_FORMAT_CARDS,
+  EXPORT_SCOPE_ID,
+  formatBytes,
+  type ExportStepId,
+} from "./export/exportConstants";
 import type { InstanceDetailStore } from "./instanceDetailState";
 
-const EXPORT_FORMAT_OPTIONS = [
-  { id: "pipack", labelKey: "export.format.pipack" },
-  { id: "mrpack", labelKey: "export.format.mrpack" },
-  { id: "curseforge_zip", labelKey: "export.format.curseforge" },
-  { id: "multimc_zip", labelKey: "export.format.multimc" },
-  { id: "mcbbs_zip", labelKey: "export.format.mcbbs" },
-] as const;
+/**
+ * Pure non-interactive Bedrock 1.27 Step Progress Indicator item (pixel numbered badge + label).
+ */
+function StepIndicatorItem(props: {
+  stepNumber: number;
+  label: string;
+  isActive: () => boolean;
+  isCompleted: () => boolean;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: scaled(8),
+        flexShrink: 0,
+      }}
+    >
+      <View
+        style={{
+          width: scaled(24),
+          height: scaled(24),
+          backgroundColor: props.isActive()
+            ? "#3C8527"
+            : props.isCompleted()
+              ? "#1F3325"
+              : "#242527",
+          borderWidth: pxBorder(2),
+          borderColor: props.isActive()
+            ? "#52C41A"
+            : props.isCompleted()
+              ? "#3C8527"
+              : "#48494A",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Text
+          style={{
+            ...TYPO.caption,
+            color: props.isActive()
+              ? "#FFFFFF"
+              : props.isCompleted()
+                ? "#8CE370"
+                : "#8C8D90",
+          }}
+        >
+          {props.isCompleted() && !props.isActive() ? "✓" : String(props.stepNumber)}
+        </Text>
+      </View>
 
-const BACKDROP_MODE_OPTIONS = [
-  { id: "keep_existing", labelKey: "export.pipack.backdrop_keep" },
-  { id: "layered_parallax", labelKey: "export.pipack.backdrop_parallax" },
-  { id: "panorama", labelKey: "export.pipack.backdrop_panorama" },
-  { id: "static_image", labelKey: "export.pipack.backdrop_static" },
-  { id: "none", labelKey: "export.pipack.backdrop_none" },
-] as const;
+      <Text
+        style={{
+          ...TYPO.body,
+          color: props.isActive()
+            ? "#FFFFFF"
+            : props.isCompleted()
+              ? "#D0D1D4"
+              : "#8C8D90",
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
 
-const LAYOUT_PRESET_OPTIONS = [
-  { id: "classic_bedrock", labelKey: "export.pipack.layout_classic" },
-  { id: "editorial_left", labelKey: "export.pipack.layout_editorial_left" },
-  { id: "showcase_right", labelKey: "export.pipack.layout_showcase_right" },
-  { id: "cinematic_bottom", labelKey: "export.pipack.layout_cinematic_bottom" },
-] as const;
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+function StepConnector(props: { isCompleted: () => boolean }) {
+  return (
+    <View
+      style={{
+        flex: 1,
+        minWidth: scaled(24),
+        height: pxBorder(2),
+        backgroundColor: props.isCompleted() ? "#3C8527" : "#48494A",
+      }}
+    />
+  );
 }
 
 /**
- * Instance Export & `.pipack` Visual Theme Authoring section inside `InstanceDetailPage`.
+ * Stepped Instance Export & `.pipack` Visual Theme Authoring workflow inside `InstanceDetailPage`.
  *
- * Allows exporting the current instance as native `.pipack` (with custom layered parallax
- * backdrop, 3D cubemap panorama, HeroLogo, and HomePage layout preset) or cross-launcher
- * `.mrpack` / CurseForge / MultiMC / MCBBS archives.
+ * Organized strictly by information priority:
+ * - **Step 1**: Format & Core Metadata (5 format cards, 2×2 metadata, remote CDN link thinning)
+ * - **Step 2**: Selectable File Bundle (recommended vs privacy-excluded groups + quick presets)
+ * - **Step 3** (`.pipack` only): Live 16:9 HomePage rough preview canvas + layered backdrop /
+ *   3D panorama / HeroLogo / 4-preset layout editor.
  */
 export function ExportSection(props: { store: InstanceDetailStore }) {
-  const SCOPE_ID = "instance_detail";
   const preview = signal<ExportPreviewDto | null>(null);
   const loadingPreview = signal(true);
   const exportError = signal<string | null>(null);
   const exportResult = signal<ExportPackResultDto | null>(null);
   const exporting = signal(false);
 
+  const activeStep = signal<ExportStepId>("basic");
   const formatId = signal<string>("pipack");
   const packName = signal(props.store.instance().name);
   const packVersion = signal("1.0.0");
@@ -74,9 +129,11 @@ export function ExportSection(props: { store: InstanceDetailStore }) {
   const packSummary = signal("");
   const resolveRemoteLinks = signal(true);
   const selectedPaths = signal<string[]>([]);
+  const extraDirs = signal<ExportExtraDirPreviewDto[]>([]);
+  const pickingExtraDir = signal(false);
 
   // `.pipack` visual theme builder signals
-  const backdropMode = signal<string>("keep_existing");
+  const backdropMode = signal<string>("none");
   const parallaxLayers = signal<PipackParallaxLayerInputDto[]>([]);
   const panoramaFolder = signal<string>("");
   const staticImagePath = signal<string>("");
@@ -113,6 +170,38 @@ export function ExportSection(props: { store: InstanceDetailStore }) {
   };
   loadPreview();
 
+  const orderedSteps = (): ExportStepId[] =>
+    formatId() === "pipack" ? ["basic", "files", "pipack"] : ["basic", "files"];
+
+  const currentStepIndex = () => {
+    const steps = orderedSteps();
+    const idx = steps.indexOf(activeStep());
+    return idx >= 0 ? idx : 0;
+  };
+
+  const handleSelectFormat = (nextId: string) => {
+    formatId.set(nextId);
+    if (nextId !== "pipack" && activeStep() === "pipack") {
+      activeStep.set("files");
+    }
+  };
+
+  const handlePrevStep = () => {
+    const steps = orderedSteps();
+    const idx = currentStepIndex();
+    if (idx > 0) {
+      activeStep.set(steps[idx - 1]!);
+    }
+  };
+
+  const handleNextStep = () => {
+    const steps = orderedSteps();
+    const idx = currentStepIndex();
+    if (idx + 1 < steps.length) {
+      activeStep.set(steps[idx + 1]!);
+    }
+  };
+
   const togglePath = (rel: string, checked: boolean) => {
     const cur = selectedPaths();
     if (checked) {
@@ -122,13 +211,52 @@ export function ExportSection(props: { store: InstanceDetailStore }) {
     }
   };
 
+  const handleAddExtraDir = () => {
+    if (pickingExtraDir()) return;
+    pickingExtraDir.set(true);
+    exportError.set(null);
+    void packTransferBridge
+      .pickExtraExportDir()
+      .then((picked) => {
+        if (!picked) return;
+        const current = extraDirs();
+        const existingIdx = current.findIndex((d) => d.sourceDir === picked.sourceDir);
+        if (existingIdx >= 0) {
+          const next = [...current];
+          next[existingIdx] = picked;
+          extraDirs.set(next);
+          return;
+        }
+        const usedTargets = new Set(current.map((d) => d.targetRelativeDir.toLowerCase()));
+        let target = picked.targetRelativeDir;
+        let suffix = 2;
+        while (usedTargets.has(target.toLowerCase())) {
+          target = `${picked.targetRelativeDir}_${suffix}`;
+          suffix += 1;
+        }
+        extraDirs.set([...current, { ...picked, targetRelativeDir: target }]);
+      })
+      .catch((err) => {
+        exportError.set(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        pickingExtraDir.set(false);
+      });
+  };
+
+  const handleRemoveExtraDir = (sourceDir: string) => {
+    extraDirs.set(extraDirs().filter((d) => d.sourceDir !== sourceDir));
+  };
+
   const addParallaxLayer = () => {
     if (parallaxLayers().length >= 8) return;
     void packTransferBridge.pickThemeImageFile().then((picked) => {
       if (!picked) return;
       const list = parallaxLayers();
       const idx = list.length + 1;
-      const defaultDepth = Number(Math.min(1, Math.max(0.08, idx / Math.max(2, idx + 1))).toFixed(2));
+      const defaultDepth = Number(
+        Math.min(1, Math.max(0.08, idx / Math.max(2, idx + 1))).toFixed(2),
+      );
       parallaxLayers.set([
         ...list,
         {
@@ -164,6 +292,10 @@ export function ExportSection(props: { store: InstanceDetailStore }) {
             summary: packSummary().trim() || undefined,
             author: packAuthor().trim() || undefined,
             selectedPaths: selectedPaths(),
+            extraDirs: extraDirs().map((d) => ({
+              sourceDir: d.sourceDir,
+              targetRelativeDir: d.targetRelativeDir,
+            })),
             resolveRemoteLinks: resolveRemoteLinks(),
             pipackTheme:
               formatId() === "pipack"
@@ -195,372 +327,230 @@ export function ExportSection(props: { store: InstanceDetailStore }) {
       });
   };
 
-  const exportBtnFocus = useFocusable(SCOPE_ID, "instance_detail.export.submit", {
+  const prevBtnFocus = useFocusable(EXPORT_SCOPE_ID, "instance_detail.export.prev_step", {
+    isDisabled: () => currentStepIndex() === 0,
+    onActivate: handlePrevStep,
+  });
+  const nextBtnFocus = useFocusable(EXPORT_SCOPE_ID, "instance_detail.export.next_step", {
+    onActivate: handleNextStep,
+  });
+  const exportBtnFocus = useFocusable(EXPORT_SCOPE_ID, "instance_detail.export.submit", {
     isDisabled: () => exporting() || loadingPreview(),
     onActivate: handleExport,
   });
-  const resolveLinksCheckFocus = useFocusable(SCOPE_ID, "instance_detail.export.resolve_links", {
-    onActivate: () => resolveRemoteLinks.set(!resolveRemoteLinks()),
-  });
-  const addParallaxFocus = useFocusable(SCOPE_ID, "instance_detail.export.add_parallax", {
-    isDisabled: () => parallaxLayers().length >= 8,
-    onActivate: addParallaxLayer,
-  });
-  const pickHeroLogoFocus = useFocusable(SCOPE_ID, "instance_detail.export.pick_hero_logo", {
-    onActivate: () =>
-      void packTransferBridge.pickThemeImageFile().then((file) => {
-        if (file) heroLogoPath.set(file);
-      }),
-  });
-  const showBadgeCheckFocus = useFocusable(SCOPE_ID, "instance_detail.export.show_badge", {
-    onActivate: () => showVersionBadge.set(!showVersionBadge()),
-  });
-  const hideSkinCheckFocus = useFocusable(SCOPE_ID, "instance_detail.export.hide_skin", {
-    onActivate: () => hideSkin3d.set(!hideSkin3d()),
-  });
 
-  const formatLabelOf = (id: string) => {
-    const found = EXPORT_FORMAT_OPTIONS.find((o) => o.id === id);
-    return found ? t(found.labelKey) : id;
+  const activeFormatMeta = () =>
+    EXPORT_FORMAT_CARDS.find((c) => c.id === formatId()) ?? EXPORT_FORMAT_CARDS[0]!;
+
+  const selectedCount = () => selectedPaths().length + extraDirs().length;
+
+  const selectedBytes = () => {
+    const picked = new Set(selectedPaths());
+    const instanceBytes = (preview()?.entries ?? [])
+      .filter((e) => picked.has(e.relativePath))
+      .reduce((sum, e) => sum + (e.sizeBytes || 0), 0);
+    const extraBytes = extraDirs().reduce((sum, d) => sum + (d.sizeBytes || 0), 0);
+    return instanceBytes + extraBytes;
   };
-  const backdropLabelOf = (id: string) => {
-    const found = BACKDROP_MODE_OPTIONS.find((o) => o.id === id);
-    return found ? t(found.labelKey) : id;
+
+  const versionSummary = () => {
+    const prev = preview();
+    if (prev) {
+      return `MC ${prev.gameVersion} · ${formatLoaderLabel(prev.loaderKind, prev.loaderVersion)}`;
+    }
+    const inst = props.store.instance();
+    return `MC ${inst.gameVersion} · ${formatLoaderLabel(inst.loaderKind, inst.loaderVersion)}`;
   };
-  const layoutLabelOf = (id: string) => {
-    const found = LAYOUT_PRESET_OPTIONS.find((o) => o.id === id);
-    return found ? t(found.labelKey) : id;
-  };
+
+  const isLastStep = () => currentStepIndex() === orderedSteps().length - 1;
 
   return (
-    <View class="flex-col gap-3 w-full">
-      {exportError() ? (
-        <CalloutBanner
-          tone="danger"
-          title={t("export.error_title")}
-          description={exportError() ?? ""}
-        />
-      ) : null}
-
-      {exportResult() ? (
-        <CalloutBanner
-          tone="success"
-          title={t("export.success_title", { file: exportResult()?.fileName ?? "" })}
-          description={t("export.success_desc", {
-            size: formatBytes(exportResult()?.archiveSizeBytes ?? 0),
-            remote: exportResult()?.remoteFileCount ?? 0,
-            overrides: exportResult()?.overrideFileCount ?? 0,
-            theme: exportResult()?.themeFileCount ?? 0,
-          })}
-        />
-      ) : null}
-
-      {/* Card 1: Format & Basic Metadata */}
+    <View class="flex-1 min-h-0 flex-col gap-3 w-full">
+      {/* 1. Pinned Top Non-Button Step Progress Header (2 steps standard, 3 steps `.pipack`) */}
       <View
         style={{
-          width: "100%",
-          padding: rem(1.6),
+          flexShrink: 0,
           backgroundColor: "#313233",
           borderWidth: pxBorder(2),
           borderColor: "#1E1E1F",
-          flexDirection: "column",
-          gap: rem(1.2),
+          paddingHorizontal: rem(1.5),
+          paddingVertical: rem(1.0),
+          flexDirection: "row",
+          alignItems: "center",
+          gap: scaled(12),
         }}
       >
-        <Text style={TYPO.header5}>{t("export.section_basic_title")}</Text>
-
-        {preview() ? (
-          <DescriptionList>
-            <StatItem
-              label={t("import.local.field_version")}
-              value={`Minecraft ${preview()!.gameVersion}`}
-            />
-            <StatItem
-              label={t("import.local.field_loader")}
-              value={formatLoaderLabel(preview()!.loaderKind, preview()!.loaderVersion)}
-            />
-            <StatItem
-              label={t("export.indexed_mods_label")}
-              value={`${preview()!.indexedModCount} / ${preview()!.totalModCount}`}
-              divider={false}
-            />
-          </DescriptionList>
+        <StepIndicatorItem
+          stepNumber={1}
+          label={t("export.step_basic")}
+          isActive={() => activeStep() === "basic"}
+          isCompleted={() => currentStepIndex() > 0}
+        />
+        <StepConnector isCompleted={() => currentStepIndex() > 0} />
+        <StepIndicatorItem
+          stepNumber={2}
+          label={t("export.step_files")}
+          isActive={() => activeStep() === "files"}
+          isCompleted={() => currentStepIndex() > 1}
+        />
+        {formatId() === "pipack" ? (
+          <StepConnector isCompleted={() => currentStepIndex() > 1} />
         ) : null}
-
-        <Text style={TYPO.meta}>{t("export.format_label")}</Text>
-        <FocusableSelect
-          scopeId={SCOPE_ID}
-          focusId="instance_detail.export.format"
-          size="md"
-          accessibilityLabel={t("export.format_label")}
-          value={() => formatLabelOf(formatId())}
-          options={() => EXPORT_FORMAT_OPTIONS.map((o) => ({ value: t(o.labelKey) }))}
-          onChange={(value) => {
-            const matched = EXPORT_FORMAT_OPTIONS.find((o) => t(o.labelKey) === value);
-            if (matched) formatId.set(matched.id);
-          }}
-        />
-
-        <Text style={TYPO.meta}>{t("export.name_label")}</Text>
-        <TextField value={packName()} onChange={({ value }) => packName.set(value)} />
-
-        <Text style={TYPO.meta}>{t("export.version_label")}</Text>
-        <TextField value={packVersion()} onChange={({ value }) => packVersion.set(value)} />
-
-        <Text style={TYPO.meta}>{t("export.author_label")}</Text>
-        <TextField
-          value={packAuthor()}
-          placeholder={t("export.author_placeholder")}
-          onChange={({ value }) => packAuthor.set(value)}
-        />
-
-        <Text style={TYPO.meta}>{t("export.summary_label")}</Text>
-        <TextField
-          value={packSummary()}
-          placeholder={t("export.summary_placeholder")}
-          onChange={({ value }) => packSummary.set(value)}
-        />
-
-        {formatId() !== "multimc_zip" ? (
-          <Checkbox
-            {...resolveLinksCheckFocus}
-            checked={resolveRemoteLinks()}
-            onChange={({ checked }) => resolveRemoteLinks.set(checked)}
-          >
-            {t("export.resolve_remote_links")}
-          </Checkbox>
+        {formatId() === "pipack" ? (
+          <StepIndicatorItem
+            stepNumber={3}
+            label={t("export.step_pipack")}
+            isActive={() => activeStep() === "pipack"}
+            isCompleted={() => false}
+          />
         ) : null}
       </View>
 
-      {/* Card 2: Exclusive `.pipack` Visual Theme & HomePage Layout Builder */}
-      {formatId() === "pipack" ? (
-        <View
-          style={{
-            width: "100%",
-            padding: rem(1.6),
-            backgroundColor: "#313233",
-            borderWidth: pxBorder(2),
-            borderColor: "#1E1E1F",
-            flexDirection: "column",
-            gap: rem(1.2),
-          }}
-        >
-          <Text style={TYPO.header5}>{t("export.pipack.section_title")}</Text>
-          <Text style={TYPO.meta}>{t("export.pipack.section_desc")}</Text>
+      {/* 2. Middle Independent ScrollArea for Active Step */}
+      <View class="flex-1 min-h-0 w-full">
+        <ScrollArea accessibilityLabel={t("instanceDetail.content_scroll_a11y")}>
+          <View class="flex-col gap-3 w-full pb-3">
+            {exportError() ? (
+              <CalloutBanner
+                tone="danger"
+                title={t("export.error_title")}
+                description={exportError() ?? ""}
+              />
+            ) : null}
 
-          <Text style={TYPO.bodyActive}>{t("export.pipack.backdrop_label")}</Text>
-          <FocusableSelect
-            scopeId={SCOPE_ID}
-            focusId="instance_detail.export.backdrop_mode"
-            size="md"
-            accessibilityLabel={t("export.pipack.backdrop_label")}
-            value={() => backdropLabelOf(backdropMode())}
-            options={() => BACKDROP_MODE_OPTIONS.map((o) => ({ value: t(o.labelKey) }))}
-            onChange={(value) => {
-              const matched = BACKDROP_MODE_OPTIONS.find((o) => t(o.labelKey) === value);
-              if (matched) backdropMode.set(matched.id);
-            }}
-          />
+            {exportResult() ? (
+              <CalloutBanner
+                tone="success"
+                title={t("export.success_title", { file: exportResult()?.fileName ?? "" })}
+                description={t("export.success_desc", {
+                  size: formatBytes(exportResult()?.archiveSizeBytes ?? 0),
+                  remote: exportResult()?.remoteFileCount ?? 0,
+                  overrides: exportResult()?.overrideFileCount ?? 0,
+                  theme: exportResult()?.themeFileCount ?? 0,
+                })}
+              />
+            ) : null}
 
-          {backdropMode() === "layered_parallax" ? (
-            <View class="flex-col gap-2 w-full">
-              {parallaxLayers().map((layer, idx) => (
-                <View
-                  style={{
-                    width: "100%",
-                    padding: rem(0.8),
-                    backgroundColor: "#262729",
-                    borderWidth: pxBorder(2),
-                    borderColor: "#1E1E1F",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: scaled(8),
-                  }}
-                >
-                  <View class="flex-1 min-w-0 flex-col">
-                    <Text class="truncate" style={TYPO.body}>
-                      {`${layer.id} (depth ${layer.depth})`}
-                    </Text>
-                    <Text class="truncate" style={TYPO.caption}>
-                      {layer.sourcePath}
-                    </Text>
-                  </View>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onPress={() => removeParallaxLayer(idx)}
-                  >
-                    {t("common.remove")}
-                  </Button>
-                </View>
-              ))}
-              <Button
-                {...addParallaxFocus}
-                variant="secondary"
-                size="sm"
-                fullWidth={true}
-                isDisabled={parallaxLayers().length >= 8}
-                onPress={addParallaxLayer}
-              >
-                {t("export.pipack.add_parallax_layer", { count: parallaxLayers().length })}
-              </Button>
-            </View>
-          ) : null}
-
-          {backdropMode() === "panorama" ? (
-            <View class="flex-col gap-2 w-full">
-              {panoramaFolder() ? (
-                <Text class="truncate" style={TYPO.caption}>
-                  {panoramaFolder()}
-                </Text>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                fullWidth={true}
-                onPress={() =>
+            {activeStep() === "basic" ? (
+              <ExportBasicStep
+                preview={() => preview()}
+                formatId={() => formatId()}
+                onSelectFormat={handleSelectFormat}
+                packName={() => packName()}
+                onPackNameChange={(v) => packName.set(v)}
+                packVersion={() => packVersion()}
+                onPackVersionChange={(v) => packVersion.set(v)}
+                packAuthor={() => packAuthor()}
+                onPackAuthorChange={(v) => packAuthor.set(v)}
+                packSummary={() => packSummary()}
+                onPackSummaryChange={(v) => packSummary.set(v)}
+                resolveRemoteLinks={() => resolveRemoteLinks()}
+                onResolveRemoteLinksChange={(c) => resolveRemoteLinks.set(c)}
+              />
+            ) : activeStep() === "files" ? (
+              <ExportFilesStep
+                entries={() => preview()?.entries ?? []}
+                selectedPaths={() => selectedPaths()}
+                extraDirs={() => extraDirs()}
+                pickingExtraDir={() => pickingExtraDir()}
+                onTogglePath={togglePath}
+                onSetPaths={(paths) => selectedPaths.set(paths)}
+                onAddExtraDir={handleAddExtraDir}
+                onRemoveExtraDir={handleRemoveExtraDir}
+              />
+            ) : (
+              <ExportPipackThemeStep
+                packName={() => packName()}
+                versionSummary={versionSummary}
+                hasExistingTheme={() => Boolean(preview()?.hasExistingPipackTheme)}
+                backdropMode={() => backdropMode()}
+                onBackdropModeChange={(m) => backdropMode.set(m)}
+                parallaxLayers={() => parallaxLayers()}
+                onAddParallaxLayer={addParallaxLayer}
+                onRemoveParallaxLayer={removeParallaxLayer}
+                panoramaFolder={() => panoramaFolder()}
+                onPickPanoramaFolder={() =>
                   void packTransferBridge.pickThemePanoramaFolder().then((dir) => {
                     if (dir) panoramaFolder.set(dir);
                   })
                 }
-              >
-                {t("export.pipack.pick_panorama_dir")}
-              </Button>
-            </View>
-          ) : null}
-
-          {backdropMode() === "static_image" ? (
-            <View class="flex-col gap-2 w-full">
-              {staticImagePath() ? (
-                <Text class="truncate" style={TYPO.caption}>
-                  {staticImagePath()}
-                </Text>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                fullWidth={true}
-                onPress={() =>
+                staticImagePath={() => staticImagePath()}
+                onPickStaticImage={() =>
                   void packTransferBridge.pickThemeImageFile().then((file) => {
                     if (file) staticImagePath.set(file);
                   })
                 }
-              >
-                {t("export.pipack.pick_static_image")}
-              </Button>
-            </View>
-          ) : null}
+                heroLogoPath={() => heroLogoPath()}
+                onPickHeroLogo={() =>
+                  void packTransferBridge.pickThemeImageFile().then((file) => {
+                    if (file) heroLogoPath.set(file);
+                  })
+                }
+                onClearHeroLogo={() => heroLogoPath.set("")}
+                heroTagline={() => heroTagline()}
+                onHeroTaglineChange={(v) => heroTagline.set(v)}
+                showVersionBadge={() => showVersionBadge()}
+                onShowVersionBadgeChange={(c) => showVersionBadge.set(c)}
+                homeLayoutPreset={() => homeLayoutPreset()}
+                onHomeLayoutPresetChange={(p) => homeLayoutPreset.set(p)}
+                hideSkin3d={() => hideSkin3d()}
+                onHideSkin3dChange={(c) => hideSkin3d.set(c)}
+              />
+            )}
+          </View>
+        </ScrollArea>
+      </View>
 
-          {/* HeroLogo controls */}
-          <Text style={TYPO.bodyActive}>{t("export.pipack.hero_logo_label")}</Text>
-          {heroLogoPath() ? (
-            <Text class="truncate" style={TYPO.caption}>
-              {heroLogoPath()}
-            </Text>
-          ) : null}
-          <Button
-            {...pickHeroLogoFocus}
-            variant="secondary"
-            size="sm"
-            fullWidth={true}
-            onPress={() =>
-              void packTransferBridge.pickThemeImageFile().then((file) => {
-                if (file) heroLogoPath.set(file);
-              })
-            }
-          >
-            {t("export.pipack.pick_hero_logo")}
-          </Button>
-
-          <TextField
-            value={heroTagline()}
-            placeholder={t("export.pipack.hero_tagline_placeholder")}
-            onChange={({ value }) => heroTagline.set(value)}
-          />
-          <Checkbox
-            {...showBadgeCheckFocus}
-            checked={showVersionBadge()}
-            onChange={({ checked }) => showVersionBadge.set(checked)}
-          >
-            {t("export.pipack.show_version_badge")}
-          </Checkbox>
-
-          {/* HomePage Layout Preset */}
-          <Text style={TYPO.bodyActive}>{t("export.pipack.layout_label")}</Text>
-          <FocusableSelect
-            scopeId={SCOPE_ID}
-            focusId="instance_detail.export.layout_preset"
-            size="md"
-            accessibilityLabel={t("export.pipack.layout_label")}
-            value={() => layoutLabelOf(homeLayoutPreset())}
-            options={() => LAYOUT_PRESET_OPTIONS.map((o) => ({ value: t(o.labelKey) }))}
-            onChange={(value) => {
-              const matched = LAYOUT_PRESET_OPTIONS.find((o) => t(o.labelKey) === value);
-              if (matched) homeLayoutPreset.set(matched.id);
-            }}
-          />
-
-          <Checkbox
-            {...hideSkinCheckFocus}
-            checked={hideSkin3d()}
-            onChange={({ checked }) => hideSkin3d.set(checked)}
-          >
-            {t("export.pipack.hide_skin_3d")}
-          </Checkbox>
-        </View>
-      ) : null}
-
-      {/* Card 3: Selectable Instance Files */}
+      {/* 3. Pinned Sticky Footer Navigation & Export Dock */}
       <View
         style={{
-          width: "100%",
-          padding: rem(1.6),
-          backgroundColor: "#313233",
+          flexShrink: 0,
+          backgroundColor: "#2A2B2D",
           borderWidth: pxBorder(2),
           borderColor: "#1E1E1F",
-          flexDirection: "column",
-          gap: rem(1.0),
+          paddingHorizontal: rem(1.4),
+          paddingVertical: rem(1.0),
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: scaled(12),
         }}
       >
-        <Text style={TYPO.header5}>{t("export.files_section_title")}</Text>
-        <Text style={TYPO.meta}>{t("export.files_privacy_hint")}</Text>
+        <View class="flex-1 min-w-0">
+          <Text class="truncate" style={TYPO.meta}>
+            {t("export.footer_summary", {
+              format: activeFormatMeta().ext,
+              count: selectedCount(),
+              size: formatBytes(selectedBytes()),
+            })}
+          </Text>
+        </View>
 
-        {(preview()?.entries ?? []).map((entry) => (
-          <View
-            style={{
-              width: "100%",
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: scaled(8),
-            }}
-          >
-            <Checkbox
-              checked={selectedPaths().includes(entry.relativePath)}
-              onChange={({ checked }) => togglePath(entry.relativePath, checked)}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: scaled(8) }}>
+          {currentStepIndex() > 0 ? (
+            <Button {...prevBtnFocus} variant="neutral" size="md" onPress={handlePrevStep}>
+              {t("export.step_prev")}
+            </Button>
+          ) : null}
+
+          {!isLastStep() ? (
+            <Button {...nextBtnFocus} variant="primary" size="md" onPress={handleNextStep}>
+              {t("export.step_next")}
+            </Button>
+          ) : (
+            <Button
+              {...exportBtnFocus}
+              variant="primary"
+              size="md"
+              isLoading={exporting()}
+              isDisabled={loadingPreview()}
+              prefix={<OreIcon name="box-import" size={16} color="#FFFFFF" />}
+              onPress={handleExport}
             >
-              {`${entry.label}${entry.isDir ? "/" : ""}`}
-            </Checkbox>
-            <Text style={TYPO.caption}>
-              {`${entry.fileCount} · ${formatBytes(entry.sizeBytes)}`}
-            </Text>
-          </View>
-        ))}
-
-        <View style={{ width: "100%", paddingTop: rem(0.8) }}>
-          <Button
-            {...exportBtnFocus}
-            variant="primary"
-            size="md"
-            fullWidth={true}
-            isLoading={exporting()}
-            isDisabled={loadingPreview()}
-            prefix={<OreIcon name="box-import" size={16} color="#FFFFFF" />}
-            onPress={handleExport}
-          >
-            {t("export.submit_cta", { format: formatLabelOf(formatId()) })}
-          </Button>
+              {t("export.submit_cta", { format: activeFormatMeta().ext })}
+            </Button>
+          )}
         </View>
       </View>
     </View>

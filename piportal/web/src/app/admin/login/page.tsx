@@ -21,10 +21,14 @@ import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
 import { clientApi } from "@/lib/api";
-import { clearCachedAdminSession } from "@/components/admin/AdminPersistentFrame";
+import {
+  clearCachedAdminSession,
+  useAdminContext,
+} from "@/components/admin/AdminPersistentFrame";
 
 export default function AdminLoginPage() {
   const router = useRouter();
+  const { basePath } = useAdminContext();
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -41,7 +45,7 @@ export default function AdminLoginPage() {
         body: JSON.stringify({ username, password }),
       });
       clearCachedAdminSession();
-      router.replace("/admin");
+      router.replace(basePath);
     } catch (err) {
       setError(err instanceof Error ? err.message : "登录失败");
     } finally {

@@ -187,12 +187,17 @@ fn matches_arch_token(name_lower: &str, arch: CpuArch) -> bool {
         .or_else(|| name_lower.strip_suffix(".zip"))
         .unwrap_or(name_lower);
 
-    let has_x86_64 = stem.contains("x86_64") || split_tokens(stem).any(|t| t == "x64" || t == "amd64");
+    let has_x86_64 =
+        stem.contains("x86_64") || split_tokens(stem).any(|t| t == "x64" || t == "amd64");
     match arch {
         CpuArch::Aarch64 => split_tokens(stem).any(|t| matches!(t, "arm64" | "aarch64")),
         CpuArch::X86_64 => has_x86_64,
-        CpuArch::Arm => split_tokens(stem).any(|t| matches!(t, "arm" | "arm32" | "armv7" | "aarch32")),
-        CpuArch::X86 => !has_x86_64 && split_tokens(stem).any(|t| matches!(t, "x86" | "i386" | "i686")),
+        CpuArch::Arm => {
+            split_tokens(stem).any(|t| matches!(t, "arm" | "arm32" | "armv7" | "aarch32"))
+        }
+        CpuArch::X86 => {
+            !has_x86_64 && split_tokens(stem).any(|t| matches!(t, "x86" | "i386" | "i686"))
+        }
     }
 }
 

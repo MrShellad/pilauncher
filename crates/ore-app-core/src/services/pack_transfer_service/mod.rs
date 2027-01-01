@@ -57,6 +57,15 @@ pub struct PipackAuthoringAssetInput {
     pub source_path: PathBuf,
 }
 
+/// Extra user-selected directory to bundle into `overrides/<target_relative_dir>/` during export.
+#[derive(Debug, Clone)]
+pub struct ExportExtraDirInput {
+    /// Absolute local folder path chosen by the user.
+    pub source_dir: PathBuf,
+    /// Relative destination folder name inside `overrides/` (e.g. `"custom_assets"`).
+    pub target_relative_dir: String,
+}
+
 /// User request for exporting an existing instance into `.pipack` or a cross-launcher archive.
 #[derive(Debug, Clone)]
 pub struct ExportInstanceRequest {
@@ -76,6 +85,8 @@ pub struct ExportInstanceRequest {
     pub author: Option<String>,
     /// Selected top-level relative paths under `instances/<slug>/` to include.
     pub selected_paths: Vec<String>,
+    /// Optional extra user-chosen directories bundled into `overrides/<target_relative_dir>/`.
+    pub extra_dirs: Vec<ExportExtraDirInput>,
     /// Whether to resolve `mods/`/`resourcepacks/`/`shaderpacks/` against online platforms for lightweight manifests.
     pub resolve_remote_links: bool,
     /// Optional `.pipack` theme manifest to write into `pipack/theme.json` (only used for `ExportPackFormat::Pipack`).

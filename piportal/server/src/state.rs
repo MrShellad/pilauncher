@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use sqlx::SqlitePool;
 
-use crate::{config::AppConfig, push::PushHub, storage::ArtifactStorage};
+use crate::{cache::TtlCache, config::AppConfig, push::PushHub, storage::ArtifactStorage};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -10,4 +10,5 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub storage: Arc<dyn ArtifactStorage>,
     pub push_hub: PushHub,
+    pub cache: TtlCache,
 }

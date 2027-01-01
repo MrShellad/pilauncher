@@ -87,7 +87,7 @@ jobs:
 
           nsh_json = json.loads(pathlib.Path("ui/nsh.json").read_text(encoding="utf-8"))
           app_version = nsh_json.get("version", "0.1.0")
-          app_name = nsh_json.get("name", "OreLauncher")
+          app_name = nsh_json.get("name", "PiLauncher")
 
           abi_to_target = {
               "arm64-v8a": "aarch64-linux-android",
