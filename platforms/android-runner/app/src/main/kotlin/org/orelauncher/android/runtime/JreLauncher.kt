@@ -905,7 +905,7 @@ object JreLauncher {
                 }
             }
             entries["fullscreen"] = "false"
-            entries["touchscreen"] = "false"
+            entries["touchscreen"] = "true"
             entries["overrideWidth"] = windowWidth.toString()
             entries["overrideHeight"] = windowHeight.toString()
             val serialized = buildString {

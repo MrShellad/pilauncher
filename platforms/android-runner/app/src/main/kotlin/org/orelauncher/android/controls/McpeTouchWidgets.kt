@@ -1,5 +1,5 @@
 /*
- * OreLauncher Android MCPE-Style Touch Sub-Widgets (Joystick, Classic D-Pad, 1–9 Hotbar Strip)
+ * OreLauncher Android MCBE-Style Pixel-Art Touch Sub-Widgets (Joystick, Classic D-Pad, 1–9 Hotbar)
  *
  * License: GNU GPL v3.0-only (Copyright (c) OreLauncher Contributors)
  */
@@ -10,17 +10,18 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * MCPE-style rounded-square virtual touch joystick with tactile square thumb knob
- * and full-forward auto-sprint green ring feedback.
+ * MCBE-style pixel-beveled square virtual joystick with crisp pixel thumb square,
+ * full-forward auto-sprint emerald highlight, and safe multi-touch pointer isolation.
  */
 @SuppressLint("ViewConstructor")
 class McpeJoystickView(
@@ -29,32 +30,8 @@ class McpeJoystickView(
     private val onDirectionChanged: (w: Boolean, a: Boolean, s: Boolean, d: Boolean, sprint: Boolean) -> Unit,
     private val onAnalogChanged: ((nx: Float, ny: Float) -> Unit)? = null,
 ) : View(context) {
-    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(105, 166, 170, 178)
-        style = Paint.Style.FILL
-    }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(185, 224, 228, 236)
-        style = Paint.Style.STROKE
-        strokeWidth = 3.5f
-    }
-    private val sprintBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(240, 118, 236, 92)
-        style = Paint.Style.STROKE
-        strokeWidth = 4.5f
-    }
-    private val knobFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(195, 214, 218, 226)
-        style = Paint.Style.FILL
-    }
-    private val knobBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 42, 44, 50)
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-
-    private val outerRect = RectF()
-    private val knobRect = RectF()
+    private val padDst = Rect()
+    private val knobDst = Rect()
 
     private var normX = 0f
     private var normY = 0f
@@ -62,32 +39,46 @@ class McpeJoystickView(
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 1f || h <= 1f) return
-        val inset = 6f
-        val corner = min(w, h) * 0.14f
-        outerRect.set(inset, inset, w - inset, h - inset)
-        canvas.drawRoundRect(outerRect, corner, corner, basePaint)
-        canvas.drawRoundRect(outerRect, corner, corner, if (sprinting) sprintBorderPaint else borderPaint)
+        val w = width
+        val h = height
+        if (w <= 1 || h <= 1) return
 
-        val knobSize = min(w, h) * 0.34f
-        val half = knobSize * 0.5f
-        val travelX = (w * 0.5f - inset - half).coerceAtLeast(1f)
-        val travelY = (h * 0.5f - inset - half).coerceAtLeast(1f)
-        val kx = w * 0.5f + normX * travelX
-        val ky = h * 0.5f + normY * travelY
-        knobRect.set(kx - half, ky - half, kx + half, ky + half)
-        canvas.drawRoundRect(knobRect, corner * 0.55f, corner * 0.55f, knobFillPaint)
-        canvas.drawRoundRect(knobRect, corner * 0.55f, corner * 0.55f, knobBorderPaint)
+        padDst.set(0, 0, w, h)
+        val padBitmap = McpePixelSprites.getFrameSprite(
+            state = McpePixelSprites.ButtonVisualState.NORMAL,
+            gridSize = 36,
+            translucentOuterPad = true,
+            sprintHighlight = sprinting,
+        )
+        McpePixelSprites.drawBitmapNearest(canvas, padBitmap, padDst)
+
+        val knobSize = (min(w, h) * 0.34f).roundToInt().coerceAtLeast(16)
+        val half = knobSize / 2
+        val margin = (min(w, h) * 0.08f).roundToInt().coerceAtLeast(4)
+        val travelX = (w / 2 - margin - half).coerceAtLeast(1)
+        val travelY = (h / 2 - margin - half).coerceAtLeast(1)
+        val kx = (w / 2 + normX * travelX).roundToInt()
+        val ky = (h / 2 + normY * travelY).roundToInt()
+        knobDst.set(kx - half, ky - half, kx - half + knobSize, ky - half + knobSize)
+
+        val knobState = when {
+            sprinting -> McpePixelSprites.ButtonVisualState.ACTIVE
+            activePointerId != MotionEvent.INVALID_POINTER_ID -> McpePixelSprites.ButtonVisualState.PRESSED
+            else -> McpePixelSprites.ButtonVisualState.NORMAL
+        }
+        val knobBitmap = McpePixelSprites.getFrameSprite(state = knobState, gridSize = 18)
+        McpePixelSprites.drawBitmapNearest(canvas, knobBitmap, knobDst)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                activePointerId = event.getPointerId(0)
-                updateFromTouch(event.x, event.y)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
+                    val idx = event.actionIndex
+                    activePointerId = event.getPointerId(idx)
+                    updateFromTouch(event.getX(idx), event.getY(idx))
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -95,24 +86,35 @@ class McpeJoystickView(
                 if (idx >= 0) updateFromTouch(event.getX(idx), event.getY(idx))
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                activePointerId = MotionEvent.INVALID_POINTER_ID
-                normX = 0f
-                normY = 0f
-                sprinting = false
-                onAnalogChanged?.invoke(0f, 0f)
-                onDirectionChanged(false, false, false, false, false)
-                invalidate()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val idx = event.actionIndex
+                if (event.getPointerId(idx) == activePointerId) {
+                    resetStick()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                resetStick()
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        return true
+    }
+
+    private fun resetStick() {
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        normX = 0f
+        normY = 0f
+        sprinting = false
+        onAnalogChanged?.invoke(0f, 0f)
+        onDirectionChanged(false, false, false, false, false)
+        invalidate()
     }
 
     private fun updateFromTouch(x: Float, y: Float) {
         val cx = width * 0.5f
         val cy = height * 0.5f
-        val maxR = (min(cx, cy) - 12f).coerceAtLeast(1f)
+        val maxR = (min(cx, cy) * 0.84f).coerceAtLeast(1f)
         var dx = (x - cx) / maxR
         var dy = (y - cy) / maxR
         val dist = hypot(dx, dy)
@@ -135,7 +137,8 @@ class McpeJoystickView(
 }
 
 /**
- * Classic MCPE 3×3 Cross D-Pad with diagonal slide support and center Sneak toggle.
+ * Classic MCBE 3x3 pixel-beveled Cross D-Pad with diagonal slide support,
+ * center Sneak toggle, and safe multi-touch pointer isolation.
  */
 @SuppressLint("ViewConstructor")
 class McpeDpadView(
@@ -151,19 +154,7 @@ class McpeDpadView(
             }
         }
 
-    private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 42, 44, 50)
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(24, 26, 30)
-        style = Paint.Style.FILL
-    }
-    private val rect = RectF()
-    private val tri = Path()
-
+    private val cellDst = Rect()
     private var curW = false
     private var curA = false
     private var curS = false
@@ -172,61 +163,57 @@ class McpeDpadView(
     private var startedOnCenter = false
 
     override fun onDraw(canvas: Canvas) {
-        val cell = min(width, height) / 3f
-        val pad = 3.5f
-        drawCell(canvas, 1, 0, cell, pad, curW, 0f)
-        drawCell(canvas, 0, 1, cell, pad, curA, 270f)
-        drawCell(canvas, 2, 1, cell, pad, curD, 90f)
-        drawCell(canvas, 1, 2, cell, pad, curS, 180f)
+        val cell = (min(width, height) / 3f).roundToInt().coerceAtLeast(12)
+        val pad = 2
 
-        rect.set(cell + pad, cell + pad, cell * 2f - pad, cell * 2f - pad)
-        cellPaint.color = if (sneakActive) Color.argb(215, 76, 168, 52) else Color.argb(155, 166, 170, 178)
-        canvas.drawRoundRect(rect, 7f, 7f, cellPaint)
-        canvas.drawRoundRect(rect, 7f, 7f, borderPaint)
-        arrowPaint.color = if (sneakActive) Color.WHITE else Color.rgb(24, 26, 30)
-        val cx = cell * 1.5f
-        val cy = cell * 1.5f
-        canvas.drawCircle(cx, cy, cell * 0.16f, arrowPaint)
-        arrowPaint.color = Color.rgb(24, 26, 30)
+        drawCell(canvas, 1, 0, cell, pad, ControlIconKind.DPAD_UP, curW)
+        drawCell(canvas, 0, 1, cell, pad, ControlIconKind.DPAD_LEFT, curA)
+        drawCell(canvas, 2, 1, cell, pad, ControlIconKind.DPAD_RIGHT, curD)
+        drawCell(canvas, 1, 2, cell, pad, ControlIconKind.DPAD_DOWN, curS)
+
+        cellDst.set(cell + pad, cell + pad, cell * 2 - pad, cell * 2 - pad)
+        val centerState = if (sneakActive) {
+            McpePixelSprites.ButtonVisualState.ACTIVE
+        } else {
+            McpePixelSprites.ButtonVisualState.NORMAL
+        }
+        val centerBmp = McpePixelSprites.getButtonSprite(ControlIconKind.SNEAK, centerState, gridSize = 24)
+        McpePixelSprites.drawBitmapNearest(canvas, centerBmp, cellDst)
     }
 
     private fun drawCell(
         canvas: Canvas,
         col: Int,
         row: Int,
-        cell: Float,
-        pad: Float,
-        active: Boolean,
-        angleDeg: Float,
+        cell: Int,
+        pad: Int,
+        icon: ControlIconKind,
+        pressed: Boolean,
     ) {
-        rect.set(col * cell + pad, row * cell + pad, (col + 1) * cell - pad, (row + 1) * cell - pad)
-        cellPaint.color = if (active) Color.argb(225, 222, 226, 234) else Color.argb(160, 166, 170, 178)
-        canvas.drawRoundRect(rect, 7f, 7f, cellPaint)
-        canvas.drawRoundRect(rect, 7f, 7f, borderPaint)
-
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        val r = cell * 0.22f
-        canvas.save()
-        canvas.rotate(angleDeg, cx, cy)
-        tri.reset()
-        tri.moveTo(cx, cy - r * 0.85f)
-        tri.lineTo(cx + r * 0.82f, cy + r * 0.55f)
-        tri.lineTo(cx - r * 0.82f, cy + r * 0.55f)
-        tri.close()
-        canvas.drawPath(tri, arrowPaint)
-        canvas.restore()
+        cellDst.set(col * cell + pad, row * cell + pad, (col + 1) * cell - pad, (row + 1) * cell - pad)
+        val state = if (pressed) {
+            McpePixelSprites.ButtonVisualState.PRESSED
+        } else {
+            McpePixelSprites.ButtonVisualState.NORMAL
+        }
+        val bmp = McpePixelSprites.getButtonSprite(icon, state, gridSize = 24)
+        McpePixelSprites.drawBitmapNearest(canvas, bmp, cellDst)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                pointerId = event.getPointerId(0)
-                val col = ((event.x / width.coerceAtLeast(1)) * 3f).toInt().coerceIn(0, 2)
-                val row = ((event.y / height.coerceAtLeast(1)) * 3f).toInt().coerceIn(0, 2)
-                startedOnCenter = (col == 1 && row == 1)
-                if (!startedOnCenter) updateDirectionFromPos(event.x, event.y)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (pointerId == MotionEvent.INVALID_POINTER_ID) {
+                    val idx = event.actionIndex
+                    pointerId = event.getPointerId(idx)
+                    val x = event.getX(idx)
+                    val y = event.getY(idx)
+                    val col = ((x / width.coerceAtLeast(1)) * 3f).toInt().coerceIn(0, 2)
+                    val row = ((y / height.coerceAtLeast(1)) * 3f).toInt().coerceIn(0, 2)
+                    startedOnCenter = (col == 1 && row == 1)
+                    if (!startedOnCenter) updateDirectionFromPos(x, y)
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -234,17 +221,26 @@ class McpeDpadView(
                 if (idx >= 0 && !startedOnCenter) updateDirectionFromPos(event.getX(idx), event.getY(idx))
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (startedOnCenter && event.actionMasked == MotionEvent.ACTION_UP) {
-                    onSneakToggle()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val idx = event.actionIndex
+                if (event.getPointerId(idx) == pointerId) {
+                    if (startedOnCenter) onSneakToggle()
+                    resetDpad()
                 }
-                startedOnCenter = false
-                pointerId = MotionEvent.INVALID_POINTER_ID
-                setDir(false, false, false, false)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                resetDpad()
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        return true
+    }
+
+    private fun resetDpad() {
+        startedOnCenter = false
+        pointerId = MotionEvent.INVALID_POINTER_ID
+        setDir(false, false, false, false)
     }
 
     private fun updateDirectionFromPos(x: Float, y: Float) {
@@ -287,7 +283,7 @@ class HotbarTouchStripView(
         activeSlot = -1
         invalidate()
     }
-    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val highlightPaint = Paint().apply {
         color = Color.argb(115, 255, 255, 255)
         style = Paint.Style.FILL
     }
@@ -300,19 +296,20 @@ class HotbarTouchStripView(
         if (activeSlot in 0..8) {
             val slotW = w / 9f
             rect.set(activeSlot * slotW + 2f, 2f, (activeSlot + 1) * slotW - 2f, h - 2f)
-            canvas.drawRoundRect(rect, 4f, 4f, highlightPaint)
+            canvas.drawRect(rect, highlightPaint)
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val slot = ((event.x / width.coerceAtLeast(1)) * 9f).toInt().coerceIn(0, 8)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            val idx = event.actionIndex
+            val slot = ((event.getX(idx) / width.coerceAtLeast(1)) * 9f).toInt().coerceIn(0, 8)
             activeSlot = slot
             onSlotSelected(slot)
-            invalidate()
             removeCallbacks(clearFlash)
-            postDelayed(clearFlash, 150L)
+            postDelayed(clearFlash, 140L)
+            invalidate()
             return true
         }
         return true

@@ -1,0 +1,570 @@
+name: Build & Release Desktop (Windows Portable + macOS Apple Silicon)
+
+# Manual trigger only — never runs automatically on push, pull_request, or schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms to build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - windows
+          - macos
+      profile:
+        description: "macOS NSH link optimization (fast-test = Thin LTO; release = Fat LTO)"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - fast-test
+      inject_credentials:
+        description: "Inject Microsoft Client ID & CurseForge API Key from repository Secrets"
+        required: true
+        default: true
+        type: boolean
+      macos_signing:
+        description: "macOS signing mode (ad-hoc works out of box; developer-id requires MACOS_CERT_* secrets)"
+        required: true
+        default: "ad-hoc"
+        type: choice
+        options:
+          - ad-hoc
+          - developer-id
+      publish_release:
+        description: "Publish built files to GitHub Releases"
+        required: true
+        default: true
+        type: boolean
+      release_tag:
+        description: "GitHub Release tag (e.g. v0.1.0-alpha.1; leave empty for v<version>-<short_sha>)"
+        required: false
+        default: ""
+        type: string
+      release_prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: true
+        default: true
+        type: boolean
+      release_draft:
+        description: "Create GitHub Release as draft"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  meta:
+    name: Resolve Build Metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      nsh_rev: ${{ steps.info.outputs.nsh_rev }}
+      rust_version: ${{ steps.info.outputs.rust_version }}
+      app_name: ${{ steps.info.outputs.app_name }}
+      app_version: ${{ steps.info.outputs.app_version }}
+      release_tag: ${{ steps.info.outputs.release_tag }}
+      version_label: ${{ steps.info.outputs.version_label }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Parse pinned toolchain, NSH rev, and release tag
+        id: info
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, pathlib, re
+
+          cargo_toml = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m_rev = re.search(
+              r'https://github\.com/longbridge/nsh["\']\s*,\s*rev\s*=\s*["\']([0-9a-f]{7,40})["\']',
+              cargo_toml,
+          )
+          if not m_rev:
+              raise SystemExit("Failed to parse longbridge/nsh rev from Cargo.toml")
+          nsh_rev = m_rev.group(1)
+
+          toolchain_toml = pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8")
+          m_tc = re.search(r'channel\s*=\s*["\']([^"\']+)["\']', toolchain_toml)
+          rust_version = m_tc.group(1) if m_tc else "stable"
+
+          nsh_json = json.loads(pathlib.Path("ui/nsh.json").read_text(encoding="utf-8"))
+          app_name = nsh_json.get("name", "PiLauncher")
+          app_version = nsh_json.get("version", "0.1.0")
+
+          short_sha = os.environ["GITHUB_SHA"][:7]
+          raw_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+          release_tag = raw_tag if raw_tag else f"v{app_version}-{short_sha}"
+          # Safe filename label derived from tag (strip leading 'v' for clean artifact names)
+          version_label = re.sub(r"[^A-Za-z0-9._-]+", "-", release_tag.lstrip("v")) or app_version
+
+          print(f"nsh_rev={nsh_rev}")
+          print(f"rust_version={rust_version}")
+          print(f"app_name={app_name}")
+          print(f"app_version={app_version}")
+          print(f"release_tag={release_tag}")
+          print(f"version_label={version_label}")
+          PY
+
+  build-windows:
+    name: Windows x64 Portable (.exe)
+    needs: meta
+    if: ${{ inputs.platforms == 'all' || inputs.platforms == 'windows' }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.meta.outputs.rust_version }}
+
+      - name: Cache Cargo registry, git, and Windows build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            platforms/linux-runner/target
+            platforms/desktop-runner/target
+          key: windows-portable-v1-${{ needs.meta.outputs.rust_version }}-${{ hashFiles('Cargo.lock', 'platforms/desktop-runner/Cargo.lock', 'platforms/linux-runner/Cargo.lock', 'ui/nsh.json') }}
+          restore-keys: |
+            windows-portable-v1-${{ needs.meta.outputs.rust_version }}-
+
+      - name: Configure LLVM libclang for quickjs-jit-sys
+        shell: pwsh
+        run: |
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          if (Test-Path "$llvmBin\libclang.dll") {
+            "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            Write-Host "[env] Using preinstalled LLVM at $llvmBin"
+          }
+
+      - name: Bundle UI and build standalone single-file Windows .exe
+        shell: pwsh
+        env:
+          INPUT_INJECT_CREDS: ${{ inputs.inject_credentials }}
+          SECRET_ORE_MSA_CLIENT_ID: ${{ secrets.ORE_MSA_CLIENT_ID }}
+          SECRET_MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+          SECRET_ORE_CF_API_KEY: ${{ secrets.ORE_CURSEFORGE_API_KEY }}
+          SECRET_VITE_CF_API_KEY: ${{ secrets.VITE_CURSEFORGE_API_KEY }}
+          APP_NAME: ${{ needs.meta.outputs.app_name }}
+          VERSION_LABEL: ${{ needs.meta.outputs.version_label }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if ($env:INPUT_INJECT_CREDS -eq "true") {
+            $msaId = if (-not [string]::IsNullOrWhiteSpace($env:SECRET_ORE_MSA_CLIENT_ID)) {
+              $env:SECRET_ORE_MSA_CLIENT_ID.Trim()
+            } elseif (-not [string]::IsNullOrWhiteSpace($env:SECRET_MICROSOFT_CLIENT_ID)) {
+              $env:SECRET_MICROSOFT_CLIENT_ID.Trim()
+            } else {
+              ""
+            }
+
+            $rawCf = if (-not [string]::IsNullOrWhiteSpace($env:SECRET_ORE_CF_API_KEY)) {
+              $env:SECRET_ORE_CF_API_KEY.Trim()
+            } elseif (-not [string]::IsNullOrWhiteSpace($env:SECRET_VITE_CF_API_KEY)) {
+              $env:SECRET_VITE_CF_API_KEY.Trim()
+            } else {
+              ""
+            }
+            if ($rawCf.Length -ge 2 -and (($rawCf.StartsWith('"') -and $rawCf.EndsWith('"')) -or ($rawCf.StartsWith("'") -and $rawCf.EndsWith("'")))) {
+              $rawCf = $rawCf.Substring(1, $rawCf.Length - 2).Trim()
+            }
+            $cfKey = $rawCf.Replace('\$', '$')
+
+            if ($msaId) {
+              Write-Output "::add-mask::$msaId"
+              $env:ORE_MSA_CLIENT_ID = $msaId
+              $env:MICROSOFT_CLIENT_ID = $msaId
+              Write-Host "[credentials] Microsoft Client ID injected (len=$($msaId.Length), redacted)"
+            } else {
+              Write-Output "::warning::inject_credentials=true, but neither ORE_MSA_CLIENT_ID nor MICROSOFT_CLIENT_ID secret is set."
+            }
+
+            if ($cfKey) {
+              Write-Output "::add-mask::$cfKey"
+              $env:ORE_CURSEFORGE_API_KEY = $cfKey
+              $env:VITE_CURSEFORGE_API_KEY = $cfKey
+              Write-Host "[credentials] CurseForge API Key injected (len=$($cfKey.Length), redacted)"
+            } else {
+              Write-Output "::warning::inject_credentials=true, but neither ORE_CURSEFORGE_API_KEY nor VITE_CURSEFORGE_API_KEY secret is set."
+            }
+          }
+
+          # 1. Pure-Rust release UI bundle -> platforms/desktop-runner/embedded-nsh/bundle.js
+          New-Item -ItemType Directory -Force "platforms/desktop-runner/embedded-nsh" | Out-Null
+          cargo run --release `
+            --manifest-path platforms/linux-runner/Cargo.toml `
+            --no-default-features --features bundle-gen `
+            --bin bundle-ui -- platforms/desktop-runner/embedded-nsh/bundle.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. Single-file standalone Windows .exe (embedded DEFLATE bundle + assets + icon + VERSIONINFO)
+          cargo build --release `
+            --manifest-path platforms/desktop-runner/Cargo.toml `
+            --no-default-features --features standalone
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $builtExe = "platforms/desktop-runner/target/release/orelauncher-desktop.exe"
+          if (-not (Test-Path $builtExe)) {
+            throw "Expected standalone Windows executable not found at $builtExe"
+          }
+
+          $outDir = "dist/windows"
+          New-Item -ItemType Directory -Force $outDir | Out-Null
+          $outName = "$($env:APP_NAME)-$($env:VERSION_LABEL)-windows-x86_64-portable.exe"
+          $outPath = Join-Path $outDir $outName
+          Copy-Item -Force $builtExe $outPath
+
+          $hash = (Get-FileHash $outPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $outName" | Set-Content -Path "$outPath.sha256" -Encoding ascii
+          $sizeMb = [Math]::Round((Get-Item $outPath).Length / 1MB, 2)
+
+          @(
+            "## Windows Portable Build"
+            ""
+            "| Field | Value |"
+            "| :--- | :--- |"
+            "| **File** | ``$outName`` |"
+            "| **Size** | ``$sizeMb MB`` |"
+            "| **SHA-256** | ``$hash`` |"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload Windows portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-portable
+          path: |
+            dist/windows/*.exe
+            dist/windows/*.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+  build-macos-arm64:
+    name: macOS Apple Silicon (arm64 .dmg)
+    needs: meta
+    if: ${{ inputs.platforms == 'all' || inputs.platforms == 'macos' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon runner
+        run: |
+          uname -a
+          test "$(uname -m)" = "arm64"
+
+      - name: Setup Rust toolchain (aarch64-apple-darwin)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.meta.outputs.rust_version }}
+          targets: aarch64-apple-darwin
+
+      - name: Cache Cargo registry and git checkouts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+          key: cargo-macos-arm64-${{ hashFiles('Cargo.lock', 'ui/nsh.json') }}
+          restore-keys: |
+            cargo-macos-arm64-
+
+      - name: Cache NSH CLI for macOS arm64
+        id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/nsh-ci/src
+            ~/.cache/nsh-ci/bin/nsh
+          key: nsh-cli-macos-arm64-v1-${{ needs.meta.outputs.rust_version }}-${{ needs.meta.outputs.nsh_rev }}
+
+      - name: Build NSH CLI (on cache miss)
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
+        env:
+          NSH_REV: ${{ needs.meta.outputs.nsh_rev }}
+        run: |
+          set -euo pipefail
+          NSH_ROOT="$HOME/.cache/nsh-ci"
+          NSH_SRC="$NSH_ROOT/src"
+          NSH_BIN="$NSH_ROOT/bin"
+
+          rm -rf "$NSH_SRC" "$NSH_ROOT/cli-target"
+          mkdir -p "$NSH_SRC" "$NSH_BIN"
+
+          git init "$NSH_SRC"
+          git -C "$NSH_SRC" remote add origin https://github.com/longbridge/nsh.git
+          git -C "$NSH_SRC" fetch --depth 1 origin "$NSH_REV"
+          git -C "$NSH_SRC" checkout --detach FETCH_HEAD
+
+          cargo build \
+            --manifest-path "$NSH_SRC/Cargo.toml" \
+            -p nsh-cli \
+            --release \
+            --target-dir "$NSH_ROOT/cli-target"
+          cp "$NSH_ROOT/cli-target/release/nsh" "$NSH_BIN/nsh"
+          chmod +x "$NSH_BIN/nsh"
+          rm -rf "$NSH_ROOT/cli-target"
+          ls -lh "$NSH_BIN/nsh"
+
+      - name: Cache macOS arm64 Rust build artifacts
+        uses: actions/cache@v4
+        with:
+          path: target/nsh-macos-rust
+          key: macos-arm64-rust-v1-${{ needs.meta.outputs.rust_version }}-${{ inputs.profile }}-${{ hashFiles('Cargo.lock', 'ui/nsh.json') }}
+          restore-keys: |
+            macos-arm64-rust-v1-${{ needs.meta.outputs.rust_version }}-${{ inputs.profile }}-
+
+      - name: Package macOS Apple Silicon .app and .dmg
+        env:
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_INJECT_CREDS: ${{ inputs.inject_credentials }}
+          INPUT_MACOS_SIGNING: ${{ inputs.macos_signing }}
+          APP_NAME: ${{ needs.meta.outputs.app_name }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          VERSION_LABEL: ${{ needs.meta.outputs.version_label }}
+          SECRET_ORE_MSA_CLIENT_ID: ${{ secrets.ORE_MSA_CLIENT_ID }}
+          SECRET_MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+          SECRET_ORE_CF_API_KEY: ${{ secrets.ORE_CURSEFORGE_API_KEY }}
+          SECRET_VITE_CF_API_KEY: ${{ secrets.VITE_CURSEFORGE_API_KEY }}
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/nsh-macos-rust"
+
+          if [ "$INPUT_PROFILE" = "fast-test" ]; then
+            export CARGO_PROFILE_RUNNER_LTO="thin"
+            export CARGO_PROFILE_RUNNER_CODEGEN_UNITS="16"
+            echo "[profile] fast-test enabled (Thin LTO, 16 codegen units)"
+          else
+            echo "[profile] release enabled (Fat LTO, 1 codegen unit)"
+          fi
+
+          if [ "$INPUT_INJECT_CREDS" = "true" ]; then
+            MSA_ID="${SECRET_ORE_MSA_CLIENT_ID:-$SECRET_MICROSOFT_CLIENT_ID}"
+            RAW_CF_KEY="${SECRET_ORE_CF_API_KEY:-$SECRET_VITE_CF_API_KEY}"
+            CF_KEY="$(RAW_CF_KEY="$RAW_CF_KEY" python3 -c 'import os; v = os.environ.get("RAW_CF_KEY", "").strip(); v = v[1:-1].strip() if len(v) >= 2 and v[0] == v[-1] and v[0] in (chr(34), chr(39)) else v; print(v.replace(r"\$", "$"), end="")')"
+
+            if [ -n "$MSA_ID" ]; then
+              echo "::add-mask::$MSA_ID"
+              export ORE_MSA_CLIENT_ID="$MSA_ID"
+              export MICROSOFT_CLIENT_ID="$MSA_ID"
+              echo "[credentials] Microsoft Client ID injected (len=${#MSA_ID}, redacted)"
+            else
+              echo "::warning::inject_credentials=true, but neither ORE_MSA_CLIENT_ID nor MICROSOFT_CLIENT_ID secret is set."
+            fi
+
+            if [ -n "$CF_KEY" ]; then
+              echo "::add-mask::$CF_KEY"
+              export ORE_CURSEFORGE_API_KEY="$CF_KEY"
+              export VITE_CURSEFORGE_API_KEY="$CF_KEY"
+              echo "[credentials] CurseForge API Key injected (len=${#CF_KEY}, redacted)"
+            else
+              echo "::warning::inject_credentials=true, but neither ORE_CURSEFORGE_API_KEY nor VITE_CURSEFORGE_API_KEY secret is set."
+            fi
+          fi
+
+          SIGN_IDENTITY="-"
+          KEYCHAIN_PATH=""
+          CERT_P12_PATH=""
+          cleanup_signing() {
+            if [ -n "$KEYCHAIN_PATH" ] && [ -f "$KEYCHAIN_PATH" ]; then
+              security delete-keychain "$KEYCHAIN_PATH" || true
+            fi
+            if [ -n "$CERT_P12_PATH" ] && [ -f "$CERT_P12_PATH" ]; then
+              rm -f "$CERT_P12_PATH"
+            fi
+          }
+          trap cleanup_signing EXIT
+
+          if [ "$INPUT_MACOS_SIGNING" = "developer-id" ]; then
+            if [ -z "$MACOS_CERT_P12_BASE64" ] || [ -z "$MACOS_CERT_PASSWORD" ] || [ -z "$MACOS_SIGN_IDENTITY" ]; then
+              echo "::error::macos_signing=developer-id requires MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, and MACOS_SIGN_IDENTITY secrets."
+              exit 1
+            fi
+            KEYCHAIN_PATH="$RUNNER_TEMP/ore-signing.keychain-db"
+            CERT_P12_PATH="$RUNNER_TEMP/cert.p12"
+            KEYCHAIN_PASS="$(uuidgen)"
+            printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$CERT_P12_PATH"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_P12_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+            SIGN_IDENTITY="$MACOS_SIGN_IDENTITY"
+            echo "[signing] Using Developer ID certificate"
+          else
+            echo "[signing] Using ad-hoc signature (-)"
+          fi
+
+          ICON_ARGS=()
+          if [ -f "logo.png" ]; then
+            ICON_ARGS=(--icon logo.png)
+          fi
+
+          "$HOME/.cache/nsh-ci/bin/nsh" package ui \
+            --target macos \
+            --arch arm64 \
+            --app-version "$APP_VERSION" \
+            --sign "$SIGN_IDENTITY" \
+            "${ICON_ARGS[@]}" \
+            --out dist/macos \
+            --verbose
+
+          APP_BUNDLE="dist/macos/${APP_NAME}.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            echo "Expected macOS app bundle not found at $APP_BUNDLE" >&2
+            ls -la dist/macos || true
+            exit 1
+          fi
+
+          # Verify arm64 Mach-O architecture and code signature
+          MAIN_BIN="$(find "$APP_BUNDLE/Contents/MacOS" -maxdepth 1 -type f -perm +111 | head -n 1)"
+          ARCHS="$(lipo -archs "$MAIN_BIN")"
+          echo "[verify] Mach-O archs: $ARCHS"
+          codesign --verify --deep --strict "$APP_BUNDLE"
+
+          # Create compressed drag-to-Applications .dmg disk image
+          DMG_NAME="${APP_NAME}-${VERSION_LABEL}-macos-arm64.dmg"
+          DMG_PATH="dist/macos/${DMG_NAME}"
+          STAGE_DIR="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$STAGE_DIR" "$DMG_PATH"
+          mkdir -p "$STAGE_DIR"
+          cp -R "$APP_BUNDLE" "$STAGE_DIR/"
+          ln -s /Applications "$STAGE_DIR/Applications"
+
+          hdiutil create \
+            -volname "$APP_NAME" \
+            -srcfolder "$STAGE_DIR" \
+            -ov \
+            -format UDZO \
+            "$DMG_PATH"
+          rm -rf "$STAGE_DIR"
+
+          (cd dist/macos && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256")
+          SHA256="$(awk '{print $1}' "dist/macos/${DMG_NAME}.sha256")"
+          SIZE_HUMAN="$(du -h "$DMG_PATH" | awk '{print $1}')"
+
+          {
+            echo "## macOS Apple Silicon Build"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **File** | \`${DMG_NAME}\` |"
+            echo "| **Arch** | \`${ARCHS}\` |"
+            echo "| **Signing** | \`${INPUT_MACOS_SIGNING}\` |"
+            echo "| **Size** | \`${SIZE_HUMAN}\` |"
+            echo "| **SHA-256** | \`${SHA256}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload macOS arm64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-dmg
+          path: |
+            dist/macos/*.dmg
+            dist/macos/*.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish to GitHub Release
+    needs: [meta, build-windows, build-macos-arm64]
+    if: >-
+      always() &&
+      inputs.publish_release &&
+      needs.meta.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-macos-arm64.result == 'success') &&
+      needs.build-windows.result != 'failure' &&
+      needs.build-windows.result != 'cancelled' &&
+      needs.build-macos-arm64.result != 'failure' &&
+      needs.build-macos-arm64.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_NAME: ${{ needs.meta.outputs.app_name }}
+          TARGET_COMMIT: ${{ github.sha }}
+          IS_PRERELEASE: ${{ inputs.release_prerelease }}
+          IS_DRAFT: ${{ inputs.release_draft }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ASSETS=(release-assets/*.exe release-assets/*.dmg release-assets/*.sha256)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::No release assets found to upload."
+            exit 1
+          fi
+          ls -lh "${ASSETS[@]}"
+
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading assets with --clobber..."
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GH_REPO" --clobber
+          else
+            CREATE_ARGS=(
+              --repo "$GH_REPO"
+              --target "$TARGET_COMMIT"
+              --title "${APP_NAME} ${RELEASE_TAG}"
+              --generate-notes
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            if [ "$IS_DRAFT" = "true" ]; then
+              CREATE_ARGS+=(--draft)
+            fi
+            echo "Creating new release $RELEASE_TAG..."
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" "${CREATE_ARGS[@]}"
+          fi
+
+          RELEASE_URL="$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json url --jq .url)"
+          {
+            echo "## GitHub Release Published"
+            echo ""
+            echo "- **Tag**: \`${RELEASE_TAG}\`"
+            echo "- **URL**: ${RELEASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

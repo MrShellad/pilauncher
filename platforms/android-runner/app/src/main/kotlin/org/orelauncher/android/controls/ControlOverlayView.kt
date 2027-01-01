@@ -79,12 +79,15 @@ class ControlOverlayView(
     private var diagTapCount = 0
     private lateinit var diagBadgeView: TextView
 
-    // Menu-mode views
+    // Bottom-most full-screen touch/camera receiver (Child #0) so Android's ViewGroup
+    // motion-event splitting cleanly dispatches simultaneous multi-touch pointers to
+    // Joystick/D-Pad + Camera Look + Action Buttons independently.
+    private lateinit var touchSurfaceView: View
+
+    // Menu-mode views (clean MCBE touch bar: ESC, Keyboard, Control Hub — no default mouse bar)
     private val menuViews = mutableListOf<View>()
     private lateinit var menuEscBtn: McpeIconButtonView
     private lateinit var menuImeBtn: McpeIconButtonView
-    private lateinit var menuMouseBtn: McpeIconButtonView
-    private lateinit var menuTouchToggleBtn: McpeIconButtonView
     private lateinit var menuHubBtn: McpeIconButtonView
     private lateinit var menuRightClickBtn: McpeIconButtonView
 
@@ -113,7 +116,7 @@ class ControlOverlayView(
     private var hubSheet: ControlHubSheet? = null
     private var editorOverlay: ControlLayoutEditorOverlay? = null
 
-    // Background touch tracking
+    // Background touch tracking (on touchSurfaceView, independent from joystick/buttons)
     private var lookPointerId = MotionEvent.INVALID_POINTER_ID
     private var lastLookX = 0f
     private var lastLookY = 0f
@@ -121,11 +124,16 @@ class ControlOverlayView(
     private var downLookY = 0f
     private var downTimestampMs = 0L
     private var directMenuDragHeld = false
+    private var directMenuScrolling = false
+    private var directMenuLongPressFired = false
+    private var menuScrollAccumY = 0f
     private var tapHoldMiningActive = false
 
-    // Look-while-interacting per action button
+    // Look-while-interacting per action button (isolated by pointerId so multi-touch never cross-talks)
+    private var attackPointerId = MotionEvent.INVALID_POINTER_ID
     private var attackLookLastX = 0f
     private var attackLookLastY = 0f
+    private var usePointerId = MotionEvent.INVALID_POINTER_ID
     private var useLookLastX = 0f
     private var useLookLastY = 0f
 
@@ -176,6 +184,19 @@ class ControlOverlayView(
         }
     }
 
+    private val menuLongPressRunnable = Runnable {
+        if (lookPointerId != MotionEvent.INVALID_POINTER_ID
+            && !isGameGrabbed()
+            && !virtualMouseEnabled
+            && !directMenuDragHeld
+            && !directMenuScrolling
+        ) {
+            directMenuLongPressFired = true
+            dispatchMenuClickAtViewCoords(GlfwCodes.MOUSE_BUTTON_RIGHT, downLookX, downLookY)
+            showTapRing(downLookX, downLookY)
+        }
+    }
+
     private val tapHoldMineRunnable = Runnable {
         if (lookPointerId != MotionEvent.INVALID_POINTER_ID
             && isGameGrabbed()
@@ -204,6 +225,7 @@ class ControlOverlayView(
     init {
         isClickable = false
         isFocusable = false
+        isMotionEventSplittingEnabled = true
         setWillNotDraw(false)
         buildControls()
         applyLayoutState()
@@ -218,6 +240,7 @@ class ControlOverlayView(
     override fun onDetachedFromWindow() {
         removeCallbacks(grabSyncRunnable)
         removeCallbacks(tapHoldMineRunnable)
+        removeCallbacks(menuLongPressRunnable)
         removeCallbacks(clearTapRingRunnable)
         menuCursorLoopRunning = false
         super.onDetachedFromWindow()
@@ -235,17 +258,19 @@ class ControlOverlayView(
     fun onGrabStateChanged() {
         val grabbed = isGameGrabbed()
         lastObservedGrabbed = grabbed
+        removeCallbacks(menuLongPressRunnable)
         if (grabbed) {
             showHudInMenu = false
             menuCursorLoopRunning = false
             menuJoyNormX = 0f
             menuJoyNormY = 0f
+            directMenuScrolling = false
+            directMenuLongPressFired = false
             if (directMenuDragHeld) {
                 directMenuDragHeld = false
                 sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, false)
             }
             virtualMouseEnabled = false
-            menuMouseBtn.isActivatedState = false
         } else {
             cancelTapHoldMining()
             updateMovementKeys(false, false, false, false, false)
@@ -276,10 +301,31 @@ class ControlOverlayView(
         val sheet = ControlHubSheet(
             context = context,
             initialLayout = layout,
+            initialVirtualMouse = virtualMouseEnabled,
+            initialPreviewHudInMenu = showHudInMenu,
             onLayoutChanged = { updated ->
                 layout = updated
                 layoutFile?.let { file -> runCatching { ControlLayoutCodec.save(file, updated) } }
                 applyLayoutState()
+            },
+            onVirtualMouseChanged = { enabled ->
+                virtualMouseEnabled = enabled
+                if (enabled && cursorViewX < 0f && width > 0 && height > 0) {
+                    cursorViewX = width * 0.5f
+                    cursorViewY = height * 0.5f
+                    dispatchCursorFromViewCoords(cursorViewX, cursorViewY)
+                }
+                updateVisibilityForCurrentMode()
+                invalidate()
+            },
+            onPreviewHudInMenuChanged = { preview ->
+                showHudInMenu = preview
+                if (!preview) {
+                    menuCursorLoopRunning = false
+                    menuJoyNormX = 0f
+                    menuJoyNormY = 0f
+                }
+                onGrabStateChanged()
             },
             onOpenLayoutEditor = {
                 hubSheet?.let { removeView(it) }
@@ -372,8 +418,6 @@ class ControlOverlayView(
             customButtons.forEach { (_, v) -> v.visibility = View.GONE }
             menuEscBtn.visibility = View.VISIBLE
             menuImeBtn.visibility = View.VISIBLE
-            menuMouseBtn.visibility = View.VISIBLE
-            menuTouchToggleBtn.visibility = View.VISIBLE
             menuHubBtn.visibility = View.VISIBLE
             menuRightClickBtn.visibility = if (virtualMouseEnabled) View.VISIBLE else View.GONE
         } else {
@@ -434,16 +478,18 @@ class ControlOverlayView(
         val usableW = (uRight - uLeft).coerceAtLeast(1)
         val usableH = (uBottom - uTop).coerceAtLeast(1)
 
-        // 1. Menu-mode compact top-left bar
+        // 0. Full-screen bottom-most multi-touch camera/menu surface
+        touchSurfaceView.layout(0, 0, wTotal, hTotal)
+
+        // 1. Menu-mode ultra-clean MCBE top-left bar (ESC, Keyboard, Settings — no mouse clutter)
         val topBtnSize = dp(36)
         val topGap = dp(6)
+        val pillW = dp(52)
         var mx = uLeft
-        for (btn in listOf(menuEscBtn, menuImeBtn, menuMouseBtn, menuHubBtn)) {
+        for (btn in listOf(menuEscBtn, menuImeBtn, menuHubBtn)) {
             btn.layout(mx, uTop, mx + topBtnSize, uTop + topBtnSize)
             mx += topBtnSize + topGap
         }
-        val pillW = dp(52)
-        menuTouchToggleBtn.layout(mx, uTop, mx + pillW, uTop + topBtnSize)
 
         val rcW = dp(56)
         val rcH = dp(42)
@@ -637,8 +683,7 @@ class ControlOverlayView(
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private fun handleBackgroundTouch(event: MotionEvent): Boolean {
         if (hiddenForGamepad && event.actionMasked == MotionEvent.ACTION_DOWN) {
             onTouchActivity()
             setAutoHiddenForGamepad(false)
@@ -649,23 +694,34 @@ class ControlOverlayView(
 
     private fun handleMenuTouch(event: MotionEvent): Boolean {
         if (!virtualMouseEnabled) {
-            // Reliable Direct Touch for Main Menu / Inventory / Options:
-            // - ACTION_DOWN moves cursor immediately + renders subtle tap ring feedback.
-            // - Dragging > 14dp engages held left mouse for sliders, scrollbars & item splits.
-            // - ACTION_UP without drag ALWAYS triggers a cross-frame Choreographer click (no timeout drop!).
+            // Native MCBE-style Direct Touch for Main Menu / World List / Options / Inventory:
+            // - Tap: instant cursor positioning + subtle ring -> reliable cross-frame left click.
+            // - Vertical swipe (>16dp): emits mouse wheel scroll so lists scroll natively with 1 finger.
+            // - Horizontal drag (>14dp): holds left mouse for FOV/Volume sliders & inventory drag.
+            // - Stationary long-press (380ms): triggers right-click (half-stack/single-item placement).
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    lookPointerId = event.getPointerId(0)
-                    val x = event.getX(0)
-                    val y = event.getY(0)
-                    downLookX = x
-                    downLookY = y
-                    downTimestampMs = event.eventTime
-                    directMenuDragHeld = false
-                    cursorViewX = x
-                    cursorViewY = y
-                    dispatchCursorFromViewCoords(x, y)
-                    showTapRing(x, y)
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (lookPointerId == MotionEvent.INVALID_POINTER_ID) {
+                        val idx = event.actionIndex
+                        lookPointerId = event.getPointerId(idx)
+                        val x = event.getX(idx)
+                        val y = event.getY(idx)
+                        downLookX = x
+                        downLookY = y
+                        lastLookX = x
+                        lastLookY = y
+                        downTimestampMs = event.eventTime
+                        directMenuDragHeld = false
+                        directMenuScrolling = false
+                        directMenuLongPressFired = false
+                        menuScrollAccumY = 0f
+                        cursorViewX = x
+                        cursorViewY = y
+                        dispatchCursorFromViewCoords(x, y)
+                        showTapRing(x, y)
+                        removeCallbacks(menuLongPressRunnable)
+                        postDelayed(menuLongPressRunnable, 380L)
+                    }
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -673,30 +729,59 @@ class ControlOverlayView(
                     if (idx >= 0) {
                         val x = event.getX(idx)
                         val y = event.getY(idx)
-                        if (!directMenuDragHeld && hypot(x - downLookX, y - downLookY) > dp(14)) {
-                            dispatchCursorFromViewCoords(downLookX, downLookY)
-                            directMenuDragHeld = true
-                            sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, true)
+                        val dxTotal = x - downLookX
+                        val dyTotal = y - downLookY
+                        val stepY = y - lastLookY
+                        lastLookX = x
+                        lastLookY = y
+                        if (!directMenuDragHeld && !directMenuScrolling && !directMenuLongPressFired) {
+                            if (abs(dyTotal) > dp(16) && abs(dyTotal) > abs(dxTotal) * 1.15f) {
+                                removeCallbacks(menuLongPressRunnable)
+                                directMenuScrolling = true
+                                dispatchCursorFromViewCoords(downLookX, downLookY)
+                            } else if (hypot(dxTotal, dyTotal) > dp(14)) {
+                                removeCallbacks(menuLongPressRunnable)
+                                dispatchCursorFromViewCoords(downLookX, downLookY)
+                                directMenuDragHeld = true
+                                sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, true)
+                            }
                         }
-                        cursorViewX = x
-                        cursorViewY = y
-                        dispatchCursorFromViewCoords(x, y)
+                        if (directMenuScrolling) {
+                            menuScrollAccumY += stepY
+                            val scrollStepPx = dp(22).toFloat().coerceAtLeast(1f)
+                            val notches = (menuScrollAccumY / scrollStepPx).toInt()
+                            if (notches != 0) {
+                                menuScrollAccumY -= notches * scrollStepPx
+                                sink.sendScroll(0.0, notches.toDouble())
+                            }
+                        } else if (directMenuDragHeld) {
+                            cursorViewX = x
+                            cursorViewY = y
+                            dispatchCursorFromViewCoords(x, y)
+                        }
                     }
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val idx = event.findPointerIndex(lookPointerId)
-                    val upX = if (idx >= 0) event.getX(idx) else cursorViewX
-                    val upY = if (idx >= 0) event.getY(idx) else cursorViewY
-                    lookPointerId = MotionEvent.INVALID_POINTER_ID
-                    cursorViewX = upX
-                    cursorViewY = upY
-                    if (directMenuDragHeld) {
-                        dispatchCursorFromViewCoords(upX, upY)
-                        directMenuDragHeld = false
-                        sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, false)
-                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        dispatchMenuClickAtViewCoords(GlfwCodes.MOUSE_BUTTON_LEFT, upX, upY)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    val idx = event.actionIndex
+                    val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
+                    if (isCancel || event.getPointerId(idx) == lookPointerId) {
+                        removeCallbacks(menuLongPressRunnable)
+                        val trackedIdx = event.findPointerIndex(lookPointerId)
+                        val upX = if (trackedIdx >= 0) event.getX(trackedIdx) else cursorViewX
+                        val upY = if (trackedIdx >= 0) event.getY(trackedIdx) else cursorViewY
+                        lookPointerId = MotionEvent.INVALID_POINTER_ID
+                        cursorViewX = upX
+                        cursorViewY = upY
+                        if (directMenuDragHeld) {
+                            dispatchCursorFromViewCoords(upX, upY)
+                            directMenuDragHeld = false
+                            sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, false)
+                        } else if (!directMenuScrolling && !directMenuLongPressFired && !isCancel) {
+                            dispatchMenuClickAtViewCoords(GlfwCodes.MOUSE_BUTTON_LEFT, upX, upY)
+                        }
+                        directMenuScrolling = false
+                        directMenuLongPressFired = false
                     }
                     return true
                 }
@@ -735,12 +820,15 @@ class ControlOverlayView(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
                 val idx = event.actionIndex
-                if (event.getPointerId(idx) == lookPointerId) {
-                    val moved = hypot(event.getX(idx) - downLookX, event.getY(idx) - downLookY)
-                    val duration = event.eventTime - downTimestampMs
-                    if (moved < dp(16) && duration < 350L) {
-                        dispatchMenuClickAtViewCoords(GlfwCodes.MOUSE_BUTTON_LEFT, cursorViewX, cursorViewY)
+                if (isCancel || event.getPointerId(idx) == lookPointerId) {
+                    if (!isCancel) {
+                        val moved = hypot(event.getX(idx) - downLookX, event.getY(idx) - downLookY)
+                        val duration = event.eventTime - downTimestampMs
+                        if (moved < dp(16) && duration < 350L) {
+                            dispatchMenuClickAtViewCoords(GlfwCodes.MOUSE_BUTTON_LEFT, cursorViewX, cursorViewY)
+                        }
                     }
                     lookPointerId = MotionEvent.INVALID_POINTER_ID
                 }
@@ -786,13 +874,14 @@ class ControlOverlayView(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
                 val idx = event.actionIndex
-                if (event.getPointerId(idx) == lookPointerId) {
+                if (isCancel || event.getPointerId(idx) == lookPointerId) {
                     removeCallbacks(tapHoldMineRunnable)
                     if (tapHoldMiningActive) {
                         tapHoldMiningActive = false
                         sink.sendMouseButton(GlfwCodes.MOUSE_BUTTON_LEFT, false)
-                    } else {
+                    } else if (!isCancel) {
                         val moved = hypot(event.getX(idx) - downLookX, event.getY(idx) - downLookY)
                         val duration = event.eventTime - downTimestampMs
                         if (moved < dp(14) && duration < 240L) {
@@ -809,39 +898,28 @@ class ControlOverlayView(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildControls() {
-        // ---- Menu-mode minimal floating buttons ----
+        // ---- Child #0: Dedicated full-screen background touch/camera surface for true multi-touch ----
+        touchSurfaceView = View(context).apply {
+            isClickable = true
+            isFocusable = false
+            setOnTouchListener { _, ev -> handleBackgroundTouch(ev) }
+        }
+        addView(touchSurfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // ---- Menu-mode ultra-clean MCBE floating buttons (ESC, Keyboard, Control Hub) ----
         menuEscBtn = McpeIconButtonView(context, ControlIconKind.PAUSE) { v, ev ->
             handleMomentaryKey(v, ev, GlfwCodes.KEY_ESCAPE)
         }
         menuImeBtn = McpeIconButtonView(context, ControlIconKind.KEYBOARD) { v, ev ->
             handleSimpleTap(v, ev) { onRequestChatIme() }
         }
-        menuMouseBtn = McpeIconButtonView(context, ControlIconKind.MOUSE) { v, ev ->
-            handleSimpleTap(v, ev) {
-                virtualMouseEnabled = !virtualMouseEnabled
-                v.isActivatedState = virtualMouseEnabled
-                if (virtualMouseEnabled && cursorViewX < 0f && width > 0 && height > 0) {
-                    cursorViewX = width * 0.5f
-                    cursorViewY = height * 0.5f
-                    dispatchCursorFromViewCoords(cursorViewX, cursorViewY)
-                }
-                updateVisibilityForCurrentMode()
-                invalidate()
-            }
-        }
         menuHubBtn = McpeIconButtonView(context, ControlIconKind.SETTINGS) { v, ev ->
             handleSimpleTap(v, ev) { openControlHub() }
-        }
-        menuTouchToggleBtn = McpeIconButtonView(context, ControlIconKind.GAMEPAD_MODE, labelText = "摇杆") { v, ev ->
-            handleSimpleTap(v, ev) {
-                showHudInMenu = true
-                onGrabStateChanged()
-            }
         }
         menuRightClickBtn = McpeIconButtonView(context, ControlIconKind.RIGHT_CLICK, labelText = "右键") { v, ev ->
             handleMouseButtonHold(v, ev, GlfwCodes.MOUSE_BUTTON_RIGHT, allowLookWhileHeld = false)
         }
-        menuViews.addAll(listOf(menuEscBtn, menuImeBtn, menuMouseBtn, menuTouchToggleBtn, menuHubBtn, menuRightClickBtn))
+        menuViews.addAll(listOf(menuEscBtn, menuImeBtn, menuHubBtn, menuRightClickBtn))
         menuViews.forEach { addView(it, LayoutParams(dp(40), dp(36))) }
 
         // ---- Gameplay-mode top-center MCPE utility strip ----
@@ -1016,38 +1094,70 @@ class ControlOverlayView(
     ) {
         onTouchActivity()
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                v.isPressedState = true
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = ev.actionIndex
+                val pid = ev.getPointerId(idx)
+                val sx = ev.getX(idx) + v.left
+                val sy = ev.getY(idx) + v.top
                 if (isAttack) {
-                    attackLookLastX = ev.rawX
-                    attackLookLastY = ev.rawY
+                    if (attackPointerId == MotionEvent.INVALID_POINTER_ID) {
+                        attackPointerId = pid
+                        attackLookLastX = sx
+                        attackLookLastY = sy
+                        v.isPressedState = true
+                        sink.sendMouseButton(mouseButton, true)
+                    }
                 } else {
-                    useLookLastX = ev.rawX
-                    useLookLastY = ev.rawY
+                    if (usePointerId == MotionEvent.INVALID_POINTER_ID) {
+                        usePointerId = pid
+                        useLookLastX = sx
+                        useLookLastY = sy
+                        v.isPressedState = true
+                        sink.sendMouseButton(mouseButton, true)
+                    }
                 }
-                sink.sendMouseButton(mouseButton, true)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (allowLookWhileHeld && layout.lookWhileInteracting && isGameGrabbed()) {
-                    val dx: Float
-                    val dy: Float
-                    if (isAttack) {
-                        dx = ev.rawX - attackLookLastX
-                        dy = ev.rawY - attackLookLastY
-                        attackLookLastX = ev.rawX
-                        attackLookLastY = ev.rawY
-                    } else {
-                        dx = ev.rawX - useLookLastX
-                        dy = ev.rawY - useLookLastY
-                        useLookLastX = ev.rawX
-                        useLookLastY = ev.rawY
+                    val targetId = if (isAttack) attackPointerId else usePointerId
+                    val idx = ev.findPointerIndex(targetId)
+                    if (idx >= 0) {
+                        val sx = ev.getX(idx) + v.left
+                        val sy = ev.getY(idx) + v.top
+                        val dx: Float
+                        val dy: Float
+                        if (isAttack) {
+                            dx = sx - attackLookLastX
+                            dy = sy - attackLookLastY
+                            attackLookLastX = sx
+                            attackLookLastY = sy
+                        } else {
+                            dx = sx - useLookLastX
+                            dy = sy - useLookLastY
+                            useLookLastX = sx
+                            useLookLastY = sy
+                        }
+                        sendLookDeltaFromViewDelta(dx, dy)
                     }
-                    sendLookDeltaFromViewDelta(dx, dy)
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                v.isPressedState = false
-                sink.sendMouseButton(mouseButton, false)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val isCancel = ev.actionMasked == MotionEvent.ACTION_CANCEL
+                val idx = ev.actionIndex
+                val pid = ev.getPointerId(idx)
+                if (isAttack) {
+                    if (isCancel || pid == attackPointerId) {
+                        attackPointerId = MotionEvent.INVALID_POINTER_ID
+                        v.isPressedState = false
+                        sink.sendMouseButton(mouseButton, false)
+                    }
+                } else {
+                    if (isCancel || pid == usePointerId) {
+                        usePointerId = MotionEvent.INVALID_POINTER_ID
+                        v.isPressedState = false
+                        sink.sendMouseButton(mouseButton, false)
+                    }
+                }
             }
         }
     }

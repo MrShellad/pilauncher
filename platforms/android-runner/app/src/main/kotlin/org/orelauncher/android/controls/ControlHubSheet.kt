@@ -31,7 +31,11 @@ import kotlin.math.roundToInt
 class ControlHubSheet(
     context: Context,
     initialLayout: ControlLayout,
+    initialVirtualMouse: Boolean = false,
+    initialPreviewHudInMenu: Boolean = false,
     private val onLayoutChanged: (ControlLayout) -> Unit,
+    private val onVirtualMouseChanged: (Boolean) -> Unit = {},
+    private val onPreviewHudInMenuChanged: (Boolean) -> Unit = {},
     private val onOpenLayoutEditor: () -> Unit,
     private val onDismiss: () -> Unit,
 ) : FrameLayout(context) {
@@ -206,6 +210,16 @@ class ControlHubSheet(
         body.addView(
             makeToggleRow("显示触控诊断浮条 (SDL / 抓鼠 / 坐标)", currentLayout.showInputDiagnostics) { checked ->
                 updateLayout { it.copy(showInputDiagnostics = checked) }
+            },
+        )
+        body.addView(
+            makeToggleRow("在菜单启用虚拟鼠标指针 (兼容特殊模组)", initialVirtualMouse) { checked ->
+                onVirtualMouseChanged(checked)
+            },
+        )
+        body.addView(
+            makeToggleRow("在主菜单预览 MCBE 虚拟按键", initialPreviewHudInMenu) { checked ->
+                onPreviewHudInMenuChanged(checked)
             },
         )
 
