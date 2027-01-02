@@ -27,22 +27,17 @@ import {
 import type { PublicSitePayload, ReleaseArtifactDto, ReleaseDto } from "@/lib/types";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { formatBytes } from "@/lib/api";
+import { detectClientOs, type DetectedClientOs } from "@/lib/platform";
 import { releaseToTimelineEntry } from "@/lib/timeline";
-
-function detectClientOs(): string {
-  if (typeof navigator === "undefined") return "windows";
-  const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("iphone") || ua.includes("ipad") || ua.includes("ipod")) return "ios";
-  if (ua.includes("android")) return "android";
-  if (ua.includes("mac os") || ua.includes("macintosh")) return "macos";
-  if (ua.includes("linux") || ua.includes("steamos")) return "linux";
-  return "windows";
-}
+import { DEFAULT_LOCALE, localizePath, type Locale } from "@/i18n/config";
+import { getMessages } from "@/i18n/messages";
 
 function osLabel(os: string): string {
   switch (os.toLowerCase()) {
     case "windows":
       return "Windows";
+    case "steam_deck":
+      return "Steam Deck";
     case "linux":
       return "Linux";
     case "macos":
@@ -54,15 +49,25 @@ function osLabel(os: string): string {
   }
 }
 
+function formatIsoDate(iso?: string | null): string | null {
+  if (!iso || iso.length < 10) return null;
+  return iso.slice(0, 10);
+}
+
 export function HomeShowcase({
   data,
   releases,
+  initialOs = "windows",
+  locale = DEFAULT_LOCALE,
 }: {
   data: PublicSitePayload;
   releases: ReleaseDto[];
+  initialOs?: DetectedClientOs;
+  locale?: Locale;
 }) {
   const { site, latest_release, summary } = data;
-  const [detectedOs, setDetectedOs] = useState("windows");
+  const messages = getMessages(locale);
+  const [detectedOs, setDetectedOs] = useState<DetectedClientOs>(initialOs);
   const [activeShot, setActiveShot] = useState(0);
 
   useEffect(() => {
@@ -72,12 +77,45 @@ export function HomeShowcase({
   const recommendedArtifact: ReleaseArtifactDto | null = useMemo(() => {
     if (detectedOs === "ios") return null;
     if (!latest_release || latest_release.artifacts.length === 0) return null;
+    if (detectedOs === "steam_deck") {
+      return (
+        latest_release.artifacts.find((a) => a.os.toLowerCase() === "steam_deck") ||
+        latest_release.artifacts.find((a) => a.os.toLowerCase() === "linux") ||
+        latest_release.artifacts.find((a) => a.is_recommended) ||
+        latest_release.artifacts[0]
+      );
+    }
     return (
       latest_release.artifacts.find((a) => a.os.toLowerCase() === detectedOs) ||
       latest_release.artifacts.find((a) => a.is_recommended) ||
       latest_release.artifacts[0]
     );
   }, [latest_release, detectedOs]);
+
+  const heroPlatformOs = useMemo(() => {
+    if (!recommendedArtifact) return detectedOs === "ios" ? "universal" : detectedOs;
+    if (detectedOs === "steam_deck" && recommendedArtifact.os.toLowerCase() === "linux") {
+      return "steam_deck";
+    }
+    return recommendedArtifact.os;
+  }, [recommendedArtifact, detectedOs]);
+
+  const lastUpdatedDate = useMemo(() => {
+    const candidates = [
+      recommendedArtifact?.created_at,
+      latest_release?.published_at,
+      latest_release?.created_at,
+    ].filter((value): value is string => Boolean(value));
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.localeCompare(a));
+    return formatIsoDate(candidates[0]);
+  }, [recommendedArtifact, latest_release]);
+
+  const downloadHref = localizePath("/download", locale);
+  const changelogHref = localizePath("/changelog", locale);
+  const announcementHref = site.announcement_url
+    ? localizePath(site.announcement_url, locale)
+    : "";
 
   const timelineEntries = useMemo(
     () =>
@@ -86,18 +124,19 @@ export function HomeShowcase({
           rel,
           rel.artifacts.length > 0 ? (
             <OreButton
-              href="/download"
+              href={downloadHref}
               size="sm"
               variant={rel.is_latest ? "primary" : "secondary"}
               className="min-w-[132px]"
             >
               <Download className="w-3.5 h-3.5" />
-              获取 v{rel.version}
+              {messages.home.getVersion(rel.version)}
             </OreButton>
-          ) : undefined
+          ) : undefined,
+          locale
         )
       ),
-    [releases]
+    [releases, downloadHref, locale, messages]
   );
 
   const shots = site.screenshots.length > 0 ? site.screenshots : [];
@@ -110,16 +149,16 @@ export function HomeShowcase({
           {site.announcement_enabled && site.announcement_text && (
             <OreCalloutBanner
               tone="success"
-              title="最新公告"
+              title={messages.home.latestAnnouncement}
               action={
-                site.announcement_url ? (
+                announcementHref ? (
                   <OreButton
-                    href={site.announcement_url}
+                    href={announcementHref}
                     size="sm"
                     variant="secondary"
                     className="min-w-[104px]"
                   >
-                    查看详情
+                    {messages.home.viewDetails}
                   </OreButton>
                 ) : null
               }
@@ -129,9 +168,9 @@ export function HomeShowcase({
           )}
 
           {/* Centered Editorial Hero with Project 3D Voxel Hero Logo */}
-          <div className="max-w-3xl mx-auto text-center space-y-5 pt-2">
-            {/* Project Hero Logo */}
-            <div className="flex justify-center pb-1">
+          <div className="max-w-3xl mx-auto text-center space-y-5">
+            {/* Project Hero Logo with generous vertical breathing room */}
+            <div className="flex justify-center pt-8 pb-5 sm:pt-12 sm:pb-8">
               <img
                 src="/brand/hero-logo.png"
                 alt={`${site.site_name} Hero Logo`}
@@ -147,7 +186,7 @@ export function HomeShowcase({
                 {latest_release ? `v${latest_release.version}` : "Alpha"}
               </OreTag>
               <OreTag tone="neutral">{site.license_name}</OreTag>
-              <OreTag tone="realms">Steam Deck · 手柄原生闭环</OreTag>
+              <OreTag tone="realms">{messages.home.steamDeckTag}</OreTag>
             </div>
 
             <h1
@@ -164,27 +203,98 @@ export function HomeShowcase({
               {site.hero_subtitle}
             </p>
 
-            {/* Strictly Equal-Width 3-Column OreUI CTA Grid */}
-            <div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2">
+            {/* Standalone Purple Hero Download CTA + Last Updated Date + Secondary Row */}
+            <div className="max-w-lg mx-auto pt-2 space-y-4">
+              <div className="space-y-2.5">
                 {recommendedArtifact ? (
                   <OreButton
                     href={`/dl/${recommendedArtifact.id}`}
-                    size="lg"
-                    variant="primary"
+                    size="hero"
+                    variant="realms"
                     fullWidth
                   >
-                    <Download className="w-4 h-4 shrink-0" />
-                    下载 {osLabel(recommendedArtifact.os)} 版
+                    <PlatformIcon os={heroPlatformOs} size={22} colored={false} />
+                    {messages.home.downloadForOs(osLabel(heroPlatformOs))}
                   </OreButton>
                 ) : (
-                  <OreButton href="/download" size="lg" variant="primary" fullWidth>
-                    <Download className="w-4 h-4 shrink-0" />
-                    前往下载中心
+                  <OreButton href={downloadHref} size="hero" variant="realms" fullWidth>
+                    <PlatformIcon
+                      os={detectedOs === "ios" ? "universal" : detectedOs}
+                      size={22}
+                      colored={false}
+                    />
+                    {messages.home.goToDownloads}
                   </OreButton>
                 )}
-                <OreButton href="/download" size="lg" variant="secondary" fullWidth>
-                  全部平台包体
+
+                <div
+                  className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#e6e8eb] font-mono"
+                  style={{ textShadow: "0 1px 4px rgba(0,0,0,0.85)" }}
+                >
+                  {recommendedArtifact ? (
+                    <>
+                      <span>
+                        {osLabel(heroPlatformOs)} {recommendedArtifact.arch} ·{" "}
+                        {formatBytes(recommendedArtifact.file_size, messages.download.unknownSize)}
+                      </span>
+                      {lastUpdatedDate && (
+                        <>
+                          <span aria-hidden="true" className="text-[#8c8d90]">
+                            ·
+                          </span>
+                          <span>{messages.home.lastUpdated(lastUpdatedDate)}</span>
+                        </>
+                      )}
+                      {(heroPlatformOs === "linux" || heroPlatformOs === "steam_deck") && (
+                        <>
+                          <span aria-hidden="true" className="text-[#8c8d90]">
+                            ·
+                          </span>
+                          <a
+                            href="/pilauncher.flatpakrepo"
+                            className="text-[#ac90f3] hover:text-white underline underline-offset-4 transition-colors"
+                          >
+                            {messages.download.flatpakRepoDownload}
+                          </a>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {detectedOs === "ios"
+                          ? messages.home.supportedPlatformsIos
+                          : messages.home.supportedPlatformsFallback}
+                      </span>
+                      {lastUpdatedDate && (
+                        <>
+                          <span aria-hidden="true" className="text-[#8c8d90]">
+                            ·
+                          </span>
+                          <span>{messages.home.lastUpdated(lastUpdatedDate)}</span>
+                        </>
+                      )}
+                      {(heroPlatformOs === "linux" || heroPlatformOs === "steam_deck") && (
+                        <>
+                          <span aria-hidden="true" className="text-[#8c8d90]">
+                            ·
+                          </span>
+                          <a
+                            href="/pilauncher.flatpakrepo"
+                            className="text-[#ac90f3] hover:text-white underline underline-offset-4 transition-colors"
+                          >
+                            {messages.download.flatpakRepoDownload}
+                          </a>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <OreButton href={downloadHref} size="lg" variant="secondary" fullWidth>
+                  {messages.home.allPlatforms}
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </OreButton>
                 <OreButton
@@ -196,25 +306,9 @@ export function HomeShowcase({
                   fullWidth
                 >
                   <Github className="w-4 h-4 shrink-0" />
-                  GitHub 源码
+                  {messages.home.githubSource}
                 </OreButton>
               </div>
-              {recommendedArtifact ? (
-                <div
-                  className="mt-2.5 text-xs text-[#d0d1d4] font-mono"
-                  style={{ textShadow: "0 1px 4px rgba(0,0,0,0.8)" }}
-                >
-                  当前推荐：{osLabel(recommendedArtifact.os)} {recommendedArtifact.arch} ·{" "}
-                  {formatBytes(recommendedArtifact.file_size)} · SHA-256 校验就绪
-                </div>
-              ) : detectedOs === "ios" ? (
-                <div
-                  className="mt-2.5 text-xs text-[#d0d1d4]"
-                  style={{ textShadow: "0 1px 4px rgba(0,0,0,0.8)" }}
-                >
-                  当前支持 Windows、Linux / Steam Deck、macOS 与 Android 平台
-                </div>
-              ) : null}
             </div>
           </div>
 
@@ -250,7 +344,7 @@ export function HomeShowcase({
                   <div className="hidden sm:flex items-center gap-2 text-[#b1b2b5]">
                     <OreKeycap>LB</OreKeycap>
                     <OreKeycap>RB</OreKeycap>
-                    <span>切换界面预览</span>
+                    <span>{messages.home.switchPreviewHint}</span>
                   </div>
                 </div>
 
@@ -299,20 +393,20 @@ export function HomeShowcase({
       <section className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <OreCard surface="panel">
-            <div className="text-xs text-[#d0d1d4]">累计激活启动器</div>
+            <div className="text-xs text-[#d0d1d4]">{messages.home.totalActivations}</div>
             <div className="text-3xl font-mono text-[#a0e081] mt-1">
               <KineticCounter value={summary.total_activations} durationMs={550} />
             </div>
           </OreCard>
           <OreCard surface="panel">
-            <div className="text-xs text-[#d0d1d4]">官网累计下载</div>
+            <div className="text-xs text-[#d0d1d4]">{messages.home.totalDownloads}</div>
             <div className="text-3xl font-mono text-[#8cb3ff] mt-1">
               <KineticCounter value={summary.total_downloads} durationMs={550} />
             </div>
           </OreCard>
           <OreCard surface="panel" className="flex items-center justify-between">
             <div>
-              <div className="text-xs text-[#d0d1d4]">当前最新发布版本</div>
+              <div className="text-xs text-[#d0d1d4]">{messages.home.latestRelease}</div>
               <div className="text-2xl sm:text-3xl font-mono text-[#ffe866] mt-1 truncate">
                 {latest_release ? `v${latest_release.version}` : "Alpha"}
               </div>
@@ -327,7 +421,7 @@ export function HomeShowcase({
       {/* Core Features Grid */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
         <h2 className="text-2xl sm:text-3xl font-semibold text-white">
-          核心特性与跨平台能力
+          {messages.home.coreFeaturesTitle}
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -360,11 +454,11 @@ export function HomeShowcase({
         <OreDivider />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-2xl sm:text-3xl font-semibold text-white">
-            更新日志时间轴
+            {messages.home.changelogSectionTitle}
           </h2>
-          <OreButton href="/changelog" size="md" variant="secondary" className="min-w-[168px]">
+          <OreButton href={changelogHref} size="md" variant="secondary" className="min-w-[168px]">
             <History className="w-4 h-4" />
-            查看完整时间轴
+            {messages.home.viewFullTimeline}
           </OreButton>
         </div>
 
@@ -375,7 +469,9 @@ export function HomeShowcase({
       {site.faqs.length > 0 && (
         <section className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
           <OreDivider />
-          <h2 className="text-2xl sm:text-3xl font-semibold text-white">常见问题</h2>
+          <h2 className="text-2xl sm:text-3xl font-semibold text-white">
+            {messages.home.faqSectionTitle}
+          </h2>
           <OreAccordion items={site.faqs} />
         </section>
       )}

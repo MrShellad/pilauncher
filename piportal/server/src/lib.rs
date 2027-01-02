@@ -40,6 +40,7 @@ pub fn build_router(state: AppState) -> Router {
             header::CONTENT_TYPE,
             header::AUTHORIZATION,
             header::ACCEPT,
+            header::HeaderName::from_static("x-api-key"),
         ])
         .allow_credentials(true);
 
@@ -50,6 +51,9 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::public::router())
         .merge(routes::client::router())
         .merge(routes::admin::router(max_upload))
+        .merge(routes::security::router())
+        .merge(routes::webhooks::router())
+        .merge(routes::ops::router())
         .layer(CompressionLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())

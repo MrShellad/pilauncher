@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @source "../../../ore-ui-web/src";
 @import "../../../ore-ui-web/src/styles/tokens.css";
+@import "../../../ore-ui-web/src/styles/buttons.css";
+@import "../../../ore-ui-web/src/styles/controls.css";
 @import "../../../ore-ui-web/src/styles/motion.css";
 
 @font-face {

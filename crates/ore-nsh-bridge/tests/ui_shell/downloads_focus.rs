@@ -346,10 +346,8 @@ fn downloads_page_toolbar_select_dropdown_and_search_dialog_work_with_focus_navi
         "Gamepad navigation on DownloadsPage must reveal InputLegend"
     );
 
-    // Move Right across `模组` -> `光影包` -> `材质包` -> `排序方式` Select, open dropdown, trap tabs, select `最近更新`.
-    for _ in 0..3 {
-        send_pad(&mut app, NavAction::Right)?;
-    }
+    // Move Right from group-focused `模组/光影包/材质包` SegmentedControl -> `排序方式` Select, open dropdown, trap tabs, select `最近更新`.
+    send_pad(&mut app, NavAction::Right)?;
     send_pad(&mut app, NavAction::Confirm)?;
     tick_ms(&mut app, 80)?;
     assert!(
@@ -1096,11 +1094,9 @@ fn downloads_page_switches_between_modrinth_and_curseforge_providers_via_gamepad
         "DownloadsPage must show `资源平台` Select when both Modrinth and CurseForge are registered"
     );
 
-    // Wake focus on `模组` -> Right x3 moves across `光影包` -> `材质包` -> `资源平台` Select.
+    // Wake focus on group-focused `模组/光影包/材质包` SegmentedControl -> Right moves directly to `资源平台` Select.
     send_pad(&mut app, NavAction::Down)?;
-    for _ in 0..3 {
-        send_pad(&mut app, NavAction::Right)?;
-    }
+    send_pad(&mut app, NavAction::Right)?;
     send_pad(&mut app, NavAction::Confirm)?;
     tick_ms(&mut app, 80)?;
     assert!(

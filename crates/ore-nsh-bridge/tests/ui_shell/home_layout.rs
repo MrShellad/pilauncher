@@ -389,15 +389,45 @@ fn wardrobe_subpage_previews_skins_and_capes_with_dynamic_save_and_cancel_bar() 
                 || t.contains("右转")
                 || t.contains("外层：")
                 || t.contains("姿势：")
+                || t.contains("正面预览")
+                || t.contains("背面预览")
         }),
-        "Wardrobe preview stage must not render camera/pose control buttons"
+        "Wardrobe preview stage must not render camera/pose control buttons or facing toggle pill"
     );
     assert!(
         initial_texts.contains(&"皮肤 (1)") && initial_texts.contains(&"披风 (2)"),
         "Wardrobe tab counters must reflect the player's real skin count (excluding official defaults) and owned cape count (excluding the remove-cape card), got: {initial_texts:?}"
     );
+    assert!(
+        initial_texts.contains(&"导入本地皮肤"),
+        "Wardrobe My Skins section must include the inline Import Local Skin card"
+    );
 
-    // Verify square layered DetailedCard geometry & aligned row baseline.
+    // Verify pixel-exact bottom edge alignment between the left dock and the right wardrobe sheet.
+    let left_dock = app
+        .screen()
+        .layout("id:wardrobe.left_dock")?
+        .ok_or("missing left wardrobe dock")?;
+    let right_sheet = app
+        .screen()
+        .layout("id:wardrobe.right_sheet")?
+        .ok_or("missing right wardrobe sheet")?;
+    let left_bottom = left_dock.bounds.origin.y.0 + left_dock.bounds.size.height.0;
+    let right_bottom = right_sheet.bounds.origin.y.0 + right_sheet.bounds.size.height.0;
+    assert!(
+        (left_bottom - right_bottom).abs() <= 0.5,
+        "left dock bottom ({left_bottom:.1}pt) must align pixel-for-pixel with right sheet bottom ({right_bottom:.1}pt)"
+    );
+
+    // Verify square layered DetailedCard geometry, inline import card alignment & aligned row baseline.
+    let import_card = press_bounds(&app, "label:导入本地皮肤卡片")?;
+    let current_skin_card = press_bounds(&app, "label:皮肤卡片：当前皮肤（预览中）（当前穿戴）")?;
+    assert!(
+        (import_card.origin.y.0 - current_skin_card.origin.y.0).abs() <= 1.0
+            && (import_card.size.height.0 - current_skin_card.size.height.0).abs() <= 1.0,
+        "inline Import Local Skin card must align on the exact same row and height as My Skins cards"
+    );
+
     let steve_card = press_bounds(&app, "label:皮肤卡片：Steve")?;
     let alex_card = press_bounds(&app, "label:皮肤卡片：Alex")?;
     assert!(
@@ -417,12 +447,19 @@ fn wardrobe_subpage_previews_skins_and_capes_with_dynamic_save_and_cancel_bar() 
     );
     assert!(
         !initial_texts.iter().any(|t| t.contains("待保存变更")),
-        "dynamic Save/Cancel footer must stay hidden before any preview change"
+        "fixed left dock must stay in synced state before any preview change"
     );
 
-    // Previewing another official universal skin card updates draft preview ONLY and reveals Save / Cancel footer.
+    // Previewing another official universal skin card updates draft preview ONLY, reveals Save/Cancel
+    // inside the fixed-height left dock, and causes ZERO layout shift on the right card grid.
     app.press("text:Alex")?;
     app.settle();
+    let steve_card_after_preview = press_bounds(&app, "label:皮肤卡片：Steve")?;
+    assert!(
+        (steve_card.origin.y.0 - steve_card_after_preview.origin.y.0).abs() <= 0.5
+            && (steve_card.size.height.0 - steve_card_after_preview.size.height.0).abs() <= 0.5,
+        "switching left dock into pending Save/Cancel state must cause zero layout shift on right skin grid"
+    );
     let after_skin_preview = app.screen().texts();
     assert!(
         after_skin_preview.iter().any(|t| t.contains("待保存变更"))
@@ -431,15 +468,24 @@ fn wardrobe_subpage_previews_skins_and_capes_with_dynamic_save_and_cancel_bar() 
         "previewing a different skin card must dynamically reveal Save and Cancel buttons"
     );
 
-    // Switch SegmentedControl to "披风" tab and preview another cape card.
-    app.press("text:披风 (2)")?;
+    // Switch SegmentedControl to "披风" tab via trigger (RT / PageDown) without moving focus
+    // into the top toolbar, and verify pressing Up from the top grid row never enters the toolbar.
+    app.press_keys(&["pagedown"])?;
     app.settle();
     let cape_texts = app.screen().texts();
     assert!(
         cape_texts.iter().any(|t| t.contains("迁移者披风"))
             && cape_texts.iter().any(|t| t.contains("樱花披风"))
             && cape_texts.iter().any(|t| t.contains("无披风")),
-        "Capes segment must render None + all owned Mojang cape cards"
+        "PageDown / RT trigger must switch directly to Capes tab without focusing the toolbar"
+    );
+    app.press_keys(&["up"])?;
+    app.settle();
+    app.press_keys(&["enter"])?;
+    app.settle();
+    assert!(
+        app.screen().texts().iter().any(|t| t.contains("樱花披风")),
+        "pressing Up from the top cape row must stay inside the cape grid and never focus SegmentedControl or Refresh"
     );
 
     app.press("text:樱花披风")?;

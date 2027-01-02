@@ -55,6 +55,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let state = AppState {
+        admin_entry_code: Arc::new(std::sync::RwLock::new(config.admin_entry_code.clone())),
+        started_at: chrono::Utc::now(),
+        http_client: AppState::build_http_client(),
         config,
         pool,
         storage,

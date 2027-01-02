@@ -1,5 +1,12 @@
-import { PanResponder, Text, View, cleanup, signal } from "nsh";
-import { Button, ScrollArea, Tag } from "nsh-oreui";
+import { PanResponder, Text, View, cleanup, keymap, signal } from "nsh";
+import {
+  Button,
+  Keycap,
+  ScrollArea,
+  SegmentedControl,
+  SegmentedControlItem,
+  Tag,
+} from "nsh-oreui";
 import {
   accountsBridge,
   type AccountDto,
@@ -7,20 +14,28 @@ import {
   type WardrobeSkinDto,
   type WardrobeSnapshotDto,
 } from "../bridge";
-import { OreIcon } from "../components/OreIcon";
 import { Skin3DCanvas, cachedSkinAsset } from "../components/SkinShowcasePanel";
-import { FocusableSegmentedControl, useFocusScope, useFocusable } from "../focus";
+import {
+  activeButtonLayout,
+  activeGamepadGlyphStyle,
+  effectiveInputMode,
+  focusNodeById,
+  formatActionKeycap,
+  useFocusScope,
+  useFocusable,
+} from "../focus";
 import { t } from "../i18n";
 import type { SubpageHeaderConfig } from "../layout/AppShell";
 import type { LayoutMetrics } from "../layout/breakpoints";
 import { uiThemePalette } from "../layout/themePalette";
 import { TYPO } from "../layout/typography";
-import { pxBorder, rem, scaled } from "../layout/uiScale";
+import { pxBorder, scaled } from "../layout/uiScale";
 import { safeViewportSize } from "../layout/windowChrome";
 import {
   SectionDividerHeader,
   WARDROBE_SCOPE_ID,
   WardrobeCapeCard,
+  WardrobeImportSkinCard,
   WardrobeSkinCard,
   type WardrobeTabId,
   capeDisplayName,
@@ -44,17 +59,15 @@ export interface WardrobePageProps {
 }
 
 /**
- * Dedicated Bedrock-style Wardrobe subpage:
+ * Dedicated Bedrock-style Wardrobe subpage (Plan A — Open Stage + Right Wardrobe Sheet):
  * - Instant frame-0 render reusing HomePage's already-cached skin/cape + synchronous
  *   `accountsBridge.cachedWardrobe()`, followed by silent background refresh for missing assets.
- * - Left column: Interactive 3D Minecraft character preview stage (drag-to-orbit);
- *   Classic vs Slim arm geometry is determined automatically by the backend from each
- *   skin's PNG pixels.
- * - Right column: `SegmentedControl` switching between Skin Wardrobe ("皮肤") and Capes ("披风")
- *   square layered `DetailedCard` grids tiled seamlessly with centered media; focusing or clicking
- *   any card previews it immediately without pushing to Mojang.
- * - Dynamic bottom action bar: Appears only when preview differs from saved state, exposing
- *   explicit "取消" (revert preview) and "保存" (commit to Mojang / local wardrobe).
+ * - Left column: Open borderless 3D Minecraft character preview stage standing directly over
+ *   the launcher backdrop (drag-to-orbit) with a fixed-height zero-layout-shift bottom dock
+ *   that switches in place between synced status and full-width Save / Cancel actions.
+ * - Right column: Single-layer beveled wardrobe sheet with `SegmentedControl` ("皮肤" / "披风"),
+ *   first-slot inline "+ 导入本地皮肤" card in "我的皮肤", and square layered `DetailedCard` grids;
+ *   focusing or clicking any card previews immediately without mutating server state.
  */
 export function WardrobePage(props: WardrobePageProps) {
   const pal = () => uiThemePalette();
@@ -256,6 +269,17 @@ export function WardrobePage(props: WardrobePageProps) {
     autoRotate.set(false);
     yaw.set(next === "capes" ? 158 : -22);
     pitch.set(8);
+    // Keep keyboard/gamepad focus strictly inside the lower card grid when switching tabs via triggers.
+    const mode = effectiveInputMode();
+    if (mode === "keyboard" || mode === "gamepad") {
+      const targetId =
+        next === "skins"
+          ? "wardrobe.action.import"
+          : `wardrobe.cape.${snapshot()?.capes[0]?.id ?? "none"}`;
+      queueMicrotask(() => {
+        focusNodeById(WARDROBE_SCOPE_ID, targetId);
+      });
+    }
   };
 
   const previewSkin = (skin: WardrobeSkinDto) => {
@@ -366,35 +390,49 @@ export function WardrobePage(props: WardrobePageProps) {
     },
   });
 
+  // Scoped keyboard shortcuts matching trigger/action controls (never steals focus into the toolbar).
+  keymap.bind(
+    {
+      r: () => refreshWardrobeInBackground(true),
+      f5: () => refreshWardrobeInBackground(true),
+    },
+    { when: "notEditing" },
+  );
+
   useFocusScope({
     id: WARDROBE_SCOPE_ID,
-    defaultFocusId: "wardrobe.tab.skins",
+    defaultFocusId: "wardrobe.action.import",
     onBack: props.onBack,
-    legend: () =>
-      hasPendingChanges()
-        ? [
-            { action: "confirm", label: t("wardrobe.legend_select_preview") },
-            { action: "back", label: t("wardrobe.back_home") },
-          ]
-        : [
-            { action: "confirm", label: t("wardrobe.legend_preview") },
-            { action: "back", label: t("wardrobe.back_home") },
-          ],
+    onPrimaryAction: () => {
+      if (hasPendingChanges() && !saving()) {
+        handleSaveChanges();
+      }
+    },
+    onContextAction: () => {
+      refreshWardrobeInBackground(true);
+    },
+    onScroll: (dir) => {
+      switchTab(dir === "down" ? "capes" : "skins");
+    },
+    legend: () => {
+      const hints = [
+        {
+          action: "confirm" as const,
+          label: hasPendingChanges()
+            ? t("wardrobe.legend_select_preview")
+            : t("wardrobe.legend_preview"),
+        },
+        { action: "scroll_down" as const, label: t("wardrobe.legend_switch_tab") },
+        { action: "context_action" as const, label: t("common.refresh") },
+      ];
+      if (hasPendingChanges()) {
+        hints.push({ action: "primary_action" as const, label: t("common.save") });
+      }
+      hints.push({ action: "back" as const, label: t("wardrobe.back_home") });
+      return hints;
+    },
   });
 
-  const importSkinFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.action.import", {
-    onActivate: handleImportSkin,
-  });
-  const deleteSkinFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.action.delete_local", {
-    isDisabled: () => !(activeTab() === "skins" && Boolean(selectedSkinEntry()?.removable)),
-    onActivate: handleDeleteSelectedLocalSkin,
-  });
-  const refreshFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.action.refresh", {
-    onActivate: () => refreshWardrobeInBackground(true),
-  });
-  const manageAccountFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.action.accounts", {
-    onActivate: props.onOpenAccounts,
-  });
   const cancelChangesFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.footer.cancel", {
     isDisabled: () => !hasPendingChanges() || saving(),
     onActivate: handleCancelChanges,
@@ -404,11 +442,42 @@ export function WardrobePage(props: WardrobePageProps) {
     onActivate: handleSaveChanges,
   });
 
+  const showShortcutKeycaps = () => {
+    const mode = effectiveInputMode();
+    return mode === "gamepad" || mode === "keyboard";
+  };
+  const triggerPrevKeycap = () =>
+    formatActionKeycap(
+      "scroll_up",
+      effectiveInputMode(),
+      activeGamepadGlyphStyle(),
+      activeButtonLayout(),
+    );
+  const triggerNextKeycap = () =>
+    formatActionKeycap(
+      "scroll_down",
+      effectiveInputMode(),
+      activeGamepadGlyphStyle(),
+      activeButtonLayout(),
+    );
+  const refreshKeycap = () =>
+    effectiveInputMode() === "gamepad"
+      ? formatActionKeycap(
+          "context_action",
+          "gamepad",
+          activeGamepadGlyphStyle(),
+          activeButtonLayout(),
+        )
+      : "R";
+
   const leftPanelWidth = () => {
     const w = safeViewportSize(compact(), false, false).width;
-    if (compact()) return Math.round(Math.max(200, Math.min(280, w * 0.34)));
-    return Math.round(Math.max(300, Math.min(400, w * 0.33)));
+    if (compact()) return Math.round(Math.max(200, Math.min(264, w * 0.33)));
+    return Math.round(Math.max(300, Math.min(380, w * 0.31)));
   };
+
+  // Fixed left-column bottom dock height guarantees Zero Layout Shift when previewing changes.
+  const leftDockHeight = () => (compact() ? scaled(74) : scaled(116));
 
   // Compute responsive column count & 1:1 square card side from real measured inner width.
   const gridGap = () => scaled(12);
@@ -416,7 +485,7 @@ export function WardrobePage(props: WardrobePageProps) {
     const measured = measuredGridWidth();
     const fallback = Math.max(
       280,
-      safeViewportSize(compact(), false, false).width - leftPanelWidth() - 48 - scaled(32),
+      safeViewportSize(compact(), false, false).width - leftPanelWidth() - 44 - scaled(32),
     );
     return Math.max(240, (measured ?? fallback) - scaled(32) - 10);
   };
@@ -433,13 +502,67 @@ export function WardrobePage(props: WardrobePageProps) {
     return Math.max(scaled(136), Math.min(scaled(220), exact));
   };
   // Reserve exact DetailedCard info-strip heights so total rendered card stays 1:1 square.
-  const skinMediaHeight = () => Math.max(scaled(78), squareCardSide() - scaled(74));
-  const capeMediaHeight = () => Math.max(scaled(88), squareCardSide() - scaled(52));
+  const skinMediaHeight = () => Math.max(scaled(78), squareCardSide() - scaled(68));
+  const capeMediaHeight = () => Math.max(scaled(88), squareCardSide() - scaled(50));
 
   const mySkins = () => (snapshot()?.skins ?? []).filter((s) => s.source !== "builtin");
   const officialDefaultSkins = () =>
     (snapshot()?.skins ?? []).filter((s) => s.source === "builtin");
   const ownedCapes = () => (snapshot()?.capes ?? []).filter((c) => c.id !== "none");
+
+  const selectedCapeSummaryName = (): string => {
+    const cape = selectedCapeEntry();
+    return cape ? capeDisplayName(cape) : t("wardrobe.no_cape_fallback");
+  };
+
+  type MySkinSlot = { kind: "import" } | { kind: "skin"; skin: WardrobeSkinDto };
+
+  const renderMySkinRows = (items: readonly WardrobeSkinDto[]) => {
+    const cols = gridColumns();
+    const slots: MySkinSlot[] = [
+      { kind: "import" },
+      ...items.map((skin): MySkinSlot => ({ kind: "skin", skin })),
+    ];
+    const rows = chunkIntoRows(slots, cols);
+    return (
+      <View style={{ width: "100%", flexDirection: "column", gap: gridGap() }}>
+        {rows.map((row) => (
+          <View
+            style={{
+              width: "100%",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: gridGap(),
+            }}
+          >
+            {row.map((slot) =>
+              slot.kind === "import" ? (
+                <WardrobeImportSkinCard
+                  cardSide={squareCardSide}
+                  mediaHeight={skinMediaHeight}
+                  isLoading={importing}
+                  autoFocus={true}
+                  onImport={handleImportSkin}
+                />
+              ) : (
+                <WardrobeSkinCard
+                  skin={slot.skin}
+                  cardSide={squareCardSide}
+                  mediaHeight={skinMediaHeight}
+                  isPreviewing={() => draftSkinId() === slot.skin.id}
+                  isEquipped={() => snapshot()?.equippedSkinId === slot.skin.id}
+                  onPreview={() => previewSkin(slot.skin)}
+                />
+              ),
+            )}
+            {Array.from({ length: Math.max(0, cols - row.length) }).map(() => (
+              <View style={{ flex: 1, minWidth: 0 }} />
+            ))}
+          </View>
+        ))}
+      </View>
+    );
+  };
 
   const renderSkinRows = (items: readonly WardrobeSkinDto[]) => {
     const cols = gridColumns();
@@ -508,8 +631,17 @@ export function WardrobePage(props: WardrobePageProps) {
   };
 
   return (
-    <View class="flex-1 flex-row gap-4 px-4 pt-3 pb-4 w-full min-h-0">
-      {/* Left Column: 3D Character Preview Stage */}
+    <View
+      class="flex-1 flex-row w-full min-h-0"
+      style={{
+        gap: scaled(12),
+        paddingLeft: scaled(16),
+        paddingRight: scaled(16),
+        paddingTop: scaled(12),
+        paddingBottom: scaled(14),
+      }}
+    >
+      {/* Left Column: Open Borderless 3D Character Stage + Fixed-Height Zero-Layout-Shift Dock */}
       <View
         style={{
           width: leftPanelWidth(),
@@ -517,16 +649,17 @@ export function WardrobePage(props: WardrobePageProps) {
           flexShrink: 0,
           minHeight: 0,
           flexDirection: "column",
-          backgroundColor: pal().level1Bg,
-          borderWidth: pxBorder(2),
-          borderColor: pal().border,
-          padding: scaled(14),
+          justifyContent: "space-between",
+          backgroundColor: "transparent",
+          paddingTop: scaled(4),
+          paddingRight: scaled(4),
           gap: scaled(10),
         }}
       >
-        <View class="flex-row items-center justify-between gap-2 shrink-0">
-          <View class="flex-col" style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ ...TYPO.body, color: pal().textPrimary }}>
+        {/* Top Floating Identity Strip */}
+        <View class="flex-row items-start justify-between gap-2 shrink-0">
+          <View class="flex-col" style={{ flex: 1, minWidth: 0, gap: scaled(2) }}>
+            <Text class="truncate" style={{ ...TYPO.body, color: pal().textPrimary }}>
               {(() => {
                 const selected = selectedSkinEntry();
                 return selected
@@ -534,10 +667,12 @@ export function WardrobePage(props: WardrobePageProps) {
                   : t("wardrobe.current_skin_fallback");
               })()}
             </Text>
-            <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
-              {effectivePreviewSlim()
-                ? t("wardrobe.model_auto_slim")
-                : t("wardrobe.model_auto_classic")}
+            <Text class="truncate" style={{ ...TYPO.caption, color: pal().textMuted }}>
+              {`${
+                effectivePreviewSlim()
+                  ? t("wardrobe.model_auto_slim")
+                  : t("wardrobe.model_auto_classic")
+              } · ${selectedCapeSummaryName()}`}
             </Text>
           </View>
           <Tag
@@ -550,18 +685,17 @@ export function WardrobePage(props: WardrobePageProps) {
           />
         </View>
 
+        {/* Open 3D Preview Stage standing directly over BackdropStage */}
         <View
           {...stagePan.panHandlers}
           accessibilityLabel={t("wardrobe.stage_3d_a11y")}
           style={{
             flex: 1,
-            minHeight: compact() ? 150 : 300,
+            minHeight: compact() ? 130 : 260,
             width: "100%",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: pal().level2Bg,
-            borderWidth: pxBorder(2),
-            borderColor: pal().border,
+            backgroundColor: "transparent",
             cursor: "grab",
           }}
         >
@@ -584,10 +718,126 @@ export function WardrobePage(props: WardrobePageProps) {
             );
           })()}
         </View>
+
+        {/* Bottom Fixed-Height Zero-Layout-Shift Dock (Status <-> Full-Width Save / Cancel) */}
+        <View
+          testID="wardrobe.left_dock"
+          accessibilityLabel={t("wardrobe.pending_bar_a11y")}
+          style={{
+            width: "100%",
+            height: leftDockHeight(),
+            flexShrink: 0,
+            flexDirection: "column",
+            justifyContent: "flex-end",
+          }}
+        >
+          {hasPendingChanges() ? (
+            <View
+              style={{
+                width: "100%",
+                flexDirection: "column",
+                gap: scaled(6),
+              }}
+            >
+              <Text
+                class="truncate"
+                style={{ ...TYPO.caption, color: pal().textSecondary }}
+              >
+                {pendingChangeSummary()}
+              </Text>
+              {compact() ? (
+                <View class="flex-row items-center gap-2 w-full">
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Button
+                      {...cancelChangesFocus}
+                      variant="secondary"
+                      size="sm"
+                      fullWidth={true}
+                      isDisabled={saving()}
+                      onPress={handleCancelChanges}
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Button
+                      {...saveChangesFocus}
+                      variant="primary"
+                      size="sm"
+                      fullWidth={true}
+                      isLoading={saving()}
+                      onPress={handleSaveChanges}
+                    >
+                      {t("common.save")}
+                    </Button>
+                  </View>
+                </View>
+              ) : (
+                <View style={{ width: "100%", flexDirection: "column", gap: scaled(6) }}>
+                  <Button
+                    {...saveChangesFocus}
+                    variant="primary"
+                    size="sm"
+                    fullWidth={true}
+                    isLoading={saving()}
+                    onPress={handleSaveChanges}
+                  >
+                    {t("common.save")}
+                  </Button>
+                  <Button
+                    {...cancelChangesFocus}
+                    variant="secondary"
+                    size="sm"
+                    fullWidth={true}
+                    isDisabled={saving()}
+                    onPress={handleCancelChanges}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                </View>
+              )}
+            </View>
+          ) : (
+            <View
+              style={{
+                width: "100%",
+                flex: 1,
+                backgroundColor: pal().level2Bg,
+                borderWidth: pxBorder(2),
+                borderColor: pal().border,
+                paddingHorizontal: scaled(14),
+                paddingVertical: compact() ? scaled(8) : scaled(12),
+                flexDirection: "column",
+                justifyContent: "center",
+                gap: scaled(4),
+              }}
+            >
+              <View class="flex-row items-center justify-between gap-2 w-full">
+                <Text
+                  class="truncate"
+                  style={{ ...TYPO.meta, color: pal().textSecondary, flex: 1, minWidth: 0 }}
+                >
+                  {snapshot()?.isMicrosoft
+                    ? t("wardrobe.dock_synced_official")
+                    : t("wardrobe.dock_synced_local")}
+                </Text>
+                <Text style={{ ...TYPO.caption, color: "#78C257", flexShrink: 0 }}>
+                  {`● ${t("wardrobe.dock_status_active")}`}
+                </Text>
+              </View>
+              {!compact() ? (
+                <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
+                  {t("wardrobe.dock_idle_hint")}
+                </Text>
+              ) : null}
+            </View>
+          )}
+        </View>
       </View>
 
-      {/* Right Column: Segmented Switch (皮肤 / 披风) + Square Layered Card Grid + Dynamic Save/Cancel Footer */}
+      {/* Right Column: Single-Layer Beveled Wardrobe Sheet (Zero Dynamic Bottom Footer) */}
       <View
+        testID="wardrobe.right_sheet"
         onLayout={(ev) => {
           const w = extractLayoutWidth(ev);
           if (w !== null && Math.abs((measuredGridWidth() ?? 0) - w) >= 2) {
@@ -605,7 +855,7 @@ export function WardrobePage(props: WardrobePageProps) {
           borderColor: pal().border,
         }}
       >
-        {/* Top Toolbar: SegmentedControl between 皮肤 and 披风 + Utility Actions */}
+        {/* Top Toolbar: Trigger-driven SegmentedControl + Shortcut-driven Utility Actions (excluded from 2D focus) */}
         <View
           style={{
             flexShrink: 0,
@@ -615,42 +865,47 @@ export function WardrobePage(props: WardrobePageProps) {
             flexWrap: "wrap",
             gap: scaled(10),
             paddingHorizontal: scaled(16),
-            paddingVertical: scaled(12),
+            paddingVertical: scaled(10),
             borderBottomWidth: pxBorder(2),
             borderColor: pal().border,
             backgroundColor: pal().sheetBg,
           }}
         >
-          <View style={{ width: scaled(240), flexShrink: 0 }}>
-            <FocusableSegmentedControl
-              scopeId={WARDROBE_SCOPE_ID}
-              groupId="wardrobe.tab"
-              size="sm"
-              value={activeTab}
-              accessibilityLabel={t("wardrobe.tabs_a11y")}
-              options={() => [
-                {
-                  value: "skins",
-                  label: t("wardrobe.tab_skins", { count: mySkins().length }),
-                  autoFocus: true,
-                },
-                {
-                  value: "capes",
-                  label: t("wardrobe.tab_capes", { count: ownedCapes().length }),
-                },
-              ]}
-              onChange={(value) => {
-                if (value === "skins" || value === "capes") {
-                  switchTab(value);
-                }
-              }}
-            />
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: scaled(8),
+              flexShrink: 0,
+            }}
+          >
+            {showShortcutKeycaps() ? <Keycap label={triggerPrevKeycap()} /> : null}
+            <View style={{ width: scaled(240), flexShrink: 0 }}>
+              <SegmentedControl
+                size="sm"
+                value={activeTab()}
+                accessibilityLabel={t("wardrobe.tabs_a11y")}
+                onChange={({ value }) => {
+                  if (value === "skins" || value === "capes") {
+                    switchTab(value);
+                  }
+                }}
+              >
+                <SegmentedControlItem focusable={false} value="skins">
+                  {t("wardrobe.tab_skins", { count: mySkins().length })}
+                </SegmentedControlItem>
+                <SegmentedControlItem focusable={false} value="capes">
+                  {t("wardrobe.tab_capes", { count: ownedCapes().length })}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </View>
+            {showShortcutKeycaps() ? <Keycap label={triggerNextKeycap()} /> : null}
           </View>
 
           <View class="flex-row items-center gap-2 shrink-0 flex-wrap">
             {activeTab() === "skins" && selectedSkinEntry()?.removable ? (
               <Button
-                {...deleteSkinFocus}
+                focusable={false}
                 variant="danger"
                 size="sm"
                 minWidth={92}
@@ -659,31 +914,20 @@ export function WardrobePage(props: WardrobePageProps) {
                 {t("wardrobe.remove_skin")}
               </Button>
             ) : null}
-            {activeTab() === "skins" ? (
-              <Button
-                {...importSkinFocus}
-                variant="secondary"
-                size="sm"
-                minWidth={104}
-                isLoading={importing()}
-                onPress={handleImportSkin}
-              >
-                {t("wardrobe.import_skin")}
-              </Button>
-            ) : null}
             <Button
-              {...refreshFocus}
+              focusable={false}
               variant="neutral"
               size="sm"
-              minWidth={76}
+              minWidth={showShortcutKeycaps() ? 104 : 76}
               isLoading={syncing()}
+              suffix={showShortcutKeycaps() ? <Keycap label={refreshKeycap()} /> : undefined}
               onPress={() => refreshWardrobeInBackground(true)}
             >
               {t("common.refresh")}
             </Button>
             {!snapshot()?.isMicrosoft ? (
               <Button
-                {...manageAccountFocus}
+                focusable={false}
                 variant="gold"
                 size="sm"
                 minWidth={112}
@@ -726,7 +970,7 @@ export function WardrobePage(props: WardrobePageProps) {
           </View>
         ) : null}
 
-        {/* Middle Scrollable Square Layered Card Grid */}
+        {/* Full-Height Scrollable Square Layered Card Grid */}
         <ScrollArea style={{ flex: 1, minHeight: 0, width: "100%" }}>
           <View
             style={{
@@ -738,22 +982,20 @@ export function WardrobePage(props: WardrobePageProps) {
           >
             {activeTab() === "skins" ? (
               <View style={{ width: "100%", flexDirection: "column", gap: scaled(14) }}>
-                {mySkins().length > 0 ? (
-                  <View style={{ width: "100%", flexDirection: "column", gap: scaled(10) }}>
-                    <SectionDividerHeader
-                      title={t("wardrobe.section_my_skins")}
-                      count={mySkins().length}
-                    />
-                    {renderSkinRows(mySkins())}
-                  </View>
-                ) : null}
+                <View style={{ width: "100%", flexDirection: "column", gap: scaled(10) }}>
+                  <SectionDividerHeader
+                    title={t("wardrobe.section_my_skins")}
+                    count={mySkins().length}
+                  />
+                  {renderMySkinRows(mySkins())}
+                </View>
 
                 {officialDefaultSkins().length > 0 ? (
                   <View style={{ width: "100%", flexDirection: "column", gap: scaled(10) }}>
                     <SectionDividerHeader
                       title={t("wardrobe.section_default_skins")}
                       count={officialDefaultSkins().length}
-                      withDivider={mySkins().length > 0}
+                      withDivider={true}
                     />
                     {renderSkinRows(officialDefaultSkins())}
                   </View>
@@ -780,62 +1022,6 @@ export function WardrobePage(props: WardrobePageProps) {
             )}
           </View>
         </ScrollArea>
-
-        {/* Dynamic Bottom Save / Cancel Action Bar (shown ONLY while preview differs from saved state) */}
-        {hasPendingChanges() ? (
-          <View
-            accessibilityLabel={t("wardrobe.pending_bar_a11y")}
-            style={{
-              flexShrink: 0,
-              width: "100%",
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: scaled(12),
-              paddingHorizontal: scaled(16),
-              paddingVertical: scaled(12),
-              backgroundColor: pal().sheetBg,
-              borderTopWidth: pxBorder(2),
-              borderColor: pal().border,
-            }}
-          >
-            <Text
-              style={{
-                ...TYPO.body,
-                color: pal().textPrimary,
-                flex: 1,
-                minWidth: 160,
-                fontSize: rem(1.4),
-              }}
-            >
-              {pendingChangeSummary()}
-            </Text>
-
-            <View class="flex-row items-center gap-2 shrink-0">
-              <Button
-                {...cancelChangesFocus}
-                variant="secondary"
-                size="md"
-                minWidth={104}
-                isDisabled={saving()}
-                onPress={handleCancelChanges}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                {...saveChangesFocus}
-                variant="primary"
-                size="md"
-                minWidth={120}
-                isLoading={saving()}
-                onPress={handleSaveChanges}
-              >
-                {t("common.save")}
-              </Button>
-            </View>
-          </View>
-        ) : null}
       </View>
     </View>
   );

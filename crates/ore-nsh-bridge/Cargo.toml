@@ -1,6 +1,6 @@
 [package]
 name = "ore-nsh-bridge"
-description = "NSH 0.11 native module bridge exposing ore-app-core to TSX UI with automatic TypeScript declarations."
+description = "NSH 0.12 native module bridge exposing ore-app-core to TSX UI with automatic TypeScript declarations."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

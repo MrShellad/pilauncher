@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
 import { fetchPublicReleasesServer, fetchPublicSiteServer } from "@/lib/api";
+import { buildSocialMetadata } from "@/lib/seo";
+import { getRequestLocale } from "@/i18n/server";
+import { getMessages } from "@/i18n/messages";
 import { DownloadCenter } from "@/components/public/DownloadCenter";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { site } = await fetchPublicSiteServer();
-  return {
-    title: `下载中心 — ${site.site_name}`,
-    description: `下载最新版 ${site.site_name}（Windows、Linux、Steam Deck、macOS、Android），提供 SHA-256 校验与完整更新日志。`,
-  };
+  const locale = await getRequestLocale();
+  const messages = getMessages(locale);
+  const { site, latest_release } = await fetchPublicSiteServer(locale);
+  return buildSocialMetadata({
+    site,
+    latestRelease: latest_release,
+    page: "download",
+    path: "/download",
+    locale,
+    title: messages.download.metaTitle(site.site_name),
+    description: messages.download.metaDescription(site.site_name),
+  });
 }
 
 export default async function DownloadPage() {
-  const releases = await fetchPublicReleasesServer();
-  return <DownloadCenter releases={releases} />;
+  const locale = await getRequestLocale();
+  const releases = await fetchPublicReleasesServer(locale);
+  return <DownloadCenter releases={releases} locale={locale} />;
 }

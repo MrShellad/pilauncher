@@ -1,0 +1,341 @@
+/* Responsive multi-row seamless 2px border grid for OreTabs when `gridClassName` is supplied */
+.ore-tabs--responsive-grid {
+  display: grid;
+  width: 100%;
+  align-items: stretch;
+  padding-left: var(--u);
+  padding-top: var(--u);
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab,
+.ore-tabs--responsive-grid > .ore-segmented-item {
+  margin-left: calc(var(--u) * -1);
+  margin-top: calc(var(--u) * -1);
+  height: 46px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab:first-child,
+.ore-tabs--responsive-grid > .ore-segmented-item:first-child {
+  margin-left: calc(var(--u) * -1);
+}
+
+.ore-tabs--responsive-grid > .ore-bedrock-tab[data-active="true"],
+.ore-tabs--responsive-grid > .ore-segmented-item[data-active="true"] {
+  height: 46px;
+  padding-top: 4px;
+  padding-bottom: 0;
+}
+
+.ore-segmented-item[data-active="true"] {
+  height: 42px;
+  padding-bottom: 0;
+  color: var(--ore-white);
+  background-color: var(--ore-green-50);
+  box-shadow:
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.24),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.18),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 0 rgba(255, 255, 255, 0.14);
+  z-index: 2;
+}
+
+.ore-segmented-item[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28%;
+  min-width: 18px;
+  height: 2px;
+  background: var(--ore-white);
+}
+
+/* ============================================================================
+ * 4. EXACT OREUI SWITCH (Bottom-aligned 26px track + 30px top-protruding thumb + I/O)
+ * ============================================================================ */
+
+.ore-switch {
+  position: relative;
+  width: 56px;
+  height: 30px;
+  display: inline-flex;
+  align-items: flex-end;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ore-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.ore-switch-track {
+  width: 56px;
+  height: 26px;
+  background: var(--ore-gray-50);
+  border: var(--u) solid var(--ore-gray-100);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  box-shadow: inset 0 0 0 var(--u) rgba(255, 255, 255, 0.18);
+  transition: background-color 120ms ease-out;
+}
+
+.ore-switch[aria-checked="true"] .ore-switch-track {
+  background: var(--ore-green-50);
+  box-shadow: inset 0 0 0 var(--u) rgba(255, 255, 255, 0.22);
+}
+
+.ore-switch-i {
+  width: 2px;
+  height: 10px;
+  background: var(--ore-white);
+  display: block;
+}
+
+.ore-switch-o {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ore-gray-90);
+  display: block;
+}
+
+.ore-switch-thumb {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  border: var(--u) solid var(--ore-gray-100);
+  background-color: var(--ore-gray-30);
+  box-shadow:
+    inset 0 -4px 0 0 var(--ore-gray-60),
+    inset 0 2px 0 0 rgba(255, 255, 255, 0.65),
+    inset 2px 0 0 0 rgba(255, 255, 255, 0.55),
+    inset -2px 0 0 0 rgba(255, 255, 255, 0.45),
+    inset 0 -6px 0 0 rgba(255, 255, 255, 0.45);
+}
+
+.ore-switch:hover:not(:disabled) .ore-switch-thumb {
+  background-color: var(--ore-gray-10);
+}
+
+/* ============================================================================
+ * 5. EXACT OREUI TEXTFIELD (4px recessed top shadow + #6cc349 caret)
+ * ============================================================================ */
+
+.ore-field-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px 6px;
+  font-family: var(--ore-font-body);
+  font-size: 14px;
+  color: var(--ore-white);
+  background: var(--ore-gray-80);
+  border: var(--u) solid var(--ore-gray-100);
+  box-shadow: inset 0 4px 0 var(--ore-gray-90);
+  caret-color: var(--ore-green-30);
+  outline: none;
+  border-radius: 0;
+}
+
+.ore-field-input::placeholder {
+  color: var(--ore-gray-40);
+}
+
+.ore-field-input:focus {
+  outline: var(--u) solid var(--ore-white);
+  outline-offset: 0px;
+}
+
+.ore-field-input[data-invalid="true"] {
+  border-color: var(--ore-red-50);
+  box-shadow: inset 0 4px 0 var(--ore-red-80);
+}
+
+/* ============================================================================
+ * 6. EXACT OREUI TINT TAGS (Compact borderless Bedrock tint pills)
+ * ============================================================================ */
+
+.ore-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+ * 7. EXACT OREUI CHECKBOX, 45° DIAMOND RADIO, SLIDER & KEYCAP
+ * ============================================================================ */
+
+.ore-checkbox-box {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--u) solid var(--ore-gray-100);
+  background: var(--ore-gray-50);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+
+.ore-checkbox-box[data-checked="true"] {
+  background: var(--ore-green-50);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), inset 0 -2px 0 var(--ore-green-70);
+}
+
+.ore-radio-diamond {
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  transform: rotate(45deg);
+  border: var(--u) solid var(--ore-gray-100);
+  background: var(--ore-gray-50);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ore-radio-diamond[data-checked="true"][data-tone="green"] {
+  background: var(--ore-green-50);
+}
+
+.ore-radio-diamond[data-checked="true"][data-tone="purple"] {
+  background: var(--ore-purple-50);
+}
+
+.ore-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px 3px;
+  font-family: var(--ore-font-pixel);
+  font-size: 12px;
+  color: var(--ore-gray-80);
+  background: var(--ore-gray-20);
+  border: var(--u) solid var(--ore-gray-90);
+  box-shadow:
+    inset 0 -3px 0 0 var(--ore-gray-40),
+    inset 0 2px 0 0 var(--ore-white);
+}
+
+/* ============================================================================
+ * 8. EXACT BEDROCK 1.27 3D SCROLLBAR + ZERO HORIZONTAL LAYOUT SHIFT
+ *
+ * - `overflow-y: scroll` + `scrollbar-gutter: stable` permanently reserves
+ *   the 16px scrollbar gutter so switching between short & tall pages/tabs
+ *   NEVER shifts left/centered layout horizontally.
+ * - `::-webkit-scrollbar` renders the exact 4px `#58585a` center rail + 16px
+ *   `#e6e8eb` 3D beveled pixel thumb with `#1e1e1f` 2px frame & 4px bottom lip.
+ * - Firefox fallback is scoped with `@supports not selector(::-webkit-scrollbar)`
+ *   so Chromium 121+ never overrides custom WebKit scrollbar rendering.
+ * ============================================================================ */
+
+/* Apply fixed desktop scrollbar gutter and 16px Bedrock scrollbar only on fine-pointer
+   (desktop mouse/trackpad) devices so mobile touch viewports keep full 100% width and native overlay scrolling. */
+@media (pointer: fine) {
+  html {
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    html,
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #d0d1d4 #1e1e1f;
+    }
+  }
+
+  *::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background:
+      linear-gradient(
+        to right,
+        transparent 0px,
+        transparent 6px,
+        var(--ore-gray-60) 6px,
+        var(--ore-gray-60) 10px,
+        transparent 10px,
+        transparent 16px
+      ),
+      var(--ore-gray-100);
+    border-left: var(--u) solid var(--ore-black);
+  }
+
+  *::-webkit-scrollbar-track:horizontal {
+    background:
+      linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 6px,
+        var(--ore-gray-60) 6px,
+        var(--ore-gray-60) 10px,
+        transparent 10px,
+        transparent 16px
+      ),
+      var(--ore-gray-100);
+    border-left: none;
+    border-top: var(--u) solid var(--ore-black);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--ore-gray-20);
+    border: var(--u) solid var(--ore-black);
+    border-radius: 0;
+    min-height: 44px;
+    box-shadow:
+      inset 0 -4px 0 0 var(--ore-gray-60),
+      inset 0 2px 0 0 var(--ore-white),
+      inset 2px 0 0 0 var(--ore-white),
+      inset -2px 0 0 0 rgba(255, 255, 255, 0.78);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ore-gray-10);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--ore-gray-30);
+    box-shadow:
+      inset 0 2px 0 0 rgba(255, 255, 255, 0.72),
+      inset 0 -2px 0 0 var(--ore-gray-60);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background-color: var(--ore-gray-100);
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+/* Prevent scroll-lock overlays (MUI ModalManager / Select / Popover) from adding compensatory
+   right padding when `html` already reserves a permanent scrollbar gutter. */
+body {
+  padding-right: 0 !important;
+}

@@ -1,0 +1,23 @@
+# Dependencies & Build Artifacts
+**/node_modules
+**/.next
+**/dist
+**/out
+server/target
+
+# Local Dev Data & Secrets
+server/data
+data
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+
+# VCS, Logs & IDE
+.git
+.gitignore
+*.log
+.DS_Store
+Thumbs.db

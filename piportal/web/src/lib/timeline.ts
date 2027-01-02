@@ -1,5 +1,7 @@
 import type { ReleaseDto } from "./types";
 import type { OreTimelineEntry, OreTagTone } from "@ore-ui";
+import type { Locale } from "@/i18n/config";
+import { getMessages } from "@/i18n/messages";
 
 export function parseChangelogBullets(markdown: string): string[] {
   return markdown
@@ -24,14 +26,20 @@ export function channelToTone(channel: string): OreTagTone {
 
 export function releaseToTimelineEntry(
   rel: ReleaseDto,
-  action?: React.ReactNode
+  action?: React.ReactNode,
+  locale: Locale = "zh-CN"
 ): OreTimelineEntry {
+  const messages = getMessages(locale);
   const totalDownloads = rel.artifacts.reduce((acc, a) => acc + (a.download_count || 0), 0);
   const platforms = Array.from(new Set(rel.artifacts.map((a) => a.os.toUpperCase()))).join(" / ");
   const meta =
     rel.artifacts.length > 0
-      ? `包含 ${rel.artifacts.length} 个平台包体 (${platforms}) · 累计下载 ${totalDownloads.toLocaleString()}`
-      : "里程碑记录（无独立二进制包体）";
+      ? messages.changelog.timelineMeta(
+          rel.artifacts.length,
+          platforms,
+          totalDownloads.toLocaleString(locale)
+        )
+      : messages.changelog.timelineMilestoneOnly;
 
   return {
     id: rel.id,

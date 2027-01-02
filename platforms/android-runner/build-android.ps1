@@ -6,7 +6,7 @@
        and copies static OreUI visual assets (`herologo`, `wallpaper/winter-parallax`).
     2. Cross-compiles `platforms/android-runner/rust-host/` to `aarch64-linux-android` using
        the local Android NDK LLVM toolchain and stages `libnsh.so` under `app/src/main/jniLibs/arm64-v8a/`.
-    3. Syncs NSH 0.11's `nsh-platform-android/java` runtime sources into `app/src/main/java/`.
+    3. Syncs NSH 0.12's `nsh-platform-android/java` runtime sources into `app/src/main/java/`.
     4. Invokes Gradle `assembleDebug` (unless `-SkipGradle` is specified).
 #>
 param(
@@ -172,7 +172,7 @@ if (-not $SkipRustBuild) {
     }
 }
 
-# 3. Sync NSH 0.11 Java runtime sources from Cargo checkout into app/src/main/java
+# 3. Sync NSH 0.12 Java runtime sources from Cargo checkout into app/src/main/java
 $nshCheckout = Get-ChildItem "$env:USERPROFILE\.cargo\git\checkouts\nsh-*\*\crates\nsh-platform-android\java" -Directory -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1

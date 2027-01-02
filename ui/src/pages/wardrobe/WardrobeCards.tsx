@@ -129,7 +129,7 @@ export function WardrobeSkinCard(props: WardrobeSkinCardProps) {
   const isSelected = () => props.isPreviewing();
   const isEquipped = () => props.isEquipped();
   const thumbSize = () =>
-    Math.min(scaled(72), Math.max(scaled(44), Math.round(props.mediaHeight() * 0.68)));
+    Math.min(scaled(96), Math.max(scaled(54), Math.round(props.mediaHeight() * 0.78)));
 
   return (
     <View
@@ -202,6 +202,85 @@ export function WardrobeSkinCard(props: WardrobeSkinCardProps) {
   );
 }
 
+export interface WardrobeImportSkinCardProps {
+  cardSide: () => number;
+  mediaHeight: () => number;
+  isLoading: () => boolean;
+  autoFocus?: boolean;
+  onImport: () => void;
+}
+
+/**
+ * First-slot Bedrock 1.27 `DetailedCard` inside "我的皮肤" for importing a local `.png` skin:
+ * - Shares exact square card geometry and vertical alignment with adjacent skin cards;
+ * - Keeps 2D gamepad spatial navigation right at the start of the skin grid.
+ */
+export function WardrobeImportSkinCard(props: WardrobeImportSkinCardProps) {
+  const pal = () => uiThemePalette();
+
+  const importFocus = useFocusable(WARDROBE_SCOPE_ID, "wardrobe.action.import", {
+    autoFocus: props.autoFocus,
+    isDisabled: props.isLoading,
+    onActivate: props.onImport,
+  });
+
+  const tileSize = () =>
+    Math.min(scaled(88), Math.max(scaled(52), Math.round(props.mediaHeight() * 0.72)));
+
+  return (
+    <View
+      style={{
+        flex: 1,
+        minWidth: 0,
+        height: props.cardSide(),
+        flexDirection: "column",
+      }}
+    >
+      <DetailedCard
+        {...importFocus}
+        title={
+          props.isLoading()
+            ? t("wardrobe.import_skin_card_loading")
+            : t("wardrobe.import_skin_card_title")
+        }
+        subtitle={t("wardrobe.import_skin_card_subtitle")}
+        isDisabled={props.isLoading()}
+        accessibilityLabel={t("wardrobe.import_skin_card_a11y")}
+        onPress={props.onImport}
+        media={
+          <View
+            style={{
+              width: "100%",
+              height: props.mediaHeight(),
+              backgroundColor: pal().level2Bg,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <View
+              style={{
+                width: tileSize(),
+                height: tileSize(),
+                borderWidth: pxBorder(2),
+                borderColor: pal().level1Highlight,
+                backgroundColor: pal().level1Bg,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <OreIcon
+                name="plus"
+                size={scaled(28)}
+                color={pal().textSecondary}
+              />
+            </View>
+          </View>
+        }
+      />
+    </View>
+  );
+}
+
 export interface WardrobeCapeCardProps {
   cape: WardrobeCapeDto;
   cardSide: () => number;
@@ -232,8 +311,8 @@ export function WardrobeCapeCard(props: WardrobeCapeCardProps) {
   const isSelected = () => props.isPreviewing();
   const isEquipped = () => props.isEquipped();
   const capeH = () =>
-    Math.min(scaled(96), Math.max(scaled(56), Math.round(props.mediaHeight() * 0.78)));
-  const capeW = () => Math.max(scaled(34), Math.round((capeH() * 10) / 16));
+    Math.min(scaled(104), Math.max(scaled(60), Math.round(props.mediaHeight() * 0.82)));
+  const capeW = () => Math.max(scaled(38), Math.round((capeH() * 10) / 16));
 
   return (
     <View
@@ -291,9 +370,23 @@ export function WardrobeCapeCard(props: WardrobeCapeCardProps) {
                     name: capeDisplayName(props.cape),
                   })}
                 />
+              ) : props.cape.id === "none" ? (
+                <View
+                  style={{
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: scaled(4),
+                  }}
+                >
+                  <OreIcon name="x" size={scaled(22)} color={pal().textMuted} />
+                  <Text style={{ ...TYPO.caption, color: pal().textMuted }}>
+                    {t("wardrobe.cape_unequip_hint")}
+                  </Text>
+                </View>
               ) : (
                 <OreIcon
-                  name={props.cape.id === "none" ? "x" : "sparkles"}
+                  name="sparkles"
                   size={scaled(22)}
                   color={pal().textMuted}
                 />

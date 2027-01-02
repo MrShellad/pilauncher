@@ -30,7 +30,14 @@ import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import MemoryOutlinedIcon from "@mui/icons-material/MemoryOutlined";
 import FeedbackOutlinedIcon from "@mui/icons-material/FeedbackOutlined";
+import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
+import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
+import WebhookOutlinedIcon from "@mui/icons-material/WebhookOutlined";
+import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
+import SecurityOutlinedIcon from "@mui/icons-material/SecurityOutlined";
+import VpnKeyOutlinedIcon from "@mui/icons-material/VpnKeyOutlined";
+import HistoryEduOutlinedIcon from "@mui/icons-material/HistoryEduOutlined";
 import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import MenuIcon from "@mui/icons-material/Menu";
@@ -104,6 +111,7 @@ const NAV_GROUPS = [
     group: "官网与分发",
     items: [
       { subPath: "/site", label: "网站与 SEO 管理", icon: LanguageOutlinedIcon },
+      { subPath: "/media", label: "官网媒体素材库", icon: PhotoLibraryOutlinedIcon },
       { subPath: "/releases", label: "包体上传与发布", icon: Inventory2OutlinedIcon },
     ],
   },
@@ -113,7 +121,18 @@ const NAV_GROUPS = [
       { subPath: "/telemetry", label: "下载与激活分析", icon: InsightsOutlinedIcon },
       { subPath: "/hardware", label: "硬件调查统计", icon: MemoryOutlinedIcon },
       { subPath: "/feedback", label: "用户反馈中心", icon: FeedbackOutlinedIcon },
+      { subPath: "/crashes", label: "崩溃日志聚合", icon: BugReportOutlinedIcon },
       { subPath: "/push", label: "客户端消息 PUSH", icon: NotificationsActiveOutlinedIcon },
+    ],
+  },
+  {
+    group: "安全与运维",
+    items: [
+      { subPath: "/security", label: "账号安全与会话", icon: SecurityOutlinedIcon },
+      { subPath: "/api-keys", label: "CI/CD 发版 Token", icon: VpnKeyOutlinedIcon },
+      { subPath: "/webhooks", label: "Webhook 运维告警", icon: WebhookOutlinedIcon },
+      { subPath: "/ops", label: "系统运维与备份", icon: StorageOutlinedIcon },
+      { subPath: "/audit", label: "操作审计日志", icon: HistoryEduOutlinedIcon },
     ],
   },
 ];

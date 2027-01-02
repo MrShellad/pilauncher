@@ -1,4 +1,4 @@
-//! NSH 0.11 native module bridge (**L4**) exporting `"ore/launcher"` to TSX.
+//! NSH 0.12 native module bridge (**L4**) exporting `"ore/launcher"` to TSX.
 //!
 //! This is the **only** backend crate permitted to depend on `nsh-core`. All domain
 //! logic lives in `ore-app-core` and is mapped here into minimal `JsObject` DTOs.

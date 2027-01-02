@@ -35,7 +35,9 @@ async fn setup_test_app() -> (axum::Router, tempfile::TempDir) {
         default_admin_username: "admin".to_owned(),
         default_admin_password: "TestPassword!123".to_owned(),
         admin_entry_code: "SecretDeployEntryCode2026".to_owned(),
+        admin_entry_file: dir.path().join("admin_entry_code.txt"),
         admin_entry_generated: false,
+        admin_entry_env_locked: false,
         session_ttl_hours: 24,
         max_upload_bytes: 10 * 1024 * 1024,
         cookie_secure: false,
@@ -44,6 +46,9 @@ async fn setup_test_app() -> (axum::Router, tempfile::TempDir) {
     let pool = init_pool_and_migrate(&config).await.unwrap();
     let storage = Arc::new(LocalDiskStorage::new(upload_dir).unwrap());
     let state = AppState {
+        admin_entry_code: Arc::new(std::sync::RwLock::new(config.admin_entry_code.clone())),
+        started_at: chrono::Utc::now(),
+        http_client: AppState::build_http_client(),
         config,
         pool,
         storage,
@@ -547,4 +552,423 @@ async fn full_portal_api_lifecycle() {
             .iter()
             .any(|r| r["id"] == sched_id)
     );
+
+    // 11. Multi-mirror downloads, staged rollout (0% -> 100%), and emergency yank
+    let mirror_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri(format!("/api/admin/artifacts/{art_id}/mirrors"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "mirrors": [
+                            {
+                                "id": "cn-cdn",
+                                "label": "国内加速镜像",
+                                "region": "cn",
+                                "url": "https://mirror.example.org/PiLauncher-0.2.0.zip",
+                                "priority": 10,
+                                "enabled": true
+                            }
+                        ]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mirror_res.status(), StatusCode::OK);
+
+    let mirror_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/dl/{art_id}?mirror=cn-cdn"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mirror_dl.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        mirror_dl.headers().get(header::LOCATION).unwrap(),
+        "https://mirror.example.org/PiLauncher-0.2.0.zip"
+    );
+
+    // Staged rollout 0% pauses auto-update for that release
+    let rollout_zero = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri(format!("/api/admin/releases/{sched_id}/rollout"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "rollout_percent": 0 }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rollout_zero.status(), StatusCode::OK);
+
+    let latest_paused = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/releases/latest?channel=beta&install_id=deck-rollout-user-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(json_body(latest_paused).await.is_null());
+
+    // Emergency yank hides release and blocks its downloads
+    let yank_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/admin/releases/{rel_id}/yank"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "reason": "发现高危启动崩溃，紧急撤回" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(yank_res.status(), StatusCode::OK);
+    let yank_json = json_body(yank_res).await;
+    assert_eq!(yank_json["status"], "yanked");
+    assert_eq!(yank_json["is_latest"], false);
+
+    let yanked_dl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/dl/{art_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(yanked_dl.status(), StatusCode::NOT_FOUND);
+
+    // 12. Scoped CI/CD API Key: create draft release succeeds, publish/security forbidden, revoke invalidates
+    let key_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/api-keys")
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "github-actions-ci",
+                        "scopes": ["releases:write", "artifacts:upload"],
+                        "expires_in_days": 30
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(key_res.status(), StatusCode::OK);
+    let key_json = json_body(key_res).await;
+    let key_id = key_json["key"]["id"].as_str().unwrap().to_owned();
+    let ci_token = key_json["plaintext_token"].as_str().unwrap().to_owned();
+    assert!(ci_token.starts_with("pip_ci_"));
+
+    let ci_draft = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/releases")
+                .header("x-api-key", &ci_token)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "version": "0.4.0-rc.1",
+                        "channel": "beta",
+                        "status": "draft",
+                        "title": "CI 自动构建草稿",
+                        "changelog_md": "- CI 自动上传",
+                        "is_latest": false
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ci_draft.status(), StatusCode::OK);
+    let ci_rel_id = json_body(ci_draft).await["id"].as_str().unwrap().to_owned();
+
+    // Missing `releases:publish` scope -> 403
+    let ci_publish_denied = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/admin/releases/{ci_rel_id}/publish-now"))
+                .header("x-api-key", &ci_token)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ci_publish_denied.status(), StatusCode::FORBIDDEN);
+
+    // Revoke key -> 401
+    let revoke_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/admin/api-keys/{key_id}/revoke"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoke_res.status(), StatusCode::NO_CONTENT);
+
+    let ci_after_revoke = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/releases")
+                .header("x-api-key", &ci_token)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ci_after_revoke.status(), StatusCode::UNAUTHORIZED);
+
+    // 13. Security: rotate entry code + list filtered audit logs
+    let rot_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/security/rotate-entry-code")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rot_res.status(), StatusCode::OK);
+    let new_code = json_body(rot_res).await["code"].as_str().unwrap().to_owned();
+    assert_ne!(new_code, "SecretDeployEntryCode2026");
+
+    let verify_new = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/internal/verify-entry?code={new_code}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(json_body(verify_new).await["valid"], true);
+
+    let audit_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/audit-logs?action=yank_release")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(audit_res.status(), StatusCode::OK);
+    let audit_json = json_body(audit_res).await;
+    assert_eq!(audit_json["total"], 1);
+
+    // 14. Crash reports: path username + token redaction, automatic fingerprint grouping & batch resolve
+    let crash_payload = json!({
+        "crash_type": "jvm_crash",
+        "title": "GLFW Vulkan context init failed",
+        "exception_class": "org.lwjgl.glfw.GLFWError",
+        "exit_code": -1073740791,
+        "stack_summary": "Error at C:\\Users\\secret_player\\AppData\\Roaming\\PiLauncher\\bin with eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc1234567890signature",
+        "install_id": "install-deck-10001",
+        "app_version": "0.2.0",
+        "os": "windows",
+        "arch": "x64",
+        "java_major": "21",
+        "loader_type": "Fabric",
+        "mc_version": "1.21.4"
+    });
+    for _ in 0..2 {
+        let cr = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/crashes")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(crash_payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cr.status(), StatusCode::OK);
+    }
+
+    let crash_list = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/crashes")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(crash_list.status(), StatusCode::OK);
+    let cl_json = json_body(crash_list).await;
+    assert_eq!(cl_json["total_reports"], 2);
+    assert_eq!(cl_json["unique_fingerprints"], 1);
+    assert_eq!(cl_json["top_groups"][0]["occurrences"], 2);
+    let redacted_stack = cl_json["items"][0]["stack_summary"].as_str().unwrap();
+    assert!(!redacted_stack.contains("secret_player"));
+    assert!(redacted_stack.contains("<REDACTED_USER>"));
+    assert!(redacted_stack.contains("REDACTED_TOKEN"));
+
+    // 15. Webhooks CRUD + SSRF block on localhost test
+    let wh_create = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/webhooks")
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "Localhost Blocked Hook",
+                        "provider": "discord",
+                        "url": "http://127.0.0.1:9999/hook",
+                        "events": ["release.published", "crash.new"],
+                        "enabled": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wh_create.status(), StatusCode::OK);
+    let wh_id = json_body(wh_create).await["id"].as_str().unwrap().to_owned();
+
+    let wh_test = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/admin/webhooks/{wh_id}/test"))
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wh_test.status(), StatusCode::OK);
+    let wh_test_json = json_body(wh_test).await;
+    assert_eq!(wh_test_json["success"], false);
+
+    // 16. Media library: reject non-image payload, accept real PNG & serve with immutable cache
+    let img_boundary = "----PiMediaBoundary9876";
+    let mut png_body = Vec::new();
+    png_body.extend_from_slice(
+        format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\n首页实机预览\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\nscreenshot\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"preview.png\"\r\nContent-Type: image/png\r\n\r\n",
+            b = img_boundary
+        )
+        .as_bytes(),
+    );
+    png_body.extend_from_slice(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01");
+    png_body.extend_from_slice(format!("\r\n--{img_boundary}--\r\n").as_bytes());
+
+    let media_up = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/media/upload")
+                .header(header::AUTHORIZATION, &auth_header)
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={img_boundary}"),
+                )
+                .body(Body::from(png_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(media_up.status(), StatusCode::OK);
+    let media_json = json_body(media_up).await;
+    let media_url = media_json["public_url"].as_str().unwrap().to_owned();
+
+    let media_get = app
+        .clone()
+        .oneshot(Request::builder().uri(&media_url).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(media_get.status(), StatusCode::OK);
+    assert_eq!(
+        media_get.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/png"
+    );
+
+    // 17. System Ops status, cache clear, and sanitized SQLite backup download
+    let ops_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/ops/status")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ops_res.status(), StatusCode::OK);
+    let ops_json = json_body(ops_res).await;
+    assert_eq!(ops_json["table_counts"]["crash_reports"], 2);
+    assert_eq!(ops_json["table_counts"]["media_assets"], 1);
+
+    let backup_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/ops/backup/sqlite?sanitized=true")
+                .header(header::AUTHORIZATION, &auth_header)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(backup_res.status(), StatusCode::OK);
+    let backup_bytes = backup_res.into_body().collect().await.unwrap().to_bytes();
+    assert!(backup_bytes.starts_with(b"SQLite format 3\0"));
 }

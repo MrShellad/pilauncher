@@ -2,100 +2,7 @@ use chrono::{DateTime, Utc};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
-// ============================================================================
-// Site CMS & SEO Models
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SiteFeatureItem {
-    pub id: String,
-    pub tag: String,
-    pub title: String,
-    pub description: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SiteFaqItem {
-    pub id: String,
-    pub question: String,
-    pub answer: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SiteLinkItem {
-    pub label: String,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SiteScreenshotItem {
-    pub title: String,
-    pub caption: String,
-    pub image_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SiteConfig {
-    pub site_name: String,
-    pub tagline: String,
-    pub hero_title: String,
-    pub hero_subtitle: String,
-    pub announcement_enabled: bool,
-    pub announcement_text: String,
-    pub announcement_url: String,
-    pub seo_title: String,
-    pub seo_description: String,
-    pub seo_keywords: String,
-    pub og_image_url: String,
-    pub canonical_url: String,
-    pub github_url: String,
-    pub community_url: String,
-    pub docs_url: String,
-    pub license_name: String,
-    pub show_public_stats: bool,
-    pub features: Vec<SiteFeatureItem>,
-    pub screenshots: Vec<SiteScreenshotItem>,
-    pub faqs: Vec<SiteFaqItem>,
-    pub footer_links: Vec<SiteLinkItem>,
-}
-
-// ============================================================================
-// Releases & Artifacts Models
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ReleaseArtifactDto {
-    pub id: String,
-    pub release_id: String,
-    pub os: String,
-    pub arch: String,
-    pub package_format: String,
-    pub source_type: String, // "upload" | "external_url"
-    pub file_name: String,
-    pub download_url: String,
-    pub external_url: Option<String>,
-    pub file_size: i64,
-    pub sha256: String,
-    pub download_count: i64,
-    pub is_recommended: bool,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ReleaseDto {
-    pub id: String,
-    pub version: String,
-    pub channel: String, // "stable" | "beta" | "alpha"
-    pub status: String,  // "draft" | "scheduled" | "published" | "yanked"
-    pub title: String,
-    pub changelog_md: String,
-    pub min_supported_version: Option<String>,
-    pub is_latest: bool,
-    pub scheduled_publish_at: Option<DateTime<Utc>>,
-    pub published_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub artifacts: Vec<ReleaseArtifactDto>,
-}
+use super::ReleaseDto;
 
 // ============================================================================
 // Activation & Telemetry Models
@@ -423,28 +330,6 @@ pub struct ComprehensiveAnalyticsDto {
     pub feedback_by_os: Vec<DistributionItem>,
 }
 
-/// Redact potential credential/JWT patterns from user-submitted feedback or diagnostic text.
-pub fn redact_sensitive_text(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for token in input.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '&')) {
-        let lower = token.to_ascii_lowercase();
-        let trimmed = token.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '&'));
-        let lower_trimmed = trimmed.to_ascii_lowercase();
-        let looks_like_jwt = lower_trimmed.starts_with("eyj")
-            && trimmed.matches('.').count() >= 2
-            && trimmed.len() > 24;
-        let looks_like_bearer = lower.contains("accesstoken") || lower.contains("refresh_token") || lower.contains("xsts");
-        if looks_like_jwt {
-            out.push_str("***REDACTED_TOKEN*** ");
-        } else if looks_like_bearer {
-            out.push_str("***REDACTED_FIELD***=");
-        } else {
-            out.push_str(token);
-        }
-    }
-    out
-}
-
 // ============================================================================
 // Pure Hardware Normalization Functions (easily unit tested)
 // ============================================================================
@@ -542,3 +427,4 @@ pub fn hits_sample(campaign_id: &str, install_id: &str, sample_rate_percent: i64
     let bucket = i64::from(u16::from_be_bytes([digest[0], digest[1]]) % 100);
     bucket < sample_rate_percent
 }
+

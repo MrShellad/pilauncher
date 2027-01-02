@@ -13,7 +13,7 @@ export type OreButtonVariant =
   | "dungeons"
   | "ghost";
 
-export type OreButtonSize = "sm" | "md" | "lg";
+export type OreButtonSize = "sm" | "md" | "lg" | "hero";
 
 export interface OreButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: OreButtonVariant;

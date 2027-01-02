@@ -22,6 +22,20 @@ export interface SiteScreenshotItem {
   image_url: string;
 }
 
+export interface SiteLocaleTranslation {
+  tagline?: string | null;
+  hero_title?: string | null;
+  hero_subtitle?: string | null;
+  announcement_text?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_keywords?: string | null;
+  features?: SiteFeatureItem[] | null;
+  screenshots?: SiteScreenshotItem[] | null;
+  faqs?: SiteFaqItem[] | null;
+  footer_links?: SiteLinkItem[] | null;
+}
+
 export interface SiteConfig {
   site_name: string;
   tagline: string;
@@ -44,6 +58,25 @@ export interface SiteConfig {
   screenshots: SiteScreenshotItem[];
   faqs: SiteFaqItem[];
   footer_links: SiteLinkItem[];
+  translations?: Record<string, SiteLocaleTranslation>;
+}
+
+export interface ArtifactMirrorDto {
+  id: string;
+  label: string;
+  region: "global" | "cn" | "eu" | "us" | "custom" | string;
+  url: string;
+  priority: number;
+  enabled: boolean;
+}
+
+export interface MirrorProbeResultDto {
+  id: string;
+  label: string;
+  url: string;
+  reachable: boolean;
+  latency_ms?: number | null;
+  message: string;
 }
 
 export interface ReleaseArtifactDto {
@@ -60,7 +93,13 @@ export interface ReleaseArtifactDto {
   sha256: string;
   download_count: number;
   is_recommended: boolean;
+  mirrors: ArtifactMirrorDto[];
   created_at: string;
+}
+
+export interface ReleaseLocaleTranslation {
+  title?: string | null;
+  changelog_md?: string | null;
 }
 
 export interface ReleaseDto {
@@ -72,9 +111,12 @@ export interface ReleaseDto {
   changelog_md: string;
   min_supported_version?: string | null;
   is_latest: boolean;
+  rollout_percent: number;
+  yank_reason?: string | null;
   scheduled_publish_at?: string | null;
   published_at?: string | null;
   created_at: string;
+  translations?: Record<string, ReleaseLocaleTranslation>;
   artifacts: ReleaseArtifactDto[];
 }
 
@@ -193,6 +235,183 @@ export interface AuditLogItem {
   target_id: string;
   detail: string;
   created_at: string;
+}
+
+export interface AuditLogListResponse {
+  total: number;
+  items: AuditLogItem[];
+}
+
+export interface AdminUserDto {
+  id: string;
+  username: string;
+  role: "owner" | "maintainer" | "viewer" | string;
+  active_sessions: number;
+  created_at: string;
+}
+
+export interface AdminSessionDto {
+  id: string;
+  user_id: string;
+  username: string;
+  role: string;
+  user_agent?: string | null;
+  is_current: boolean;
+  created_at: string;
+  last_seen_at?: string | null;
+  expires_at: string;
+}
+
+export interface EntryCodeInfoDto {
+  code_preview: string;
+  entry_path: string;
+  full_url: string;
+  env_locked: boolean;
+}
+
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  key_prefix: string;
+  scopes: string[];
+  created_by: string;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  revoked: boolean;
+  created_at: string;
+}
+
+export interface CreatedApiKeyResponse {
+  key: ApiKeyDto;
+  plaintext_token: string;
+}
+
+export interface CrashReportDto {
+  id: string;
+  fingerprint: string;
+  crash_type: "game_crash" | "launcher_panic" | "jvm_crash" | "mod_conflict" | "other" | string;
+  title: string;
+  exception_class?: string | null;
+  exit_code?: number | null;
+  stack_summary: string;
+  status: "open" | "investigating" | "fixed" | "ignored" | string;
+  admin_note?: string | null;
+  install_id?: string | null;
+  app_version?: string | null;
+  channel?: string | null;
+  os?: string | null;
+  arch?: string | null;
+  gpu_vendor?: string | null;
+  gpu_driver?: string | null;
+  java_major?: string | null;
+  loader_type?: string | null;
+  mc_version?: string | null;
+  is_steam_deck: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrashGroupSummaryDto {
+  fingerprint: string;
+  crash_type: string;
+  title: string;
+  exception_class?: string | null;
+  exit_code?: number | null;
+  status: string;
+  occurrences: number;
+  affected_installs: number;
+  latest_seen_at: string;
+  top_os: string;
+  top_loader: string;
+  sample_id: string;
+}
+
+export interface CrashListResponse {
+  total_reports: number;
+  unique_fingerprints: number;
+  open_count: number;
+  steam_deck_count: number;
+  by_type: DistributionItem[];
+  by_os: DistributionItem[];
+  by_loader: DistributionItem[];
+  top_groups: CrashGroupSummaryDto[];
+  items: CrashReportDto[];
+}
+
+export interface WebhookEndpointDto {
+  id: string;
+  name: string;
+  provider: "discord" | "feishu" | "dingtalk" | "slack" | "generic" | string;
+  url: string;
+  has_secret: boolean;
+  events: string[];
+  enabled: boolean;
+  last_status?: string | null;
+  last_triggered_at?: string | null;
+  created_at: string;
+}
+
+export interface WebhookDeliveryDto {
+  id: string;
+  webhook_id: string;
+  webhook_name: string;
+  event_type: string;
+  success: boolean;
+  http_status?: number | null;
+  latency_ms?: number | null;
+  error_message?: string | null;
+  created_at: string;
+}
+
+export interface WebhookOverviewResponse {
+  endpoints: WebhookEndpointDto[];
+  deliveries: WebhookDeliveryDto[];
+}
+
+export interface MediaAssetDto {
+  id: string;
+  title: string;
+  category: "screenshot" | "og_cover" | "banner" | "other" | string;
+  file_name: string;
+  content_type: string;
+  public_url: string;
+  file_size: number;
+  sha256: string;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface OpsTableCountsDto {
+  releases: number;
+  artifacts: number;
+  media_assets: number;
+  installations: number;
+  hardware_submissions: number;
+  feedbacks: number;
+  crash_reports: number;
+  push_messages: number;
+  audit_logs: number;
+  active_sessions: number;
+  api_keys: number;
+  webhooks: number;
+}
+
+export interface OpsStatusResponse {
+  server_version: string;
+  server_started_at: string;
+  uptime_seconds: number;
+  db_size_bytes: number;
+  uploads_size_bytes: number;
+  uploads_file_count: number;
+  orphan_file_count: number;
+  orphan_bytes: number;
+  connected_sse_clients: number;
+  table_counts: OpsTableCountsDto;
+}
+
+export interface OrphanCleanupResponse {
+  removed_files: number;
+  freed_bytes: number;
 }
 
 export interface FeedbackItemDto {

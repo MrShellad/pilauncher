@@ -1,32 +1,90 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Download, Github, History, Home, Layers, Menu } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Check, ChevronDown, Download, Github, Globe, History, Home, Layers, Menu } from "lucide-react";
 import { OreButton, OreDrawer } from "@ore-ui";
+import {
+  LOCALE_COOKIE_NAME,
+  LOCALE_META,
+  SUPPORTED_LOCALES,
+  extractLocaleFromPathname,
+  localizePath,
+  type Locale,
+} from "@/i18n/config";
+import { getMessages } from "@/i18n/messages";
 
 export function PublicHeader({
   siteName,
   githubUrl,
+  locale,
 }: {
   siteName: string;
   githubUrl: string;
+  locale: Locale;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Close mobile navigation drawer automatically on route transitions
+  // Always derive live locale from URL pathname so soft navigations & Back/Forward
+  // immediately update the persistent header even when Next.js reuses PublicLayout.
+  const extracted = extractLocaleFromPathname(pathname || "/");
+  const activeLocale: Locale = pathname ? extracted.locale : locale;
+  const strippedPathname = extracted.strippedPathname;
+  const messages = getMessages(activeLocale);
+
   useEffect(() => {
     setDrawerOpen(false);
+    setLangMenuOpen(false);
   }, [pathname]);
 
+  // If browser Back/Forward switched locale while PublicLayout stayed mounted, sync <html lang> and refresh server layout (Footer & CMS).
+  useEffect(() => {
+    document.documentElement.lang = LOCALE_META[activeLocale].htmlLang;
+    if (activeLocale !== locale) {
+      router.refresh();
+    }
+  }, [activeLocale, locale, router]);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLangMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [langMenuOpen]);
+
+  const switchLocale = (target: Locale) => {
+    setLangMenuOpen(false);
+    setDrawerOpen(false);
+    if (target === activeLocale) return;
+    document.cookie = `${LOCALE_COOKIE_NAME}=${target}; path=/; max-age=31536000; samesite=lax`;
+    // Full navigation guarantees RootLayout (<html lang>), PublicLayout (header/footer CMS), and SEO metadata refresh atomically.
+    window.location.assign(localizePath(strippedPathname, target));
+  };
+
   const navItems = [
-    { href: "/", label: "首页", icon: Home },
-    { href: "/download", label: "下载中心", icon: Download },
-    { href: "/changelog", label: "更新日志", icon: History },
-    { href: "/ui-gallery", label: "组件展厅", icon: Layers },
+    { path: "/", label: messages.nav.home, icon: Home },
+    { path: "/download", label: messages.nav.download, icon: Download },
+    { path: "/changelog", label: messages.nav.changelog, icon: History },
+    { path: "/ui-gallery", label: messages.nav.gallery, icon: Layers },
   ];
+
+  const homeHref = localizePath("/", activeLocale);
 
   return (
     <>
@@ -41,7 +99,7 @@ export function PublicHeader({
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-[64px] md:min-h-[68px] py-2 flex items-center justify-between md:grid md:grid-cols-[auto_1fr_auto] gap-3 md:gap-4">
           {/* Brand */}
-          <Link href="/" className="flex items-center gap-2.5 ore-focus-ring shrink-0 min-w-0">
+          <Link href={homeHref} className="flex items-center gap-2.5 ore-focus-ring shrink-0 min-w-0">
             <img
               src="/logo.png"
               alt={`${siteName} Logo`}
@@ -53,14 +111,16 @@ export function PublicHeader({
               <div className="text-base font-semibold tracking-wide text-white leading-tight truncate">
                 {siteName}
               </div>
-              <div className="hidden lg:block text-[11px] text-[#b1b2b5]">Open-Source Launcher</div>
+              <div className="hidden lg:block text-[11px] text-[#b1b2b5]">
+                {messages.nav.brandSubtitle}
+              </div>
             </div>
           </Link>
 
           {/* Desktop Nav Wrapper: `hidden md:block` lives on a plain wrapper so unlayered `.ore-bedrock-tabs--equal { display: grid }` cannot override `hidden` in Tailwind v4 */}
-          <div className="hidden md:block w-full max-w-[620px] mx-auto">
+          <div className="hidden md:block w-full max-w-[600px] mx-auto">
             <nav
-              aria-label="主导航"
+              aria-label={messages.nav.mainNavAria}
               className="ore-bedrock-tabs--equal"
               style={{
                 gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
@@ -68,12 +128,14 @@ export function PublicHeader({
             >
               {navItems.map((item) => {
                 const active =
-                  item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  item.path === "/"
+                    ? strippedPathname === "/"
+                    : strippedPathname.startsWith(item.path);
                 const Icon = item.icon;
                 return (
                   <Link
-                    key={item.href}
-                    href={item.href}
+                    key={item.path}
+                    href={localizePath(item.path, activeLocale)}
                     data-active={active ? "true" : "false"}
                     className="ore-bedrock-tab ore-focus-ring min-w-0"
                   >
@@ -85,15 +147,65 @@ export function PublicHeader({
             </nav>
           </div>
 
-          {/* Desktop Right Action (GitHub only; zero download button or admin links) */}
-          <div className="hidden md:flex items-center justify-end shrink-0">
+          {/* Desktop Right Actions: Compact Language Switcher + GitHub */}
+          <div className="hidden md:flex items-center justify-end gap-2 shrink-0">
+            <div className="relative" ref={langMenuRef}>
+              <OreButton
+                type="button"
+                size="sm"
+                variant="neutral"
+                aria-label={messages.nav.languageAria}
+                aria-expanded={langMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setLangMenuOpen((open) => !open)}
+                className="min-w-[88px] px-3"
+              >
+                <Globe className="w-4 h-4 shrink-0" />
+                <span>{LOCALE_META[activeLocale].shortLabel}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              </OreButton>
+
+              {langMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label={messages.nav.languageAria}
+                  className="absolute right-0 mt-2 w-40 py-1 z-50"
+                  style={{
+                    backgroundColor: "var(--ore-gray-80)",
+                    border: "2px solid var(--ore-gray-100)",
+                    boxShadow:
+                      "inset 2px 2px 0 rgba(255,255,255,0.08), 0 8px 20px rgba(0,0,0,0.48)",
+                  }}
+                >
+                  {SUPPORTED_LOCALES.map((loc) => {
+                    const selected = loc === activeLocale;
+                    return (
+                      <button
+                        key={loc}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => switchLocale(loc)}
+                        className="w-full px-3 py-2 text-left text-sm flex items-center justify-between gap-2 text-white hover:bg-[#48494a] ore-focus-ring cursor-pointer transition-colors"
+                      >
+                        <span className={selected ? "font-semibold text-[#a0e081]" : ""}>
+                          {LOCALE_META[loc].nativeName}
+                        </span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#a0e081] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <OreButton
               href={githubUrl}
               target="_blank"
               rel="noreferrer"
               size="sm"
               variant="secondary"
-              className="min-w-[112px]"
+              className="min-w-[104px]"
             >
               <Github className="w-4 h-4 shrink-0" />
               GitHub
@@ -106,7 +218,7 @@ export function PublicHeader({
               type="button"
               size="sm"
               variant="neutral"
-              aria-label="打开导航菜单"
+              aria-label={messages.nav.openMenuAria}
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
               className="min-w-[44px] min-h-[42px] px-0"
@@ -121,38 +233,63 @@ export function PublicHeader({
       <OreDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title={`${siteName} 导航`}
+        title={messages.nav.drawerTitle(siteName)}
       >
         <div className="flex flex-col justify-between min-h-full gap-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <nav aria-label="移动端导航" className="space-y-2.5">
-            {navItems.map((item) => {
-              const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setDrawerOpen(false)}
-                  className="ore-focus-ring flex items-center justify-between px-4 min-h-[48px] text-base font-medium transition-colors"
-                  style={{
-                    backgroundColor: active ? "var(--ore-green-50)" : "var(--ore-gray-70)",
-                    color: "var(--ore-white)",
-                    border: "2px solid var(--ore-gray-100)",
-                    boxShadow: active
-                      ? "inset 0 2px 0 rgba(255,255,255,0.22)"
-                      : "inset 0 -4px 0 var(--ore-gray-80), inset 0 2px 0 rgba(255,255,255,0.16)",
-                  }}
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </span>
-                  {active && <span className="w-2 h-2 bg-white" />}
-                </Link>
-              );
-            })}
-          </nav>
+          <div className="space-y-5">
+            <nav aria-label={messages.nav.mobileNavAria} className="space-y-2.5">
+              {navItems.map((item) => {
+                const active =
+                  item.path === "/"
+                    ? strippedPathname === "/"
+                    : strippedPathname.startsWith(item.path);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.path}
+                    href={localizePath(item.path, activeLocale)}
+                    onClick={() => setDrawerOpen(false)}
+                    className="ore-focus-ring flex items-center justify-between px-4 min-h-[48px] text-base font-medium transition-colors"
+                    style={{
+                      backgroundColor: active ? "var(--ore-green-50)" : "var(--ore-gray-70)",
+                      color: "var(--ore-white)",
+                      border: "2px solid var(--ore-gray-100)",
+                      boxShadow: active
+                        ? "inset 0 2px 0 rgba(255,255,255,0.22)"
+                        : "inset 0 -4px 0 var(--ore-gray-80), inset 0 2px 0 rgba(255,255,255,0.16)",
+                    }}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {active && <span className="w-2 h-2 bg-white" />}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="space-y-2.5 pt-3 border-t-2 border-[#1e1e1f]">
+              <div className="flex items-center gap-2 text-xs text-[#b1b2b5]">
+                <Globe className="w-3.5 h-3.5" />
+                <span>{messages.nav.languageSectionLabel}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <OreButton
+                    key={loc}
+                    type="button"
+                    size="sm"
+                    variant={loc === activeLocale ? "primary" : "neutral"}
+                    fullWidth
+                    onClick={() => switchLocale(loc)}
+                  >
+                    {LOCALE_META[loc].nativeName}
+                  </OreButton>
+                ))}
+              </div>
+            </div>
+          </div>
 
           <div className="pt-4 border-t-2 border-[#1e1e1f]">
             <OreButton
@@ -164,7 +301,7 @@ export function PublicHeader({
               fullWidth
             >
               <Github className="w-4 h-4 shrink-0" />
-              GitHub 开源仓库
+              {messages.nav.githubRepo}
             </OreButton>
           </div>
         </div>

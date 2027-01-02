@@ -76,11 +76,21 @@ pub enum AndroidGamepadEventKind {
 }
 
 /// NDJSON frame pushed by `AndroidBridgeServer` to `subscribe_gamepad` clients.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AndroidGamepadBridgeFrame {
     /// Live physical controller event from `LauncherActivity`.
-    GamepadEvent(AndroidGamepadEvent),
+    GamepadEvent,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAndroidGamepadFrame {
+    #[serde(rename = "type")]
+    frame_type: String,
+    device_name: String,
+    kind: AndroidGamepadEventKind,
+    code: i32,
+    #[serde(default)]
+    value: f32,
 }
 
 /// Normalized Android controller input event received over the private bridge socket.
@@ -98,14 +108,24 @@ pub struct AndroidGamepadEvent {
 }
 
 /// Parses one NDJSON line emitted by `AndroidBridgeServer` for a `subscribe_gamepad` stream.
+///
+/// Deserializes flatly instead of via `#[serde(tag = "type")]` so `f32`/`i32` fields stay
+/// immune to `serde_json/arbitrary_precision` feature unification across workspace crates.
 pub fn parse_android_gamepad_frame(line: &str) -> Option<AndroidGamepadEvent> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return None;
     }
-    match serde_json::from_str::<AndroidGamepadBridgeFrame>(trimmed).ok()? {
-        AndroidGamepadBridgeFrame::GamepadEvent(ev) => Some(ev),
+    let raw = serde_json::from_str::<RawAndroidGamepadFrame>(trimmed).ok()?;
+    if raw.frame_type != "gamepad_event" {
+        return None;
     }
+    Some(AndroidGamepadEvent {
+        device_name: raw.device_name,
+        kind: raw.kind,
+        code: raw.code,
+        value: raw.value,
+    })
 }
 
 /// Maps an Android gamepad button keycode into a platform-agnostic [`NavAction`].

@@ -14,7 +14,9 @@ pub struct AppConfig {
     pub default_admin_username: String,
     pub default_admin_password: String,
     pub admin_entry_code: String,
+    pub admin_entry_file: PathBuf,
     pub admin_entry_generated: bool,
+    pub admin_entry_env_locked: bool,
     pub session_ttl_hours: i64,
     pub max_upload_bytes: usize,
     pub cookie_secure: bool,
@@ -32,7 +34,7 @@ impl AppConfig {
                 .unwrap_or_else(|_| "data/admin_entry_code.txt".to_owned()),
         );
 
-        let (admin_entry_code, admin_entry_generated) =
+        let (admin_entry_code, admin_entry_generated, admin_entry_env_locked) =
             resolve_or_generate_entry_code(&entry_file);
 
         Self {
@@ -51,7 +53,9 @@ impl AppConfig {
             default_admin_password: std::env::var("PIPORTAL_ADMIN_PASSWORD")
                 .unwrap_or_else(|_| "PiPortalAdmin!2026".to_owned()),
             admin_entry_code,
+            admin_entry_file: entry_file,
             admin_entry_generated,
+            admin_entry_env_locked,
             session_ttl_hours: std::env::var("PIPORTAL_SESSION_TTL_HOURS")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -92,7 +96,7 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-fn resolve_or_generate_entry_code(entry_file: &Path) -> (String, bool) {
+fn resolve_or_generate_entry_code(entry_file: &Path) -> (String, bool, bool) {
     if let Ok(env_code) = std::env::var("PIPORTAL_ADMIN_ENTRY_CODE") {
         let trimmed = env_code.trim();
         if trimmed.len() >= 8
@@ -100,7 +104,7 @@ fn resolve_or_generate_entry_code(entry_file: &Path) -> (String, bool) {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         {
-            return (trimmed.to_owned(), false);
+            return (trimmed.to_owned(), false, true);
         }
     }
 
@@ -111,18 +115,22 @@ fn resolve_or_generate_entry_code(entry_file: &Path) -> (String, bool) {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         {
-            return (trimmed.to_owned(), false);
+            return (trimmed.to_owned(), false, false);
         }
     }
 
     let generated = generate_random_entry_code(24);
+    persist_entry_code(entry_file, &generated);
+    (generated, true, false)
+}
+
+pub fn persist_entry_code(entry_file: &Path, code: &str) {
     if let Some(parent) = entry_file.parent()
         && !parent.as_os_str().is_empty()
     {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(err) = std::fs::write(entry_file, format!("{generated}\n")) {
-        tracing::warn!(error = %err, path = %entry_file.display(), "failed to persist generated admin entry code");
+    if let Err(err) = std::fs::write(entry_file, format!("{code}\n")) {
+        tracing::warn!(error = %err, path = %entry_file.display(), "failed to persist admin entry code");
     }
-    (generated, true)
 }

@@ -1,4 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE_NAME,
+  LOCALE_HEADER_NAME,
+  extractLocaleFromPathname,
+} from "@/i18n/config";
 
 const API_UPSTREAM =
   process.env.PIPORTAL_INTERNAL_API_URL || "http://127.0.0.1:4100";
@@ -70,6 +76,7 @@ export async function middleware(request: NextRequest) {
 
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-piportal-admin-base", `/m/${code}`);
+    requestHeaders.set(LOCALE_HEADER_NAME, DEFAULT_LOCALE);
 
     const response = NextResponse.rewrite(internalUrl, {
       request: { headers: requestHeaders },
@@ -87,9 +94,55 @@ export async function middleware(request: NextRequest) {
     return NextResponse.rewrite(new URL("/not-found", request.url), { status: 404 });
   }
 
-  return NextResponse.next();
+  // 3. Plan A (`as-needed` URL prefix) i18n routing for public pages:
+  //    - Default `zh-CN` lives at `/` (canonical unprefixed); `/zh-CN/*` 308 redirects to `/*`.
+  //    - `/en/*`, `/zh-TW/*`, `/ja/*` rewrite internally to `/*` with `x-piportal-locale`.
+  const { locale, hasPrefix, strippedPathname } = extractLocaleFromPathname(pathname);
+
+  if (hasPrefix) {
+    // Prevent prefixed access to internal or admin paths
+    if (
+      strippedPathname === "/admin" ||
+      strippedPathname.startsWith("/admin/") ||
+      strippedPathname === "/m" ||
+      strippedPathname.startsWith("/m/")
+    ) {
+      return NextResponse.rewrite(new URL("/not-found", request.url), { status: 404 });
+    }
+
+    if (locale === DEFAULT_LOCALE) {
+      const canonicalUrl = request.nextUrl.clone();
+      canonicalUrl.pathname = strippedPathname;
+      return NextResponse.redirect(canonicalUrl, 308);
+    }
+
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname = strippedPathname;
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set(LOCALE_HEADER_NAME, locale);
+
+    const response = NextResponse.rewrite(rewriteUrl, {
+      request: { headers: requestHeaders },
+    });
+    if (request.cookies.get(LOCALE_COOKIE_NAME)?.value !== locale) {
+      response.cookies.set(LOCALE_COOKIE_NAME, locale, {
+        path: "/",
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 365,
+      });
+    }
+    return response;
+  }
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(LOCALE_HEADER_NAME, DEFAULT_LOCALE);
+  return NextResponse.next({
+    request: { headers: requestHeaders },
+  });
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/m", "/m/:path*"],
+  matcher: [
+    "/((?!api|_next/static|_next/image|dl|media|brand|fonts|previews|wallpaper|flatpak|pilauncher\\.flatpakrepo|favicon.ico|logo.png|robots.txt|sitemap.xml).*)",
+  ],
 };

@@ -22,6 +22,7 @@ use crate::{
     error::{AppError, AppResult},
     push::PushBroadcastEvent,
     routes::analytics::list_survey_campaigns,
+    routes::webhooks::dispatch_webhook_event,
     state::AppState,
 };
 
@@ -350,6 +351,21 @@ async fn submit_feedback(
 
     state.cache.invalidate_prefix("analytics:");
 
+    if category == "bug" || rating.is_some_and(|r| r <= 2) {
+        dispatch_webhook_event(
+            state.clone(),
+            "feedback.low_rating",
+            format!("收到新问题反馈：[{category}] {title}"),
+            format!(
+                "评分：{} | OS：{} | 版本：{}",
+                rating.map(|r| format!("{r}/5")).unwrap_or_else(|| "未评分".to_owned()),
+                req.os.as_deref().unwrap_or("unknown"),
+                req.app_version.as_deref().unwrap_or("unknown"),
+            ),
+            serde_json::json!({ "category": category, "rating": rating }),
+        );
+    }
+
     Ok(Json(OkAck {
         ok: true,
         recorded_at: now_iso,
@@ -361,6 +377,8 @@ struct LatestReleaseQuery {
     channel: Option<String>,
     os: Option<String>,
     arch: Option<String>,
+    install_id: Option<String>,
+    include_staged: Option<bool>,
 }
 
 async fn latest_release(
@@ -368,11 +386,29 @@ async fn latest_release(
     Query(q): Query<LatestReleaseQuery>,
 ) -> AppResult<Json<Option<ReleaseDto>>> {
     let releases = load_releases(&state.pool, &state.config.public_base_url, true).await?;
+    let include_staged = q.include_staged.unwrap_or(false);
+    let install_id = q
+        .install_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
     let mut picked = releases.into_iter().find(|r| {
-        if let Some(ch) = &q.channel {
-            r.channel.eq_ignore_ascii_case(ch)
+        if let Some(ch) = &q.channel
+            && !r.channel.eq_ignore_ascii_case(ch)
+        {
+            return false;
+        }
+        if r.rollout_percent >= 100 || include_staged {
+            return true;
+        }
+        if r.rollout_percent <= 0 {
+            return false;
+        }
+        if let Some(iid) = install_id {
+            hits_sample(&format!("rollout:{}", r.id), iid, r.rollout_percent)
         } else {
-            true
+            false
         }
     });
 

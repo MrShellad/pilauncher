@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/config";
 import type { PublicSitePayload, PublicStatsPayload, ReleaseDto, SiteConfig } from "./types";
 
 const SERVER_API_BASE =
@@ -5,29 +6,29 @@ const SERVER_API_BASE =
 
 export const FALLBACK_SITE_CONFIG: SiteConfig = {
   site_name: "PiLauncher",
-  tagline: "Rust 原生驱动 · Ore UI 视觉 · 掌机与大屏一等公民",
-  hero_title: "为全平台与掌机重塑的开源 Minecraft 启动器",
+  tagline: "基于 Rust 构建的跨平台 Minecraft 启动器，支持桌面与手柄操作。",
+  hero_title: "开源的跨平台 Minecraft 启动器",
   hero_subtitle:
-    "基于 Rust、Native Shell (NSH 0.11) 与 nsh-oreui 打造，支持 Windows、Linux、Steam Deck、macOS 与 Android。",
+    "使用 Rust 与原生图形界面编写，支持 Windows、Linux、Steam Deck、macOS 与 Android。可管理多版本与多加载器实例，并直接适配手柄操作。",
   announcement_enabled: false,
   announcement_text: "",
-  announcement_url: "/download",
+  announcement_url: "/changelog",
   seo_title: "PiLauncher — 开源跨平台 Minecraft 启动器",
   seo_description:
-    "基于 Rust 与 Ore UI 设计语言的开源跨平台 Minecraft 启动器（GPL-3.0）。",
-  seo_keywords: "PiLauncher,Minecraft启动器,Rust,Steam Deck,Ore UI",
-  og_image_url: "/previews/001.png",
+    "PiLauncher 是一款基于 Rust 编写的开源跨平台 Minecraft 启动器（GPL-3.0），支持 Windows、Linux、macOS、Steam Deck 与 Android。",
+  seo_keywords: "PiLauncher,Minecraft启动器,开源Minecraft启动器,Rust,Steam Deck,Linux,Flatpak",
+  og_image_url: "/api/og",
   canonical_url: "http://pilauncher.com/",
   github_url: "https://github.com/MrShellad/pilauncher",
   community_url: "https://github.com/MrShellad/pilauncher/discussions",
   docs_url: "https://github.com/MrShellad/pilauncher#readme",
   license_name: "GNU GPL v3.0-only",
-  show_public_stats: true,
+  show_public_stats: false,
   features: [],
   screenshots: [
     {
-      title: "首页快速启动与 3D 角色衣柜",
-      caption: "Ore UI 暗色质感，支持原生 GPU 皮肤与披风预览。",
+      title: "首页启动与角色预览",
+      caption: "简洁的深色界面，支持查看角色皮肤与披风并快速启动实例。",
       image_url: "/previews/001.png",
     },
   ],
@@ -35,9 +36,10 @@ export const FALLBACK_SITE_CONFIG: SiteConfig = {
   footer_links: [],
 };
 
-export async function fetchPublicSiteServer(): Promise<PublicSitePayload> {
+export async function fetchPublicSiteServer(locale: Locale = "zh-CN"): Promise<PublicSitePayload> {
   try {
-    const res = await fetch(`${SERVER_API_BASE}/api/public/site`, {
+    const qs = `?lang=${encodeURIComponent(locale)}`;
+    const res = await fetch(`${SERVER_API_BASE}/api/public/site${qs}`, {
       cache: "no-store",
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -51,9 +53,10 @@ export async function fetchPublicSiteServer(): Promise<PublicSitePayload> {
   }
 }
 
-export async function fetchPublicReleasesServer(): Promise<ReleaseDto[]> {
+export async function fetchPublicReleasesServer(locale: Locale = "zh-CN"): Promise<ReleaseDto[]> {
   try {
-    const res = await fetch(`${SERVER_API_BASE}/api/public/releases`, {
+    const qs = `?lang=${encodeURIComponent(locale)}`;
+    const res = await fetch(`${SERVER_API_BASE}/api/public/releases${qs}`, {
       cache: "no-store",
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -76,8 +79,8 @@ export async function fetchPublicStatsServer(os?: string): Promise<PublicStatsPa
   }
 }
 
-export function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "未知大小";
+export function formatBytes(bytes: number, unknownLabel = "未知大小"): string {
+  if (!bytes || bytes <= 0) return unknownLabel;
   const units = ["B", "KB", "MB", "GB"];
   let idx = 0;
   let val = bytes;

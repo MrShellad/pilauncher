@@ -87,27 +87,30 @@ url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
-# NSH 0.11 & OreUI-NSH
-nsh-core = { version = "0.11" }
-nsh-base = { version = "0.11", default-features = false }
-nsh-engine = { version = "0.11", default-features = false }
-nsh-gpu = { version = "0.11" }
-nsh-testing = { version = "0.11", default-features = false, features = ["bundle"] }
+# NSH 0.12 & OreUI-NSH
+nsh-core = { version = "0.12" }
+nsh-base = { version = "0.12", default-features = false }
+nsh-engine = { version = "0.12", default-features = false }
+nsh-gpu = { version = "0.12" }
+nsh-testing = { version = "0.12", default-features = false, features = ["bundle"] }
 nsh-oreui = { git = "https://github.com/MrShellad/OreUI-NSH", rev = "634f2f6491ee8229f721d08c5eb31639451f4614" }
 
+[patch."https://github.com/MrShellad/OreUI-NSH"]
+nsh-oreui = { path = "F:/Dev/OreUI-NSH" }
+
 [patch.crates-io]
-nsh-base = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-bundler = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-dev = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-i18n = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-js = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-macros = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-package = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
-nsh-updater = { git = "https://github.com/longbridge/nsh", rev = "02c8f4fbae450c705340178e1ce34e49a44961c8" }
+nsh-base = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-bundler = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-dev = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-engine = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-i18n = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-js = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-macros = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-package = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-testing = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
+nsh-updater = { git = "https://github.com/longbridge/nsh", rev = "7b4d3a743925613d6b709ed111032741c7f49383" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

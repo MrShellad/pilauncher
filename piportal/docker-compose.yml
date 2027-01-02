@@ -1,35 +1,39 @@
-services:
-  server:
-    build:
-      context: ./server
-    environment:
-      PIPORTAL_BIND: "0.0.0.0:4100"
-      PIPORTAL_DATABASE_URL: "sqlite:///app/data/piportal.db?mode=rwc"
-      PIPORTAL_UPLOAD_DIR: "/app/data/uploads"
-      PIPORTAL_PUBLIC_BASE_URL: "${PIPORTAL_PUBLIC_BASE_URL:-http://localhost:3000}"
-      PIPORTAL_WEB_PUBLIC_URL: "${PIPORTAL_WEB_PUBLIC_URL:-http://localhost:3000}"
-      PIPORTAL_CORS_ORIGIN: "${PIPORTAL_CORS_ORIGIN:-http://localhost:3000}"
-      PIPORTAL_ADMIN_USER: "${PIPORTAL_ADMIN_USER:-admin}"
-      PIPORTAL_ADMIN_PASSWORD: "${PIPORTAL_ADMIN_PASSWORD:-ChangeMeNow!2026}"
-      PIPORTAL_ADMIN_ENTRY_CODE: "${PIPORTAL_ADMIN_ENTRY_CODE:-}"
-    volumes:
-      - piportal_data:/app/data
-    ports:
-      - "4100:4100"
-    restart: unless-stopped
+# ============================================================================
+# PiPortal Single-Container All-in-One Compose (1Panel Ready)
+#
+# 在 1Panel「容器 -> 编排」中直接粘贴此配置：
+#   1. 将下方 `image:` 替换为你的 GHCR 镜像地址（如 ghcr.io/your-user/piportal:latest）
+#      或保留 `build: .` 在本地构建测试。
+#   2. 将域名与强密码替换为实际生产值。
+#   3. 1Panel 新建反向代理站点指向 http://127.0.0.1:3000 即可（参考 deploy/1panel-openresty.conf）。
+# ============================================================================
 
-  web:
+services:
+  piportal:
+    image: ${PIPORTAL_IMAGE:-ghcr.io/mrshellad/piportal:latest}
     build:
       context: .
-      dockerfile: ./web/Dockerfile
-    environment:
-      PIPORTAL_INTERNAL_API_URL: "http://server:4100"
-      PIPORTAL_ADMIN_ENTRY_CODE: "${PIPORTAL_ADMIN_ENTRY_CODE:-}"
-    depends_on:
-      - server
-    ports:
-      - "3000:3000"
+      dockerfile: Dockerfile
+    container_name: piportal
     restart: unless-stopped
-
-volumes:
-  piportal_data:
+    ports:
+      # 仅绑定宿主机回环地址，由 1Panel OpenResty 反代对外提供 HTTPS（更安全）
+      - "127.0.0.1:3000:3000"
+      # 可选：供 1Panel OpenResty 直通 SSE 实时推送与 512MB 大包体上传
+      - "127.0.0.1:4100:4100"
+    environment:
+      TZ: "Asia/Shanghai"
+      PIPORTAL_PUBLIC_BASE_URL: "${PIPORTAL_PUBLIC_BASE_URL:-https://pilauncher.example.org}"
+      PIPORTAL_WEB_PUBLIC_URL: "${PIPORTAL_WEB_PUBLIC_URL:-https://pilauncher.example.org}"
+      PIPORTAL_CORS_ORIGIN: "${PIPORTAL_CORS_ORIGIN:-https://pilauncher.example.org}"
+      # 开启 1Panel HTTPS 后保持为 true；纯 HTTP 内网测试时改为 false
+      PIPORTAL_COOKIE_SECURE: "${PIPORTAL_COOKIE_SECURE:-true}"
+      PIPORTAL_ADMIN_USER: "${PIPORTAL_ADMIN_USER:-admin}"
+      PIPORTAL_ADMIN_PASSWORD: "${PIPORTAL_ADMIN_PASSWORD:-ChangeMeToStrongPassword!2026}"
+      # 留空则首次启动自动生成 24 位随机入口码并持久化至 /app/data/admin_entry_code.txt（可在容器日志查看）
+      PIPORTAL_ADMIN_ENTRY_CODE: "${PIPORTAL_ADMIN_ENTRY_CODE:-}"
+      PIPORTAL_SESSION_TTL_HOURS: "${PIPORTAL_SESSION_TTL_HOURS:-72}"
+      PIPORTAL_MAX_UPLOAD_MB: "${PIPORTAL_MAX_UPLOAD_MB:-512}"
+    volumes:
+      # 单目录持久化 SQLite WAL 数据库、安装包/媒体上传文件与随机入口码
+      - ./data:/app/data

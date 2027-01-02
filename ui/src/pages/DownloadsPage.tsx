@@ -200,7 +200,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
     id: LIST_SCOPE_ID,
     get defaultFocusId() {
       if (!targetInst) {
-        return `${LIST_SCOPE_ID}.tab.${store.activeCategory()}`;
+        return `${LIST_SCOPE_ID}.tab`;
       }
       const first = store.items()[0];
       if (first) return `${LIST_SCOPE_ID}.row.${first.id}`;

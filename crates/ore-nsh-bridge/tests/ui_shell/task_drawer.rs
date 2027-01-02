@@ -426,12 +426,17 @@ fn assert_network_shortcut_and_close_animation(app: &mut Headless) -> TestResult
         app.screen().layout("text:下载与网络设置")?.is_some(),
         "TaskDrawer must be summonable from Settings screen via BottomTaskBar as well"
     );
+    // Pause the manual clock before pressing `✕` so `press`'s settle does not fast-forward
+    // past the entire 220ms slide-down exit animation before we assert mid-exit visibility
+    // (nsh 0.12.0 selector matching clips views once their transform slides off-screen).
+    app.pause_clock()?;
     app.press("text:✕")?;
-    app.settle();
+    app.run_for(std::time::Duration::from_millis(80))?;
     assert!(
         app.screen().layout("text:下载与网络设置")?.is_some(),
         "Bottom TaskDrawer must stay mounted during its 220ms slide-down exit animation"
     );
+    app.resume_clock()?;
     tick_ms(app, 260)?;
     assert!(
         app.screen().layout("text:下载与网络设置")?.is_none(),
