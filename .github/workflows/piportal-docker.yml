@@ -35,6 +35,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      ACR_ENABLED: ${{ vars.ACR_REGISTRY != '' && vars.ACR_IMAGE != '' && secrets.ACR_USERNAME != '' && secrets.ACR_PASSWORD != '' }}
 
     steps:
       - name: Checkout repository
@@ -55,7 +57,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to optional Aliyun ACR mirror
-        if: ${{ vars.ACR_REGISTRY != '' && secrets.ACR_USERNAME != '' && secrets.ACR_PASSWORD != '' }}
+        if: ${{ env.ACR_ENABLED == 'true' }}
         uses: docker/login-action@v3
         with:
           registry: ${{ vars.ACR_REGISTRY }}
@@ -68,7 +70,7 @@ jobs:
         with:
           images: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-            ${{ vars.ACR_IMAGE }}
+            ${{ env.ACR_ENABLED == 'true' && vars.ACR_IMAGE || '' }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=match,pattern=piportal-v(.*),group=1
